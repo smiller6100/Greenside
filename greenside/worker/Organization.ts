@@ -8,6 +8,7 @@ import { normPaceSettings, assignTracking, type TvRegistry, type TvKeyIn } from 
 import { normSim, simRunning, isSimCode, SIM_MAX_GROUPS, SIM_SPEEDS, type SimCfg } from "./sandboxSim.ts"; // P13 (workstream D)
 import { SANDBOX_ORG_ID } from "./sandboxCourse.ts";
 import { pruneTombs, consentedKeys, withdrawnSince, type WdMap } from "../src/lib/paceConsent"; // WS-CID consent
+import { WORD_MS } from "./courseAccess";
 import { losesManagement, runIntent, intentStatus, revBackoff, staffRef, type RevIntent } from "./facsec8"; // FACSEC8
 
 // One Durable Object per organization (addressed by idFromName(orgId)). It is the AUTHORITATIVE
@@ -185,16 +186,30 @@ export class Organization implements DurableObject {
   // Whoever may no longer keep the club's course (worker/courseAccess.ts): the number goes up in the same put as the membership change, and the
   // catalog has it before this change is confirmed. If the catalog cannot be reached, nobody can write to it either; the alarm tells it again.
   private async courseRevWrites(prior: OrgRole | null | undefined, next: OrgRole | null): Promise<Record<string, unknown>> {
-    return can(prior, "editCourse") && !can(next, "editCourse") ? { courseRev: ((await this.ctx.storage.get<number>("courseRev")) || 0) + 1, courseRevTold: false } : {};
+    return can(prior, "editCourse") && !can(next, "editCourse") ? { courseRev: ((await this.ctx.storage.get<number>("courseRev")) || 0) + 1, courseRevTold: false, courseRevAt: Date.now() } : {};
   }
-  private async courseRevTell(tries = 3): Promise<boolean> {
+  // Only the catalog's own yes, or the end of every answer this club gave before the change (worker/courseAccess.ts, WORD_MS), is a confirmation:
+  // the request that takes the right away does not say "done" before one of the two. Until the catalog has said yes the alarm keeps telling it.
+  private async courseRevTell(): Promise<boolean> {
     if ((await this.ctx.storage.get<boolean>("courseRevTold")) !== false) return true;
     const rev = (await this.ctx.storage.get<number>("courseRev")) || 0, org = (await this.meta())?.orgId; if (!org || !this.env?.COURSE_CATALOG) return true;
-    for (let i = 0; i < tries; i++) {
-      try { const r: any = await (await this.env.COURSE_CATALOG.get(this.env.COURSE_CATALOG.idFromName("global")).fetch("https://do/courseaccess", { method: "POST", body: JSON.stringify({ op: "staff", org, rev }) })).json();
-        if (r?.ok) { if (((await this.ctx.storage.get<number>("courseRev")) || 0) === rev) await this.ctx.storage.put("courseRevTold", true); return true; } } catch { /* again */ }
+    const again = Date.now() + (this.env?.TEST_MODE === "1" ? 1500 : 15000), had = await this.ctx.storage.getAlarm(); if (had == null || had > again) await this.ctx.storage.setAlarm(again); // first, so that it is told even if this object stops here
+    for (let i = 0; i < 3; i++) {
+      try {
+        const call = this.env.COURSE_CATALOG.get(this.env.COURSE_CATALOG.idFromName("global")).fetch("https://do/courseaccess", { method: "POST", body: JSON.stringify({ op: "staff", org, rev }) }).then((x: Response) => x.json());
+        call.catch(() => {}); const r: any = await Promise.race([call, new Promise((no) => setTimeout(() => no(null), 2000))]); // no answer is not a yes
+        if (r?.ok && Number(r.rev) >= rev) { if (((await this.ctx.storage.get<number>("courseRev")) || 0) === rev) await this.ctx.storage.put("courseRevTold", true); return true; }
+      } catch { /* again */ }
     }
-    const at = Date.now() + 15000, had = await this.ctx.storage.getAlarm(); if (had == null || had > at) await this.ctx.storage.setAlarm(at); return false;
+    return false;
+  }
+  private async courseRevDone(): Promise<void> {
+    if (await this.courseRevTell()) return;
+    const at = (await this.ctx.storage.get<number>("courseRevAt")) || Date.now(), left = at + WORD_MS + 2000 - Date.now(); if (left > 0) await new Promise((r) => setTimeout(r, left));
+  }
+  // One change of the staff at a time: read, decide and write with nothing in between, so that two changes made together both stand.
+  private async alone<T>(f: (members: Record<string, OrgRole>) => Promise<T>): Promise<T> {
+    let out: any, err: any, bad = false; await this.ctx.blockConcurrencyWhile(async () => { try { out = await f(await this.members()); } catch (e) { bad = true; err = e; } }); if (bad) throw err; return out;
   }
   private async staffRevIntents(): Promise<RevIntent[]> { return [...(await this.ctx.storage.list<RevIntent>({ prefix: "staffRev:" })).values()]; }
   private async staffRevArm(): Promise<void> {
@@ -533,6 +548,7 @@ export class Organization implements DurableObject {
     if (path.endsWith("/accept") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
       if (!b || !b.code || !b.accountId) return this.bad("missing");
+      return this.alone(async (members) => {
       const invites = (await this.ctx.storage.get<Record<string, { role: OrgRole; expiresAt: number; used: boolean }>>("invites")) || {};
       const inv = invites[String(b.code)];
       if (!inv || inv.used || inv.expiresAt < Date.now()) return this.bad("invalid-or-expired");
@@ -540,9 +556,9 @@ export class Organization implements DurableObject {
       if (had && order.indexOf(had) <= order.indexOf(inv.role)) return Response.json({ ok: true, role: had, orgId: meta.orgId, name: meta.name }); // already here with as much: opening a link takes nothing away (an owner's own link left the club without one) and is not used up
       members[String(b.accountId)] = inv.role;
       inv.used = true;
-      await this.ctx.storage.put("members", members);
-      await this.ctx.storage.put("invites", invites);
+      await this.ctx.storage.put({ members, invites } as any); // together: a used link and the person it brought
       return Response.json({ ok: true, role: inv.role, orgId: meta.orgId, name: meta.name });
+      });
     }
 
     // Accept a pending ownership transfer (the target accepts). Two-step; never leaves zero owners.
@@ -700,15 +716,21 @@ export class Organization implements DurableObject {
     if (path.endsWith("/revoke") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       const target = String(b.accountId || "");
-      const targetRole = members[target];
-      if (!targetRole) return this.bad("not-member");
-      // Only an owner may remove an owner; the last owner can never be removed.
-      if (!canChangeRole(actorRole, targetRole, "viewer") && targetRole !== "owner") return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-      if (targetRole === "owner" && actorRole !== "owner") return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-      if (wouldRemoveLastOwner(this.asList(members), target)) return this.bad("last-owner");
-      delete members[target];
-      await this.ctx.storage.put({ members, ...(await this.staffRevWrites(target, targetRole, null)), ...(await this.courseRevWrites(targetRole, null)) } as any); // FACSEC8: one atomic batch
-      await this.staffRevArm(); await this.courseRevTell();
+      const no = await this.alone(async (members) => {
+        const actorRole = members[actor], targetRole = members[target];
+        if (!can(actorRole, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); // removed a moment ago themselves
+        if (!targetRole) return can(actorRole, "manageStaff") && ((await this.ctx.storage.get<Record<string, number>>("staffGen")) || {})[target] ? null : this.bad("not-member"); // asked again after an answer that was lost: finish it
+        // Only an owner may remove an owner; the last owner can never be removed.
+        if (!canChangeRole(actorRole, targetRole, "viewer") && targetRole !== "owner") return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+        if (targetRole === "owner" && actorRole !== "owner") return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+        if (wouldRemoveLastOwner(this.asList(members), target)) return this.bad("last-owner");
+        delete members[target];
+        await this.ctx.storage.put({ members, ...(await this.staffRevWrites(target, targetRole, null)), ...(await this.courseRevWrites(targetRole, null)) } as any); // FACSEC8: one atomic batch
+        if ((await this.ctx.storage.get<Transfer>("transfer"))?.toAccountId === target) await this.ctx.storage.delete("transfer"); // the club is not handed to somebody who was removed
+        return null;
+      });
+      if (no) return no;
+      await this.staffRevArm(); await this.courseRevDone();
       return Response.json({ ok: true });
     }
 
@@ -716,17 +738,21 @@ export class Organization implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       const target = String(b.accountId || "");
       const newRole = b.newRole as OrgRole;
-      const currentRole = members[target];
-      if (!currentRole || !["owner", "admin", "manager", "proshop", "viewer"].includes(newRole)) return this.bad("bad");
-      if (!canChangeRole(actorRole, currentRole, newRole)) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-      // Ownership is never granted by a role change. It moves only through the two-step transfer (the owner offers,
-      // the other person accepts, the owner applies), so one tap on a role list cannot hand the club to someone.
-      if (newRole === "owner" && currentRole !== "owner") return Response.json({ ok: false, error: "use-transfer", message: "Ownership moves through Make owner: they accept, then you confirm." }, { status: 400 });
-      // Demoting an owner must not drop the last one.
-      if (currentRole === "owner" && newRole !== "owner" && wouldRemoveLastOwner(this.asList(members), target)) return this.bad("last-owner");
-      members[target] = newRole;
-      await this.ctx.storage.put({ members, ...(await this.staffRevWrites(target, currentRole, newRole)), ...(await this.courseRevWrites(currentRole, newRole)) } as any); // FACSEC8: one atomic batch
-      await this.staffRevArm(); await this.courseRevTell();
+      const no = await this.alone(async (members) => {
+        const actorRole = members[actor], currentRole = members[target];
+        if (!currentRole || !["owner", "admin", "manager", "proshop", "viewer"].includes(newRole)) return this.bad("bad");
+        if (!canChangeRole(actorRole, currentRole, newRole)) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+        // Ownership is never granted by a role change. It moves only through the two-step transfer (the owner offers,
+        // the other person accepts, the owner applies), so one tap on a role list cannot hand the club to someone.
+        if (newRole === "owner" && currentRole !== "owner") return Response.json({ ok: false, error: "use-transfer", message: "Ownership moves through Make owner: they accept, then you confirm." }, { status: 400 });
+        // Demoting an owner must not drop the last one.
+        if (currentRole === "owner" && newRole !== "owner" && wouldRemoveLastOwner(this.asList(members), target)) return this.bad("last-owner");
+        members[target] = newRole;
+        await this.ctx.storage.put({ members, ...(await this.staffRevWrites(target, currentRole, newRole)), ...(await this.courseRevWrites(currentRole, newRole)) } as any); // FACSEC8: one atomic batch
+        return null;
+      });
+      if (no) return no;
+      await this.staffRevArm(); await this.courseRevDone();
       return Response.json({ ok: true });
     }
 
@@ -740,15 +766,18 @@ export class Organization implements DurableObject {
     }
 
     if (path.endsWith("/transfer-apply") && request.method === "POST") {
-      const t = await this.ctx.storage.get<Transfer>("transfer");
-      if (!t) return this.bad("no-transfer");
-      if (!canApplyOwnershipTransfer(actorRole, t.accepted)) return Response.json({ ok: false, error: "forbidden-or-unaccepted" }, { status: 403 });
-      // The current owner becomes admin; the target becomes owner. Never leaves zero owners.
-      members[t.toAccountId] = "owner";
-      members[actor] = "admin";
-      await this.ctx.storage.put("members", members);
-      await this.ctx.storage.delete("transfer");
-      return Response.json({ ok: true });
+      return this.alone(async (members) => {
+        const t = await this.ctx.storage.get<Transfer>("transfer");
+        if (!t) return this.bad("no-transfer");
+        if (!canApplyOwnershipTransfer(members[actor], t.accepted)) return Response.json({ ok: false, error: "forbidden-or-unaccepted" }, { status: 403 });
+        if (!members[t.toAccountId]) return this.bad("target-not-member");
+        // The current owner becomes admin; the target becomes owner. Never leaves zero owners.
+        members[t.toAccountId] = "owner";
+        members[actor] = "admin";
+        await this.ctx.storage.put("members", members);
+        await this.ctx.storage.delete("transfer");
+        return Response.json({ ok: true });
+      });
     }
 
     if (path.endsWith("/event-add") && request.method === "POST") {

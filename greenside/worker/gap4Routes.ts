@@ -76,10 +76,15 @@ export async function handleGap4(path: string, request: Request, d: Gap4Deps): P
     if (m !== "POST") return new Response("Method not allowed", { status: 405 });
     if (await d.limited([{ key: "claim-course:acct:" + a.id, windowMs: 86400000, max: 10 }, { key: "claim-course:ip:" + d.ip, windowMs: 86400000, max: 40 }], true)) return J({ ok: false, error: "rate-limited", message: "Too many claims today. Try again tomorrow." }, 429);
     const b = await request.json<any>().catch(() => ({}));
-    const courseName = String(b.courseName || "").trim().slice(0, 100), where = String(b.where || "").trim().slice(0, 100), role = String(b.role || "").trim().slice(0, 80), evidence = String(b.evidence || "").trim().slice(0, 2000), contact = String(b.contact || "").trim().slice(0, 160);
-    const courseId = typeof b.courseId === "string" && /^c_[A-Za-z0-9_-]{1,64}$/.test(b.courseId) ? b.courseId : null;
+    let courseName = String(b.courseName || "").trim().slice(0, 100), where = String(b.where || "").trim().slice(0, 100), courseId: string | null = null; const role = String(b.role || "").trim().slice(0, 80), evidence = String(b.evidence || "").trim().slice(0, 2000), contact = String(b.contact || "").trim().slice(0, 160);
+    if (typeof b.courseId === "string" && b.courseId) { // the record that was picked: its own name and place are what is claimed, whatever was sent beside it
+      const c: any = await d.catalog().fetch("https://do/courseaccess", { method: "POST", body: JSON.stringify({ op: "record", id: b.courseId }) }).then((r) => r.json(), () => null);
+      if (!c?.ok) return J({ ok: false, error: c ? "course-not-found" : "unavailable", message: c ? "That course is not in GS2. Choose it again." : undefined }, c ? 404 : 503);
+      courseId = c.id; courseName = c.name; where = c.where;
+    }
     const orgId = typeof b.orgId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(b.orgId) && b.orgId !== SANDBOX_ORG_ID ? b.orgId : null;
     if (courseName.length < 3) return J({ ok: false, error: "course-required", message: "Name the course." }, 400);
+    if (!courseId && where.length < 2) return J({ ok: false, error: "place-required", message: "Enter the course's town." }, 400); // a name alone names no course
     if (role.length < 2) return J({ ok: false, error: "role-required", message: "Say what your role at the course is." }, 400);
     if (evidence.length < 20) return J({ ok: false, error: "evidence-required", message: "Describe how GS2 can confirm you represent this course (at least a sentence)." }, 400);
     if (contact.length < 5) return J({ ok: false, error: "contact-required", message: "Give a way to reach you at the course." }, 400);

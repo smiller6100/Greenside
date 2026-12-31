@@ -32,8 +32,8 @@ ok(X && Y && A && B, "setup: two courses, two clubs");
   const q = await raw(X); ok(q.version === v && par1(q) === 4 && !q.cardDraft, "and nothing changed"); }
 
 // 2. A claim, approved or not, opens nothing until GS2 links the course; only an approved claim of that club can be used.
-const claim = (who, org, name) => call("/api/course-claims", who, { courseName: name, where: "Testville, WI", role: "General manager", contact: "shop@example.test", evidence: "My name is on the staff page of the course's website.", orgId: org });
-const cl = await claim(boss, A, "Quarry Test Links");
+const claim = (who, org, name, courseId) => call("/api/course-claims", who, { courseName: name, courseId, where: "Testville, WI", role: "General manager", contact: "shop@example.test", evidence: "My name is on the staff page of the course's website.", orgId: org });
+const cl = await claim(boss, A, "Quarry Test Links", X);
 ok(cl.ok && (await call("/api/admin/courses/access", "admin", { op: "grant", id: X, claim: cl.id })).s === 409, "a claim that is only waiting links nothing");
 await call("/api/admin/course-claims", "admin", { id: cl.id, decision: "approved", reason: "Confirmed by phone" });
 ok((await call(at(A, X), boss)).s === 403, "an approved claim by itself opens nothing");
@@ -77,7 +77,7 @@ ok((await call("/api/admin/courses/access", "admin", { op: "grant", id: X, claim
   if (m.ok) { const l = await call(at(A), boss); ok(l.courses.length === 1 && l.courses[0].id === Z, "after a merge the club has the course it was joined into"); } }
 // 7. The write itself asks who is writing. A role taken away while a save is on its way stops that save, whatever the club answered a moment before.
 { const P = (await seedCourse(mf, card("Harbor Test Links", 43.2))).id, C = (await call("/api/org/create", boss, { name: "Harbor Club" })).orgId, cat = await mf.getDurableObjectNamespace("COURSE_CATALOG"), orgs = await mf.getDurableObjectNamespace("ORG");
-  const c2 = await claim(boss, C, "Harbor Test Links"); await call("/api/admin/course-claims", "admin", { id: c2.id, decision: "approved", reason: "x" }); ok((await call("/api/admin/courses/access", "admin", { op: "grant", id: P, claim: c2.id })).ok, "setup: a second club and its course");
+  const c2 = await claim(boss, C, "Harbor Test Links", P); await call("/api/admin/course-claims", "admin", { id: c2.id, decision: "approved", reason: "x" }); ok((await call("/api/admin/courses/access", "admin", { op: "grant", id: P, claim: c2.id })).ok, "setup: a second club and its course");
   const save = (who, v, par, over = {}) => cat.get(cat.idFromName("global")).fetch("https://do/correctcard", { method: "POST", body: JSON.stringify({ id: P, org: C, by: `club:${C}:${who.id}`, ...fix(v, par), ...over }) }).then((r) => r.status);
   const draft = (who, v) => cat.get(cat.idFromName("global")).fetch("https://do/carddraft", { method: "POST", body: JSON.stringify({ id: P, org: C, by: `club:${C}:${who.id}`, baseVersion: v, card: { holes, tees: [{ name: "White", holes }], defaultTee: "White" } }) }).then((r) => r.status);
   const hold = (ms) => orgs.get(orgs.idFromName(C)).fetch("https://do/__test_meta_hold", { method: "POST", body: JSON.stringify({ ms }) }), wait = (ms) => new Promise((r) => setTimeout(r, ms)), ver = async () => (await raw(P)).version;
@@ -95,7 +95,7 @@ ok((await call("/api/admin/courses/access", "admin", { op: "grant", id: X, claim
   { const of = await call(`/api/admin/courses/access?id=${Y}`, "admin"), mark = of.claims.find((x) => x.id === c3.id), r = await call("/api/admin/courses/access", "admin", { op: "grant", id: Y, claim: c3.id }); ok(mark?.other === true && r.s === 409 && r.error === "claim-names-another" && /Lakeside/.test(r.message) && /Meadow/.test(r.message), "a claim for another course is shown as one, and links nothing by itself");
     ok((await call("/api/admin/courses/access", "admin", { op: "grant", id: Y, claim: c3.id, sure: `other:${X}` })).s === 409 && (await call(at(C), boss)).courses.length === 1, "saying yes for one course does not say yes for another"); }
   // two clubs, one course
-  const c4 = await claim(rival, B, "Harbor Test Links"); await call("/api/admin/course-claims", "admin", { id: c4.id, decision: "approved", reason: "x" });
+  const c4 = await claim(rival, B, "Harbor Test Links", P); await call("/api/admin/course-claims", "admin", { id: c4.id, decision: "approved", reason: "x" });
   { const r = await call("/api/admin/courses/access", "admin", { op: "grant", id: P, claim: c4.id }); ok(r.s === 409 && r.error === "other-club" && /Harbor Club/.test(r.message) && (await call(at(B, P), rival)).s === 403, "a second club is not added to a course by accident");
     ok((await call("/api/admin/courses/access", "admin", { op: "grant", id: P, claim: c4.id, also: true })).ok && (await call(at(B, P), rival)).ok, "GS2 can decide that two clubs keep it");
     await call("/api/admin/courses/access", "admin", { op: "end", id: P, org: B }); ok((await call(at(B, P), rival)).s === 403 && (await call(at(C, P), boss)).ok, "ending one club's access leaves the other's"); }
@@ -108,6 +108,40 @@ ok((await call("/api/admin/courses/access", "admin", { op: "grant", id: X, claim
   // joined into another record while a save is on its way: the old record is not written, and the survivor is the club's
   { const Q = (await seedCourse(mf, card("Harbor Test Golf Links", 43.2))).id, w = await merge(Q, P, "m7"), st = await save(boss, v, 5);
     ok(w.ok && st === 409 && (await call(at(C), boss)).courses[0]?.id === Q && (await call(at(C, P, "correct"), boss, fix(v, 5))).s === 403, `a save for a record that was just joined into another is refused (${JSON.stringify(w).slice(0, 80)}, ${st})`); }
+}
+
+// 7b. The club takes somebody's right away and the catalog does not hear it: no answer, an error, twice, or the owner's phone never got the reply.
+{ const R = (await seedCourse(mf, card("Ridge Test Links", 43.7))).id, D = (await call("/api/org/create", boss, { name: "Ridge Club" })).orgId, orgs = await mf.getDurableObjectNamespace("ORG"), cat = await mf.getDurableObjectNamespace("COURSE_CATALOG"), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const c = await claim(boss, D, "Ridge Test Links", R); await call("/api/admin/course-claims", "admin", { id: c.id, decision: "approved", reason: "x" }); ok((await call("/api/admin/courses/access", "admin", { op: "grant", id: R, claim: c.id })).ok, "setup: a third club and its course");
+  const say = async (b) => (await cat.get(cat.idFromName("global")).fetch("https://do/courseaccess", { method: "POST", body: JSON.stringify(b) })).json(), toOrg = (p, b, by) => orgs.get(orgs.idFromName(D)).fetch(`https://do/${p}`, { method: "POST", ...(by ? { headers: { "x-actor": by } } : {}), body: JSON.stringify(b) });
+  const save = (who, v) => cat.get(cat.idFromName("global")).fetch("https://do/correctcard", { method: "POST", body: JSON.stringify({ id: R, org: D, by: `club:${D}:${who.id}`, ...fix(v, 5) }) }).then((r) => r.status), ver = async () => (await raw(R)).version, v = await ver();
+  const heard = async (rev, ms) => { const until = Date.now() + ms; for (;;) { const r = (await say({ op: "__test_heard", org: D })).rev; if (r >= rev || Date.now() > until) return r; await wait(200); } };
+  let rev = 0;
+  for (const [what, mode] of [["the catalog answers with an error", "error"], ["the catalog does not answer", "hang"]]) {
+    const a = await join(D, boss, "admin"); rev++; await say({ op: "__test_fault", mode, n: 99 }); // for as long as the save is on its way
+    let landed = null; const t0 = Date.now(); await toOrg("__test_meta_hold", { ms: 3500 }); const early = save(a, v).then((s) => { landed = Date.now(); return s; }); await wait(150); // the club said "administrator" just before; its answer is slow
+    const done = await call(`/api/org/${D}/revoke`, boss, { accountId: a.id }), told = Date.now(), st = await early; await say({ op: "__test_fault", n: 0 }); // that save may still count, but only before anybody is told "done"
+    ok(done.ok && (st !== 200 || landed <= told) && told - t0 < 14000, `${what}: nothing is written after the removal is confirmed, and that takes no longer than it must (save ${st} at ${landed - t0} ms, confirmed at ${told - t0} ms)`);
+    ok((await save(a, await ver())) === 403 && (await call(at(D, R), a)).s === 403, `${what}: the person has no access`); ok((await heard(rev, 9000)) === rev, `${what}: and the catalog hears of it as soon as it can`);
+  }
+  { const a = await join(D, boss, "admin"), v2 = await ver(); await toOrg("__test_meta_hold", { ms: 8600 }); const st = await save(a, v2); ok(st === 409 && (await ver()) === v2, `an answer about a person that is too old is not used (${st})`); await call(`/api/org/${D}/revoke`, boss, { accountId: a.id }); rev++; }
+  // the reply was lost and the owner taps again; or removes somebody who was never there
+  { const a = await join(D, boss, "admin"); rev++; await say({ op: "__test_fault", mode: "error", n: 3 }); const first = call(`/api/org/${D}/revoke`, boss, { accountId: a.id }); await wait(300); const again = await call(`/api/org/${D}/revoke`, boss, { accountId: a.id }); await first;
+    ok(again.ok && (await say({ op: "__test_heard", org: D })).rev === rev, "removing again after a lost reply finishes the removal"); ok((await call(`/api/org/${D}/revoke`, boss, { accountId: golfer.id })).error === "not-member", "somebody who was never there is not removed"); }
+  // two changes together: a slow change of one person's role must not bring back another who was removed meanwhile
+  { const a = await join(D, boss, "admin"), b = await join(D, boss, "viewer"), text = JSON.stringify({ accountId: b.id, newRole: "manager" }), body = new ReadableStream({ async start(c) { c.enqueue(new TextEncoder().encode(text.slice(0, 10))); await wait(600); c.enqueue(new TextEncoder().encode(text.slice(10))); c.close(); } });
+    const slow = mf.dispatchFetch(`http://localhost/api/org/${D}/setrole`, { method: "POST", duplex: "half", headers: { "content-type": "application/json", "x-account-id": boss.id, "x-account-secret": boss.secret }, body }).then((r) => r.json()); await wait(200);
+    const gone = await call(`/api/org/${D}/revoke`, boss, { accountId: a.id }), s = await slow, m = (await call(`/api/org/${D}/get`, boss)).members || {}; ok(gone.ok && s.ok && !m[a.id] && m[b.id] === "manager", `both changes stand (${JSON.stringify([gone.ok, s.ok, m[a.id] || null, m[b.id]])})`); }
+  // a club is not handed to somebody who was removed after they had accepted
+  { const a = await join(D, boss, "admin"); await call(`/api/org/${D}/transfer-initiate`, boss, { toAccountId: a.id }); await call(`/api/org/${D}/transfer-accept`, a, {}); await call(`/api/org/${D}/revoke`, boss, { accountId: a.id }); const r = await call(`/api/org/${D}/transfer-apply`, boss, {}), m = (await call(`/api/org/${D}/get`, boss)).members || {}; ok(!r.ok && !m[a.id] && m[boss.id] === "owner", "an accepted transfer ends when its person is removed"); }
+
+  // two courses with one name in two towns: the claim is for the one that was picked, and a name alone links nothing
+  const T1 = (await seedCourse(mf, card("Twin Test Links", 43.8))).id, T2 = (await seedCourse(mf, { ...card("Twin Test Links", 46.8), where: "Northville, WI" })).id; ok(T1 && T2 && T1 !== T2, "setup: two courses, one name");
+  const picked = await claim(boss, D, "Something else", T2), named = await claim(rival, B, "Twin Test Links"); for (const x of [picked, named]) await call("/api/admin/course-claims", "admin", { id: x.id, decision: "approved", reason: "x" });
+  { const o1 = (await call(`/api/admin/courses/access?id=${T1}`, "admin")).claims, o2 = (await call(`/api/admin/courses/access?id=${T2}`, "admin")).claims, of = (l, x) => l.find((k) => k.id === x.id); ok(of(o1, picked)?.match === "other" && of(o2, picked)?.match === "same" && of(o2, picked).course === "Twin Test Links" && of(o2, picked).where === "Northville, WI" && of(o1, named)?.match === "name", "the picked claim is for its own course only, under that course's own name and place"); }
+  { const g = (id, x, sure) => call("/api/admin/courses/access", "admin", { op: "grant", id, claim: x.id, sure }); const no = await g(T1, picked), ask = await g(T2, named); ok(no.s === 409 && no.error === "claim-names-another", "it does not link the other course of that name"); ok(ask.s === 409 && ask.error === "claim-by-name" && /Testville/.test(ask.message) && /Northville/.test(ask.message) && (await call(at(B, T2), rival)).s === 403, "a name alone links nothing: GS2 is shown both places and asked");
+    ok((await g(T2, picked)).ok && (await call(at(D, T2), boss)).ok && (await call(at(D, T1), boss)).s === 403, "the club gets the course it picked, and not its namesake"); ok((await g(T1, named, ask.sure)).s === 409 && (await g(T1, named, `other:${T1}`)).ok, "a yes for one record is not a yes for the other"); }
+  ok((await claim(boss, D, "Twin Test Links", "c_nothere")).s === 404 && (await call("/api/course-claims", boss, { courseName: "Twin Test Links", role: "General manager", contact: "shop@example.test", evidence: "My name is on the staff page of the site." })).error === "place-required", "a course that is not there, or a name without a place, is not a claim");
 }
 
 // 8. Whatever a golfer sends, over every route that ever took course data, the shared scorecard and map stay as they are.

@@ -80,7 +80,7 @@ await sect("removed staff", async () => {
 await sect("test club button", async () => {
   const G = await device(GUS); await G.pg.goto(app.base + "/#/org"); await G.pg.waitForSelector("text=Create an organization");
   ok(await G.pg.getByRole("button", { name: "Set up / open the test club" }).count() === 0 && !/platform owner/i.test(await text(G.pg)), "someone who is not the platform owner is not offered the test club");
-  await G.pg.locator(T("cm-claim-open")).click(); await G.pg.locator(T("claim-course-name")).fill("Oak Hollow"); await G.pg.locator(T("claim-role")).fill("GM"); await G.pg.locator(T("claim-contact")).fill("pro@oak.example"); await G.pg.locator(T("claim-evidence")).fill("Ask at the shop");
+  await G.pg.locator(T("cm-claim-open")).click(); await G.pg.locator(T("claim-course-name")).fill("Oak Hollow"); await G.pg.locator(T("claim-where")).fill("Dellwood"); await G.pg.locator(T("claim-role")).fill("GM"); await G.pg.locator(T("claim-contact")).fill("pro@oak.example"); await G.pg.locator(T("claim-evidence")).fill("Ask at the shop");
   ok(await G.pg.locator(T("claim-send")).isDisabled() && /at least 20 characters/.test(await G.pg.locator(T("claim-need")).innerText()), "Claim this course: while Send is unavailable it says what is missing");
   await G.pg.locator(T("claim-evidence")).fill("Ask for the general manager at the pro shop");
   ok(await G.pg.locator(T("claim-send")).isEnabled() && await G.pg.locator(T("claim-need")).count() === 0, "and the note goes once the claim can be sent");

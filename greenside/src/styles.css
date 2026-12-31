@@ -6706,6 +6706,12 @@ button.fr-who { cursor: pointer; }
 .clm-f { display: grid; gap: 6px; font-size: 13px; font-weight: 700; color: var(--ink); }
 .clm-f input, .clm-f textarea { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; font-weight: 500; background: var(--card); color: var(--ink); }
 .clm-f textarea { resize: vertical; line-height: 1.4; }
+.clm-hits { display: grid; margin-top: -6px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.clm-hit { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 15px; text-align: left; }
+.clm-hits .clm-hit:last-child { border-bottom: 0; }
+.clm-hit.on { border: 1px solid var(--line); border-radius: 10px; }
+.clm-hit b { display: block; font-weight: 700; } .clm-hit small { display: block; font-size: 13px; font-weight: 500; color: var(--mut); }
+.clm-hit em { font-style: normal; font-size: 14px; font-weight: 700; color: var(--accent); flex: none; }
 .clm-mine { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
 .clm-mine li { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .clm-mine li span { color: var(--mut); text-align: right; }
