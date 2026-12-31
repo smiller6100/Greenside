@@ -37,7 +37,11 @@ const inside = (p: P, r: P[]) => { let c = false; for (let i = 0, j = r.length -
 const dist = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 /** The ground of one course in yards, with every way from every tee to every green. Made once; solving again (another card, a fixed hole) reuses it. */
-export function prepareGround(x: Pick<SolveInput, "greens" | "tees" | "fairways" | "lines">) {
+export function prepareGround(given: Pick<SolveInput, "greens" | "tees" | "fairways" | "lines">) {
+  // Two lines can end nearest to one green, where the other's is not drawn: the green is the nearer line's, and a line without a green of its own ends at its own last point.
+  const ends = (given.lines || []).map((l, i) => { const e = l.line[l.line.length - 1]; let g = -1, d = 45; given.greens.forEach((q, k) => { const w = geoYards(q.c, e); if (w < d) { d = w; g = k; } }); return { i, g, d, e, id: l.id }; });
+  for (const a of ends) if (a.g >= 0 && ends.some((b) => b !== a && b.g === a.g && (b.d < a.d || (b.d === a.d && b.i < a.i)))) a.g = -2;
+  const own = ends.filter((a) => a.g < 0), x = { ...given, greens: [...given.greens, ...own.map((a) => ({ id: `end:${a.id}`, c: a.e }))] }; own.forEach((a, k) => { a.g = given.greens.length + k; });
   const all = [...x.greens.map((g) => g.c), ...x.tees.map((t) => t.c)], o: LL = all.length ? [all.reduce((s, p) => s + p[0], 0) / all.length, all.reduce((s, p) => s + p[1], 0) / all.length] : [0, 0];
   const ky = geoYards([o[0] - 0.005, o[1]], [o[0] + 0.005, o[1]]) / 0.01, kx = geoYards([o[0], o[1] - 0.005], [o[0], o[1] + 0.005]) / 0.01;
   const xy = (p: LL): P => [(p[1] - o[1]) * kx, (p[0] - o[0]) * ky], ll = (p: P): LL => [o[0] + p[1] / ky, o[1] + p[0] / kx];
@@ -68,7 +72,7 @@ export function prepareGround(x: Pick<SolveInput, "greens" | "tees" | "fairways"
   }
   // the lines the map has: which tee and which green each one joins
   const near = (p: P, L: P[], max: number) => { let k = -1, m = max; L.forEach((q, i) => { const d = dist(p, q); if (d < m) { m = d; k = i; } }); return k; };
-  const L = (x.lines || []).map((l) => { const q = l.line.map(xy); let len = 0; for (let i = 1; i < q.length; i++) len += dist(q[i - 1], q[i]); const g = near(q[q.length - 1], G, 45); return { ref: l.ref, g, t: near(q[0], T, 60), len, q }; });
+  const L = (x.lines || []).map((l, li) => { const q = l.line.map(xy); let len = 0; for (let i = 1; i < q.length; i++) len += dist(q[i - 1], q[i]); const g = ends[li].g; return { ref: l.ref, g, t: near(q[0], T, 60), len, q }; });
   return { xy, ll, G, T, ways, over, L, x };
 }
 export type Ground = ReturnType<typeof prepareGround>;
@@ -153,10 +157,10 @@ export function solveCourse(x: SolveInput, ready?: Ground, opt?: Opt): Solved { 
 export function* solving(x: SolveInput, ready?: Ground, opt?: Opt): Generator<void, Solved> {
   const none = (reason: string): Solved => ({ ok: false, reason, cost: 0, fit: 0, holes: [], sure: 0, unusedGreens: [] }), N = x.card.length;
   if (N < 9 || x.card.some((h) => !h.yards.some((y) => y > 40))) return none("The scorecard has no distance for every hole.");
-  if (x.greens.length > 96) return none("Too many greens for one course: choose its ground first.");
-  if (x.greens.length < N / 2) return none("Too few greens are on the map.");
-  const gd = ready || prepareGround(x), turn = new Set([x.turn ?? 10].flat()), cands = x.card.map((h, i) => byHouse(gd, candidates(gd, h), x.house, i, N, turn)), clash = clashes(gd, cands);
-  const fix = new Map<number, number>(); if (opt?.fix) x.card.forEach((h, i) => { const g = x.greens.findIndex((q) => q.id === opt.fix![h.num]); if (g >= 0) fix.set(i, g); });
+  const gd = ready || prepareGround(x), greens = gd.x.greens; if (greens.length > 96) return none("Too many greens for one course: choose its ground first.");
+  if (greens.length < N / 2) return none("Too few greens are on the map.");
+  const turn = new Set([x.turn ?? 10].flat()), cands = x.card.map((h, i) => byHouse(gd, candidates(gd, h), x.house, i, N, turn)), clash = clashes(gd, cands);
+  const fix = new Map<number, number>(); if (opt?.fix) x.card.forEach((h, i) => { const g = greens.findIndex((q) => q.id === opt.fix![h.num]); if (g >= 0) fix.set(i, g); });
   let best: { c: number; list: (Cand | null)[] } | null = round(gd, cands, clash, turn, SOLVE.BEAM, undefined, fix); yield; if (!best) return none("No round on this ground fits the scorecard.");
   // The same again with one hole's green forbidden, for each hole. Every round found this way speaks about every hole, not only the one it was asked for: a
   // search that keeps the best few can miss what another one finds, and then a hole would look more certain than it is. If one of them beats the best, it is the best.
@@ -164,8 +168,8 @@ export function* solving(x: SolveInput, ready?: Ground, opt?: Opt): Generator<vo
     // and a round that keeps away from the best one everywhere at once: the wholly different order of holes that costs nearly the same
     for (const by of SHY) { yield; const r = round(gd, cands, clash, turn, SOLVE.BEAM, undefined, fix, { list: b0.list, by }); if (r) all.push(r); }
     for (let i = 0; i < N; i++) { const c = b0.list[i]; if (!c || fix.has(i) || tried.has(i * 100 + c.g)) continue; tried.add(i * 100 + c.g); yield; const r = round(gd, cands, clash, turn, SOLVE.BEAM_OTHER, new Map([[i, c.g]]), fix); if (r) all.push(r); } const m = all.reduce((a, b) => (b.c < a.c - 1e-6 ? b : a)); if (m === b0) break; best = m; }
-  const got = best.list, G = (c: Cand | null) => (c ? x.greens[c.g].id : null), Tn = (c: Cand | null) => (c && c.t >= 0 ? x.tees[c.t].id : null);
-  const path = (c: Cand | null): LL[] => { if (!c) return []; const l = c.anchor >= 0 ? gd.L[c.anchor] : null; if (l) return [...l.q.slice(0, -1).filter((p, i) => i > 0 || c.t < 0).map(gd.ll).reduce<LL[]>((o, p) => [...o, p], c.t >= 0 ? [x.tees[c.t].c] : []), x.greens[c.g].c]; return [gd.ll(teeAt(gd, c.t)), ...(c.way.via ? [gd.ll(c.way.via)] : []), x.greens[c.g].c]; };
+  const got = best.list, G = (c: Cand | null) => (c ? greens[c.g].id : null), Tn = (c: Cand | null) => (c && c.t >= 0 ? x.tees[c.t].id : null);
+  const path = (c: Cand | null): LL[] => { if (!c) return []; const l = c.anchor >= 0 ? gd.L[c.anchor] : null; if (l) return [...l.q.slice(0, -1).filter((p, i) => i > 0 || c.t < 0).map(gd.ll).reduce<LL[]>((o, p) => [...o, p], c.t >= 0 ? [x.tees[c.t].c] : []), greens[c.g].c]; return [gd.ll(teeAt(gd, c.t)), ...(c.way.via ? [gd.ll(c.way.via)] : []), greens[c.g].c]; };
   const holes = got.map((c, i): SolvedHole => {
     const h = x.card[i], fixed = fix.has(i); let margin = 0, other: SolvedHole["other"] = null;
     if (c && fixed) margin = 99; else if (c && !opt?.quick) { let alt: typeof best | null = null; for (const r of all) if (r.list[i]?.g !== c.g && (!alt || r.c < alt.c)) alt = r; const a = alt ? alt.list[i] : null; margin = alt ? Math.round((alt.c - best!.c) * 10) / 10 : 99; if (a) other = { green: G(a), tee: Tn(a), line: path(a), yards: Math.round(a.way.len) }; }
@@ -174,5 +178,5 @@ export function* solving(x: SolveInput, ready?: Ground, opt?: Opt): Generator<vo
     return { num: h.num, ...(h.ref ? { ref: h.ref } : {}), green: G(c), tee: Tn(c), line: path(c), yards: c ? Math.round(c.way.len) : null, printed: c ? c.yd : null, walk, margin, sure: false, anchor, why, other };
   });
   const placed = holes.filter((h) => h.green).length, fit = best.c / N; for (const h of holes) h.sure = !!h.green && h.margin >= MARGIN_SURE && fit <= FIT_SURE && placed >= N * 0.75;
-  return { ok: true, cost: Math.round(best.c * 10) / 10, fit: Math.round(fit * 100) / 100, holes, sure: holes.filter((h) => h.sure).length, unusedGreens: x.greens.filter((g) => !holes.some((h) => h.green === g.id)).map((g) => g.id) };
+  return { ok: true, cost: Math.round(best.c * 10) / 10, fit: Math.round(fit * 100) / 100, holes, sure: holes.filter((h) => h.sure).length, unusedGreens: greens.filter((g) => !holes.some((h) => h.green === g.id)).map((g) => g.id) };
 }

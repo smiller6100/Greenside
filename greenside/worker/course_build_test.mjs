@@ -5,7 +5,7 @@
 //   C. what cannot be told is not called sure: holes of one length, a green missing, no yardages    D. nothing a person accepted is touched by another build or another place
 //   E. the server: a doubtful proposal is refused, a sure one needs the question answered, and the map keeps which holes were built        F. heights
 // Run: esbuild worker/_build_entry.ts build_bundle.mjs, worker_bundle.mjs, then node worker/course_build_test.mjs   (V=1 lists the checks)
-import { solveCourse, placeHoles, groundOf, MARGIN_SURE } from "../build_bundle.mjs";
+import { solveCourse, placeHoles, placeHolesSoon, groundOf, MARGIN_SURE } from "../build_bundle.mjs";
 import { Miniflare } from "miniflare"; import { readFileSync } from "node:fs"; import { gunzipSync } from "node:zlib"; import { join } from "node:path";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; if (process.env.V) console.log("  ok:", m); } else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), yd = (a, b) => Math.hypot((a[0] - b[0]) * 110540, (a[1] - b[1]) * 111320 * Math.cos((a[0] * Math.PI) / 180)) * 1.0936133, len = (l) => l.slice(1).reduce((s, p, i) => s + yd(l[i], p), 0);
@@ -34,6 +34,12 @@ console.log("A2. three nines of one club");
   const lines = [...G.g.lines.map((q) => ({ ...q, ref: nine(q.ref) })), ...B.g.lines.map((q) => ({ ...q, id: `b${q.id}`, line: q.line.map(mv) }))], want = (n) => (n <= 18 ? G.t.get(n).green : `b${B.t.get(n - 18).green}`), r = solveCourse({ ...g, lines, card, turn: [10, 19] });
   ok(r.ok && r.holes.length === 27 && r.holes.every((h) => h.green === want(h.num) && h.anchor === "agrees"), `27 holes, three of every number, each on its own nine (${r.holes.filter((h) => h.green === want(h.num)).length})`);
   const u = solveCourse({ ...g, lines: lines.map((q) => ({ ...q, ref: null })), card, turn: [10, 19] }), sure = u.holes.filter((h) => h.sure); ok(sure.length >= 15 && sure.every((h) => h.green === want(h.num)), `without any number on the ground, the yardages alone put ${u.holes.filter((h) => h.green === want(h.num)).length} of 27 on their line; the ${sure.length} it is sure of are right`); }
+
+console.log("A3. a green that is not on the map");
+{ // the line of hole N still ends where its green is; another hole's green lies nearest to it, and is not taken for it, whichever line is listed first
+  const gone = [...G.t].map(([n, h]) => ({ n, h, d: Math.min(...[...G.t].filter(([m]) => m !== n).map(([, o]) => yd(o.c, h.c))) })).sort((a, b) => a.d - b.d)[0], green = gone.h.green;
+  for (const back of [false, true]) { const g = { ...G.g, greens: G.g.greens.filter((q) => q.id !== green), lines: back ? [...G.g.lines].reverse() : G.g.lines }, r = solveCourse({ ...g, card: CARD }), me = r.holes.find((h) => h.num === gone.n);
+    ok(r.holes.every((h) => h.num === gone.n || h.green === G.t.get(h.num).green) && me.green?.startsWith("end:") && yd(me.line.at(-1), gone.h.c) < 35, `hole ${gone.n}, whose green nobody drew, ends at its own line's end, and every other hole keeps its green (${back ? "lines the other way round" : "lines in order"}: ${me.green})`); } }
 
 console.log("B. some holes drawn");
 { const have = [1, 2, 5, 9, 12, 17].map((n) => hole(n)), r = placeHoles(blind, have, CARD); ok(r.placed.length === 12 && !r.placed.some((p) => have.some((h) => h.ref === p.ref)), "only the holes that are not there are proposed"); ok(r.placed.every((p) => away(p) < 30), `the twelve are on their own greens (${r.placed.filter((p) => away(p) < 30).length})`);
@@ -64,7 +70,7 @@ let up = true; const A = "/api/admin/courses/", call = async (p, b, key = "K") =
 try {
   const made = await call(`${A}create`, { name: "Elm Ridge", where: "Janesville, WI", lat: GE.lat, lng: GE.lng }), id = made.j?.id; ok(!!id, `(a course: ${JSON.stringify(made.j).slice(0, 80)})`); const holes = CARD.map((h) => ({ num: h.num, par: h.par, si: h.num, yards: h.yards[0] })); const sv = await call(`${A}correct`, { id, baseVersion: 1, holes: [], replace: { holes, tees: [{ name: "Blue", holes }], defaultTee: "Blue" }, opId: "t1" }); ok(sv.j?.ok, `(its scorecard: ${sv.j?.error || "saved"})`);
   const f = (await call(`${A}mapfill`, { id, layout: "", holes: [], only: null, keep: {}, ground: true })).j; ok(f.ground?.greens.length >= 18 && f.ground.tees.length >= 18 && !f.ground.lines.length && f.ground.fairways.length > 5, `the ground comes with the answer (${f.ground?.greens.length} greens, ${f.ground?.tees.length} tees, ${f.error || "ok"})`); ok(!(await call(`${A}mapfill`, { id, layout: "", holes: [], only: null, keep: {} })).j.ground, "and only when it is asked for");
-  const P = placeHoles(f.ground, [], CARD), draft = P.placed.map((p) => ({ ref: p.ref, o: null, par: null, tee: p.tee, greenC: p.greenC, line: p.line, green: null, tees: [], fairways: [], hazards: [], marks: [], teePts: {}, prop: p.prop })); ok(draft.length === 18 && P.placed.every((p) => away(p) < 30), "on the server's ground all 18 are found too");
+  const P = await placeHolesSoon(f.ground, [], CARD) /* as the screen does it: a long pause would let the server drop the connection */, draft = P.placed.map((p) => ({ ref: p.ref, o: null, par: null, tee: p.tee, greenC: p.greenC, line: p.line, green: null, tees: [], fairways: [], hazards: [], marks: [], teePts: {}, prop: p.prop })); ok(draft.length === 18 && P.placed.every((p) => away(p) < 30), "on the server's ground all 18 are found too");
   const save = (h) => call(`${A}mapdraft`, { id, layout: "", holes: h, baseVersion: 0 }), pub = (x = {}) => call(`${A}mappublish`, { id, layout: "", baseVersion: 0, create: true, ...x }), doubt = draft.map((h) => ({ ...h, prop: { ...h.prop, sure: h.ref !== 6 } }));
   const s1 = await save(doubt), back = (await call(`${A}mapview?id=${id}`)).j.draft?.holes; ok(s1.j?.ok && back?.length === 18 && back[0].prop?.why.length && back[0].built, `the draft keeps what each proposal is based on (${s1.j?.error || "saved"})`);
   let r = await pub({ confirm: true }); ok(r.s === 409 && r.j.error === "proposals-open" && String(r.j.holes) === "6", `one doubtful hole: refused, by its number (${r.j.error} ${r.j.holes})`);
