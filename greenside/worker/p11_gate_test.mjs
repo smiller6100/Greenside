@@ -3,6 +3,7 @@
 // index when net strokes can apply; a card that is not the named tee's card; a catalog card flagged for course-data
 // review (found by catalog id OR by name+town, so omitting the id is no bypass). A casual round is never gated.
 // Run: node worker/p11_gate_test.mjs (needs worker_bundle.mjs)
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { join } from "node:path";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
@@ -39,7 +40,8 @@ ok((await api("/api/round", { ...base0, courseName: "Gate C", roundType: "league
   ok((await api("/api/round", { ...base0, courseName: "Gate D", customCard: { reason: "our own card" }, outing: true, tees: [blue, red], teeName: "Red", course: red.holes })).status === 200, "the same outing with Red's own card is accepted"); }
 // 6. a catalog card flagged for review blocks events using it, by id and by name+town
 const flaggedCard = card(PAR, dupSi);
-ok((await api("/api/round", { ...base0, courseName: "Flagged Links", courseWhere: "Flagtown, WI", course: flaggedCard })).status === 200, "casual round banks a flawed card (catalog flags it)");
+await seedCourse(mf, { name: "Flagged Links", where: "Flagtown, WI", holes: flaggedCard, tees: [{ name: "White", holes: flaggedCard }], defaultTee: "White" });
+ok((await api("/api/round", { ...base0, courseName: "Flagged Links", courseWhere: "Flagtown, WI", course: flaggedCard })).status === 200, "a casual round is played on a flawed card (catalog flags it)");
 const cs = (await api("/api/courses/search?q=flagged")).body.courses || [];
 const fid = cs.find((c) => c.saved)?.id;
 const fg = fid ? (await api(`/api/courses/${fid}`)).body : {};
@@ -61,7 +63,8 @@ ok(fid && fg.needsReview === true, `catalog flags the card (needsReview ${fg.nee
   ok(s2 && !!s2.defaultCourseId, "a Cup with its own complete card (not a catalog course) keeps it");
   // A record flagged for a reason the card itself does not show (a handicap row saved as a tee): the valid-looking
   // card is still refused for events until course data is reviewed.
-  ok((await api("/api/round", { ...base0, courseName: "Row Links", courseWhere: "Rowville, WI", course: card(), tees: [{ name: "White", holes: card() }, { name: "Hcp", holes: card().map((h, i) => ({ ...h, yards: SI[i] })) }], teeName: "White" })).status === 200, "casual round banks a card with a handicap row saved as a tee");
+  const rowCard = { tees: [{ name: "White", holes: card() }, { name: "Hcp", holes: card().map((h, i) => ({ ...h, yards: SI[i] })) }] }; await seedCourse(mf, { name: "Row Links", where: "Rowville, WI", holes: card(), ...rowCard, defaultTee: "White" });
+  ok((await api("/api/round", { ...base0, courseName: "Row Links", courseWhere: "Rowville, WI", course: card(), ...rowCard, teeName: "White" })).status === 200, "a casual round is played on a card with a handicap row saved as a tee");
   const rid = ((await api("/api/courses/search?q=row%20links")).body.courses || []).find((c) => c.saved)?.id;
   ok(rid && (await api(`/api/courses/${rid}`)).body.needsReview === true, "catalog flags that record");
   const st3 = await mk("CUPFLAG3", card(), "Row Links", "Rowville, WI");

@@ -9,7 +9,7 @@ import type { CardSignature, Scored } from "../lib/courseIdentify";
 import { fileToJpeg } from "../lib/imageFile";
 import { afterOverlay } from "../lib/overlay9";
 import { cardFromRecord, cardFromReview, cardFromSimScan, chooseMe, findPastDuplicate, holesOf, isRoundTotal, newCard, ownPar, partOf, pastProblem, pickFor, planCourse, recordOf, setCourse, setMode, setSide, shownHoles, withPar, withScore, withStat, type PastCard, type PastRow } from "../lib/pastCard";
-import { PHOTO_TRIAL, courseFromSignature, normalizeScan } from "../lib/scorecardImport";
+import { PHOTO_TRIAL, normalizeScan } from "../lib/scorecardImport";
 import type { SimScan } from "../lib/simCard";
 import { asSimScan, sideHoles, type Side } from "../lib/simDraft";
 import { isSimTotalOnly, isSimulator } from "../lib/simRecord";
@@ -54,7 +54,6 @@ export default function ImportRound() {
   // The printed text of a scanned card compared with the saved courses. Only ever a suggestion, confirmed in the picker.
   const [ident, setIdent] = useState<{ status: "confident" | "ambiguous" | "none" | "error"; candidates: Scored[]; signature: CardSignature | null } | null>(null);
   const [identBusy, setIdentBusy] = useState(false);
-  const [contrib, setContrib] = useState<{ state: "idle" | "busy" | "done" | "error"; msg: string }>({ state: "idle", msg: "" });
   const camRef = useRef<HTMLInputElement>(null), fileRef = useRef<HTMLInputElement>(null);
   const alive = useRef(true); useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -68,7 +67,7 @@ export default function ImportRound() {
   useEffect(() => { setDupChoice(""); }, [dup?.round.code, dup?.holes]);
 
   // ---- ways in
-  const reset = () => { setScan(null); setScanned(false); setIdent(null); setContrib({ state: "idle", msg: "" }); setAsked(null); setErr(""); setAt(null); };
+  const reset = () => { setScan(null); setScanned(false); setIdent(null); setAsked(null); setErr(""); setAt(null); };
   const manual = () => { reset(); setStats(false); setCard(newCard(side, getAccount() ? golfName() : "You")); };
   const startOver = async () => { if (touched && !(await askConfirm("What you entered here is not saved.", { title: "Start over?", confirmLabel: "Start over", danger: true }))) return; reset(); setCard(null); setTouched(false); };
   const leave = async () => {
@@ -100,19 +99,6 @@ export default function ImportRound() {
       setIdent({ status: r.ok ? (d.status || "none") : "error", candidates: d.candidates || [], signature: d.signature || null });
     } catch { setIdent({ status: "error", candidates: [], signature: null }); }
     finally { setIdentBusy(false); }
-  };
-  const contribute = async () => {
-    const course = ident?.signature && card ? courseFromSignature(ident.signature, holesOf(card, false).length) : null; if (!course) return;
-    setContrib({ state: "busy", msg: "" });
-    const failed = "Couldn't add the course right now. You can still save the round without it.";
-    try {
-      const acc: any = getAccount();
-      const r = await fetch("/api/courses/contribute", { method: "POST", headers: { "content-type": "application/json", ...(acc ? { "x-account-id": acc.id, "x-account-secret": acc.secret } : {}) }, body: JSON.stringify({ course, confirmed: true }) });
-      const d: any = await r.json().catch(() => ({}));
-      if (!d.ok) { setContrib({ state: "error", msg: d.error === "qa-failed" ? `The printed card didn't pass the data check: ${(d.issues || [])[0]?.msg || "invalid card"}` : failed }); return; }
-      setContrib({ state: "done", msg: d.status === "created" ? "Added. Confirm the tee and layout." : "That course is already on file. Your card was sent for review; confirm the course below." });
-      setPicker({ pre: { hit: { id: d.id, name: course.name, where: course.where || "", lat: null, lng: null }, tee: null, layout: null } });
-    } catch { setContrib({ state: "error", msg: failed }); }
   };
   const commitCourse = (pick: CoursePick) => { setAsked(null); setAt(null); change((c) => setCourse(c, planCourse(c, pick, sim, scanned), sim)); };
   const applyCourse = (pick: CoursePick) => { setPicker(null); if (!card) return; if (planCourse(card, pick, sim, scanned).ask) setAsked(pick); else commitCourse(pick); };
@@ -168,10 +154,6 @@ export default function ImportRound() {
                 <span className="imp-ident-conf">{Math.round(c.confidence * 100)}%</span><ChevronRight size={16} aria-hidden="true" />
               </button>
             ))}
-            {!identBusy && ident!.status === "none" && ident!.signature && courseFromSignature(ident!.signature, nums.length) && contrib.state !== "done" && (
-              <button className="imp-ident-add" disabled={contrib.state === "busy"} onClick={contribute}>Add “{ident!.signature.name}” to GS2 from this card</button>
-            )}
-            {contrib.msg && <span className={contrib.state === "error" ? "imp-ident-msg err" : "imp-ident-msg"}>{contrib.msg}</span>}
             {!identBusy && <span className="imp-ident-note">{ident!.status === "none" || ident!.status === "error" ? "Search for the course below, or save the round without one." : "Nothing is attached until you confirm it."}</span>}
           </div>
         )}

@@ -89,7 +89,7 @@ async function golferPage(acc, W, Hh) {
   return { ctx, pg, dialogs };
 }
 const homePick = async (pg, term, name) => { await pg.locator(".cpi .searchbox input").fill(term); const row = pg.locator(".cpi button.srow", { hasText: name }).first(); await row.waitFor({ timeout: 8000 }); await row.click(); await pg.locator(".coursecard").waitFor({ timeout: 8000 }); };
-const homeTee = async (pg, tee) => { if (!(await pg.locator(".cardgrid").count())) await pg.locator("button.addp", { hasText: /Select Tee/ }).click(); const th = pg.locator("th.cg-rl.tee", { hasText: new RegExp(`^${tee}$`) }).first(); await th.waitFor({ timeout: 5000 }); await th.click(); await pg.waitForFunction((t) => (document.querySelector(".coursecard .cc-meta")?.textContent || "").includes(t), tee, { timeout: 5000 }); };
+const homeTee = async (pg, tee) => { if (!(await pg.locator(".cardgrid").count())) await pg.locator("button.addp", { hasText: /Tees and scorecard/ }).click(); const th = pg.locator("th.cg-rl.tee", { hasText: new RegExp(`^${tee}$`) }).first(); await th.waitFor({ timeout: 5000 }); await th.click(); await pg.waitForFunction((t) => (document.querySelector(".coursecard .cc-meta")?.textContent || "").includes(t), tee, { timeout: 5000 }); };
 async function startRound(pg) {
   const before = created.length;
   await pg.locator("button.primary", { hasText: /Create round/ }).click();

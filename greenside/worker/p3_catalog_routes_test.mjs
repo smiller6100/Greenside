@@ -3,11 +3,12 @@
 //   * Hole 8 root cause: a later everyday round on another tee no longer rewrites the shared card/default tee.
 //   * Verified cards are write-protected (differing rounds become candidates).
 //   * /api/courses/identify: confident tee-recognised match from printed text; ambiguous; none.
-//   * /api/courses/contribute: confirmation + QA gate, new course unverified/provenance-tagged, existing course
+//   * /api/courses/contribute: refused (golfers add no courses); /api/courses/wanted files one task per course
 //     never overwritten (candidate), test-env refused.
 //   * /api/admin/courses/qa: admin-gated; card checks + card-vs-map with back-tee cause from a SAVED map.
 //   * Cup addCourse: tee/layout/rating/slope recorded; bad card rejected; locked snapshot never re-pointed.
 // Run: node worker/p3_catalog_routes_test.mjs  (needs worker_bundle.mjs)
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { join } from "node:path";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
@@ -37,12 +38,15 @@ const roundCfg = (teeName) => ({ name: "Sat game", courseName: "Fixture Hills", 
   course: TEES.find((t) => t.name === teeName).holes, tees: TEES, teeName, players: [{ name: "Pat" }], formats: { gross: true } });
 
 // ---- 1. Hole 8 root cause: rounds don't rewrite the shared card ----
-await api("/api/round", roundCfg("Black"));
+const at = { lat: LAT, lng: LNG };
+await api("/api/round", roundCfg("Black")); await sleep(150);
+ok(!((await api("/api/courses/search?q=fixture")).body.courses || []).length, "a round at a course GS2 does not have puts nothing in the shared catalog");
+await seedCourse(mf, { name: "Fixture Hills", where: "Testville, WI", ...at, holes: TEES[0].holes, tees: TEES, defaultTee: "Black" });
 let s = await api("/api/courses/search?q=fixture");
 const cid = (s.body.courses || [])[0]?.id;
-ok(cid && cid.startsWith("c_"), "first round banks the course (source round)");
+ok(cid && cid.startsWith("c_"), "the course is on record");
 let g = await api(`/api/courses/${cid}`);
-ok(g.body.defaultTee === "Black" && g.body.holes[7].yards === 410 && g.body.provenance === "round", `stored default tee Black, hole 8 = 410 (${g.body.defaultTee}/${g.body.holes?.[7]?.yards}/${g.body.provenance})`);
+ok(g.body.defaultTee === "Black" && g.body.holes[7].yards === 410 && g.body.provenance === "scan-user", `stored default tee Black, hole 8 = 410 (${g.body.defaultTee}/${g.body.holes?.[7]?.yards}/${g.body.provenance})`);
 await api("/api/round", roundCfg("White"));
 g = await api(`/api/courses/${cid}`);
 ok(g.body.defaultTee === "Black" && g.body.holes[7].yards === 410, `a later White-tee round no longer rewrites the default tee / top-level card (${g.body.defaultTee}/${g.body.holes[7].yards})`);
@@ -67,7 +71,7 @@ ok(unauth.status === 401 || unauth.status === 403 || unauth.body.ok !== true, `c
 // ---- 3. Identification from printed text ----
 let id = await api("/api/courses/identify", { holes: 18, signature: { course: "FIXTURE HILLS G.C.", city: "Testville", par: PAR, tees: [{ name: "WHITE", yards: row(60, 343), rating: 69.0, slope: 125 }] } });
 ok(id.body.status === "confident" && id.body.candidates[0].id === cid && id.body.candidates[0].tee === "White" && id.body.candidates[0].slope === 125, `confident match, White recognised from yardage columns (${id.body.status} ${id.body.candidates?.[0]?.tee})`);
-await api("/api/round", { ...roundCfg("Black"), courseName: "Fixture Hills North", courseWhere: "Otherton, WI", tees: [mkTee("Gold", row(10, 400), null, null)], course: mkTee("Gold", row(10, 400)).holes, teeName: "Gold" });
+{ const gold = mkTee("Gold", row(10, 400), null, null); await seedCourse(mf, { name: "Fixture Hills North", where: "Otherton, WI", ...at, holes: gold.holes, tees: [gold], defaultTee: "Gold" }); }
 id = await api("/api/courses/identify", { holes: 18, signature: { course: "Fixture Hills" } });
 ok(id.body.status === "ambiguous" && id.body.candidates.length >= 2, `name only with two Fixture Hills -> ambiguous (${id.body.status}, ${id.body.candidates?.length})`);
 id = await api("/api/courses/identify", { holes: 18, signature: { course: "Nowhere Pines" } });
@@ -75,25 +79,14 @@ ok(id.body.status === "none" && !id.body.candidates.length, "unknown course -> n
 id = await api("/api/courses/identify", { holes: 18, signature: {} });
 ok(id.body.status === "none", "empty signature -> none");
 
-// ---- 4. Contribution ----
-const newCourse = { name: "Brand New Links", where: "Newtown, WI", holes: PAR.map((par, i) => ({ num: i + 1, par, si: SI[i] })), tees: [{ name: "Blue", rating: 70.2, slope: 127, holes: row(25, 391).map((y, i) => ({ num: i + 1, yards: y })) }], defaultTee: "Blue" };
-let c = await api("/api/courses/contribute", { course: newCourse });
-ok(c.status === 400 && c.body.error === "confirmation-required", "contribution needs explicit golfer confirmation");
-c = await api("/api/courses/contribute", { course: { ...newCourse, holes: newCourse.holes.map((h, i) => (i === 2 ? { ...h, si: 7 } : h)) }, confirmed: true });
-ok(c.status === 422 && c.body.error === "qa-failed", "card failing structural QA (duplicate SI) is refused");
-c = await api("/api/courses/contribute", { course: newCourse, confirmed: true, env: "test" });
-ok(c.status === 403, "test-env contribution never writes the shared catalog");
-c = await api("/api/courses/contribute", { course: newCourse, confirmed: true });
-ok(c.body.ok && c.body.status === "created", "new course created from a confirmed card");
-const nid = c.body.id;
-g = await api(`/api/courses/${nid}`);
-ok(g.body.provenance === "scan-user" && g.body.verified === false && g.body.tees[0].slope === 127, "contributed course is unverified + provenance-tagged");
-c = await api("/api/courses/contribute", { course: { ...newCourse, tees: [{ ...newCourse.tees[0], holes: newCourse.tees[0].holes.map((h) => ({ ...h, yards: h.yards + 5 })) }] }, confirmed: true });
-g = await api(`/api/courses/${nid}`);
-ok(c.body.status === "candidate" && g.body.tees[0].holes[0].yards === newCourse.tees[0].holes[0].yards, "a second card for an existing course is a candidate — never overwrites");
-c = await api("/api/courses/contribute", { course: { ...newCourse, name: "Fixture Hills", where: "Testville, WI" }, confirmed: true });
-g = await api(`/api/courses/${cid}`);
-ok(c.body.status === "candidate" && g.body.tees.length === 3, "contribution to a VERIFIED course is a candidate only");
+// ---- 4. A golfer cannot add a course (course authority); an installed older app that still asks is answered plainly ----
+{ const before = JSON.stringify((await api("/api/courses/search?q=links")).body.courses || []), newCourse = { name: "Brand New Links", where: "Newtown, WI", holes: PAR.map((par, i) => ({ num: i + 1, par, si: SI[i] })), tees: [{ name: "Blue", holes: row(25, 391).map((y, i) => ({ num: i + 1, yards: y })) }] };
+  const c = await api("/api/courses/contribute", { course: newCourse, confirmed: true }), d = await api("/api/courses/contribute", { course: { ...newCourse, name: "Fixture Hills", where: "Testville, WI" }, confirmed: true }); g = await api(`/api/courses/${cid}`);
+  ok(c.status === 403 && c.body.ok === false && /round is saved without it/.test(c.body.message) && d.status === 403, `adding a course from a golfer's photo is refused, in words the older app can show (${c.status} ${c.body.message})`);
+  ok(JSON.stringify((await api("/api/courses/search?q=links")).body.courses || []) === before && g.body.tees.length === 3, "nothing is added and nothing changes");
+  const w = await api("/api/courses/wanted", { name: "Wanted Pines", where: "Newtown, WI", lat: 44.1, lng: -89.2 }), w2 = await api("/api/courses/wanted", { name: "wanted  pines", where: "Newtown, WI", lat: 44.1, lng: -89.2 }), junk = await api("/api/courses/wanted", { name: "x" }), test = await api("/api/courses/wanted", { name: "Test Only Pines", env: "test" });
+  await sleep(200); const m = ((await api("/api/admin/courses/mapcenter", null, { "x-admin-key": "K" })).body.missing || []).filter((x) => /pines/i.test(x.name));
+  ok(w.body.ok && w2.body.ok && junk.status === 400 && test.body.ok && m.length === 1 && m[0].n === 2 && m[0].cid === null, `a course golfers look for and GS2 has no scorecard for is one task, however many ask (${JSON.stringify(m.map((x) => [x.name, x.n]))})`); }
 
 // ---- 5. Course QA with a SAVED map (crowd-placed tee + green for hole 8 ≈ 409 yds) ----
 const green = [LAT + 0.004, LNG];

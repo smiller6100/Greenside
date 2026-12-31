@@ -11,6 +11,7 @@
 //      session override, locked session cannot be re-picked.
 //   E. Course QA tooling (admin course management): per-hole card-vs-map table flags Hole 8.
 // Screenshots -> docs/review/p3/. Needs: npx vite build + worker_bundle.mjs.
+import { seedCourse } from "../worker/_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
@@ -72,8 +73,8 @@ const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); }
 let ip = 30;
 const api = (p, b, h = {}) => mf.dispatchFetch(base + p, { method: b ? "POST" : "GET", headers: { "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ip++}`, ...h }, body: b ? JSON.stringify(b) : undefined }).then(J);
 
-// ---- seed: catalog course (via a real round), a SAVED crowd map with Hole 8 at ≈409 yds, an account ----
-await api("/api/round", { name: "Seed", courseName: "Fixture Hills", customCard: { reason: "test scorecard" }, courseWhere: "Testville, WI", lat: LAT, lng: LNG, course: TEES[0].holes, tees: TEES, teeName: "Black", players: [{ name: "Seed" }], formats: { gross: true } });
+// ---- seed: catalog course, a SAVED crowd map with Hole 8 at ≈409 yds, an account ----
+await seedCourse(mf, { name: "Fixture Hills", where: "Testville, WI", lat: LAT, lng: LNG, holes: TEES[0].holes, tees: TEES, defaultTee: "Black" });
 const CID = (await api("/api/courses/search?q=fixture")).courses?.[0]?.id;
 ok(!!CID, "seed: catalog course banked");
 const green = [LAT + 0.004, LNG], teeAt = (yds) => [green[0] - (yds / 1.09361) / 110540, green[1]];
@@ -127,7 +128,7 @@ const noOverflow = async (pg) => pg.evaluate(() => document.documentElement.scro
   await ctx.close();
 }
 
-// ================= B. unknown course -> contribution =================
+// ================= B. unknown course: the round is the golfer's, the shared list is not touched =================
 {
   scanReply = { course: "Brand New Links", holes: 18, players: [{ name: "Pat", scores: SCORES }],
     printed: { course: "Brand New Links", city: "Newtown", par: PAR, handicap: SI, tees: [{ name: "Blue", yards: row(25, 391), rating: 70.2, slope: 127 }] } };
@@ -137,16 +138,11 @@ const noOverflow = async (pg) => pg.evaluate(() => document.documentElement.scro
   await pg.locator(".imp-ident-h").waitFor({ timeout: 8000 }).catch(() => {});
   await pg.waitForTimeout(400);
   ok(/No saved course matches/.test(await pg.locator(".imp-ident-h").textContent().catch(() => "")), "unknown course -> honest no-match");
-  const add = pg.locator(".imp-ident-add");
-  ok(await add.count() === 1 && /Brand New Links/.test(await add.textContent()), "offers to add the course from the printed card (explicit)");
-  await add.click();
-  await pg.locator(".cp-sheet .cp-picked-nm").waitFor({ timeout: 6000 }).catch(() => {});
-  ok(/Brand New Links/.test(await pg.locator(".cp-picked-nm").textContent().catch(() => "")), "picker opens on the newly contributed course for confirmation");
-  await pg.locator(".cp-foot .ag-done").click(); await pg.waitForTimeout(300);
-  const found = await api("/api/courses/search?q=brand new");
-  const nc = found.courses?.[0];
-  const rec = nc ? await api(`/api/courses/${nc.id}`) : {};
-  ok(rec.provenance === "scan-user" && rec.verified === false, "contributed card saved unverified with provenance");
+  ok(await pg.locator(".imp-ident-add").count() === 0 && !(await pg.locator("button:visible", { hasText: /add .*to GS2/i }).count()), "a finished card does not offer to add its course to GS2: the shared list is GS2's to keep");
+  await pg.locator(".imp-save").click(); await pg.waitForTimeout(600);
+  const saved = await pg.evaluate(() => JSON.parse(localStorage.getItem("gs:rounds") || "[]")[0]);
+  ok(saved && !/^c_/.test(saved.courseId || "") && Object.values(saved.scores || {}).length >= 1, `the personal round is saved all the same (${saved?.courseName || saved?.name})`);
+  ok(!(await api("/api/courses/search?q=brand new")).courses?.length, "and no shared course was made from it");
   ok(errs.length === 0, "no page errors (B): " + errs.join(" | "));
   await ctx.close();
 }

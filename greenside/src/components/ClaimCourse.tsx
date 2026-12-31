@@ -1,6 +1,7 @@
 // GAP-4i — "Claim this course": a course representative asks GS2 to confirm they speak for a course. The claim is
 // only RECORDED, with the evidence they describe, for the platform owner to review in Course Data Admin. Sending it
-// (or having it approved) changes no access: club access is still given the usual way, by creating a club or by invite.
+// changes no access. After approving it GS2 can link the course to the club it was sent from (Course Data Admin, the course's
+// "Club access"), and that club's owner and administrators can then keep its scorecard (facility/CmCourse).
 import { useState } from "react";
 import { authHeaders } from "../lib/account";
 import { Sheet } from "./ui/Sheet";
@@ -11,7 +12,7 @@ export async function myClaims(): Promise<MyClaim[]> {
   try { const d: any = await (await fetch("/api/course-claims", { headers: authHeaders(), cache: "no-store" })).json(); return d && d.ok ? d.claims || [] : []; } catch { return []; }
 }
 
-export default function ClaimCourse({ onClose, onSent }: { onClose: () => void; onSent: () => void }) {
+export default function ClaimCourse({ onClose, onSent, orgId }: { orgId?: string; onClose: () => void; onSent: () => void }) {
   const [f, setF] = useState({ courseName: "", where: "", role: "", contact: "", evidence: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -23,7 +24,7 @@ export default function ClaimCourse({ onClose, onSent }: { onClose: () => void; 
     if (!ready || busy) return;
     setBusy(true); setErr("");
     try {
-      const r = await fetch("/api/course-claims", { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify(f) });
+      const r = await fetch("/api/course-claims", { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ ...f, ...(orgId ? { orgId } : {}) }) });
       const d: any = await r.json().catch(() => null);
       if (r.ok && d && d.ok) { setDone(true); onSent(); }
       else setErr((d && d.message) || (r.status === 401 ? "Sign in to your GS2 account to send a claim." : "Your claim could not be recorded just now. Try again in a moment."));

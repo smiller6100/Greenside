@@ -30,7 +30,7 @@ await up({ name: "The Legends of Brandybrook", where: "Wales, WI", lat: 43.0068,
 // automatically (with provider coordinates in the same town it would be) — it reaches the reconciliation queue.
 await up({ name: "Legend at Brandybrook", where: "Wales, WI", lat: 43.0071, lng: -88.3551, coordSrc: "geocode", ext: { golfcore: "legend-brandybrook" } });
 await up({ name: "Merrill Hills Country Club", where: "Waukesha, WI", lat: 43.03, lng: -88.25, ext: { gca: "mh-1" } });
-await up({ name: "Merrill Hills", where: "", lat: null, lng: null, source: "round", coordSrc: "user", holes: card(18, PAR.map((p, i) => (i === 4 ? 5 : p))) });
+await up({ name: "Merrill Hills", where: "", lat: null, lng: null, source: "scan-user", coordSrc: "user", holes: card(18, PAR.map((p, i) => (i === 4 ? 5 : p))) });
 await up({ name: "Bristlecone Pines", where: "Hartland, WI", lat: 43.10, lng: -88.35, ext: { gca: "bp-a" } });
 await up({ name: "Bristlecone Pines", where: "Hartland, WI", lat: 43.101, lng: -88.351, ext: { gca: "bp-b" } }); // same name, other provider listing
 await up({ name: "Wanaki Golf Course", where: "Menomonee Falls, WI", lat: 43.17, lng: -88.13, ext: { gca: "wk-18" } });
@@ -85,7 +85,7 @@ ok((await playsOf(BB)) === p0BB + 1, `catalog lookup counters are not combined (
 // After the merge: the moved provider mapping and the absorbed name both land on the survivor (no new record).
 const n1 = (await list()).length;
 await up({ name: "Legend at Brandybrook (renamed)", where: "Wales, WI", lat: 43.0071, lng: -88.3551, ext: { golfcore: "legend-brandybrook" } });
-await cat.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ name: "Legend at Brandybrook", where: "Wales, WI", holes: card(), source: "round" }) });
+await cat.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ name: "Legend at Brandybrook", where: "Wales, WI", holes: card(), source: "scan-user" }) });
 ok((await list()).length === n1, "the moved provider mapping and the absorbed name+town both resolve to the survivor");
 const raw = await (await cat.fetch(`https://do/getraw?id=${BB}`)).json();
 ok((raw.candidates || []).some((c) => c.provenance?.source === "merge" && c.provenance?.from === LB), "the absorbed card is kept as a candidate (survivor card unchanged)");

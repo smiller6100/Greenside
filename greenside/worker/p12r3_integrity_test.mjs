@@ -19,6 +19,7 @@
 // Build: npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error
 //        npx esbuild worker/sharedMap.ts --bundle --format=esm --outfile=sharedmap_bundle.mjs --log-level=error
 //        npx esbuild src/lib/holeAssoc.ts --bundle --format=esm --outfile=assoc_bundle.mjs --log-level=error
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -185,6 +186,9 @@ const sigOf = (m) => geoSigOf(m?.holes || []);
   // (3) a course record made from a golfer's own card (P13): its card is not official, but the yardages on it are
   // measured against the ground like any other: the right course is shown and saved, never called verified or official
   await call("/api/round", { body: { name: "t", courseName: "Typed By Golfer", lat: BRI.lat, lng: BRI.lng, course: BRI.holes, players: [{ id: "p1", name: "A", hcp: 10 }] } });
+  const g0 = (await hm({ lat: BRI.lat, lng: BRI.lng, name: "Typed By Golfer" }, { cid: null })).j;
+  ok(!g0.cid && g0.trusted !== true && !((await cat("list")).courses || []).some((c) => c.name === "Typed By Golfer"), `E: a course typed for a round is not on record for anybody, and its map is nobody's checked map (${g0.available} ${g0.guidance} ${g0.geoState})`);
+  await seedCourse(mf, { name: "Typed By Golfer", where: "", lat: BRI.lat, lng: BRI.lng, holes: BRI.holes }); // one from before course authority
   const g = (await hm({ lat: BRI.lat, lng: BRI.lng, name: "Typed By Golfer" }, { cid: null })).j;
   ok(g.available && !g.guidance && g.trusted !== true && (await cat(`getraw?id=${g.cid}`)).authoritative === false, `E: a golfer-created record whose card fits the ground gets its map; nothing about it becomes official (${g.geoState})`);
   // (4) a client card on an unknown course never makes it "plausible"
@@ -286,7 +290,7 @@ const sigOf = (m) => geoSigOf(m?.holes || []);
   ok(leg2.verified === true && sv2.verified !== true && r2.trusted !== true && r2.geoState !== "verified", `H: a map adopted automatically arrives UNVERIFIED although the earlier row was verified (${sv2.verified}, ${r2.geoState})`);
   // (3) a non-authoritative course: the earlier map is served for the response, unchecked, and never copied
   const at3 = { lat: BRI.lat + 0.0023, lng: BRI.lng - 0.0021 }; const k3 = `${at3.lat.toFixed(4)},${at3.lng.toFixed(4)}`;
-  const L3 = { ...(await cat("upsert", { name: "Golfer Made Club", where: "Hartland, WI", lat: at3.lat, lng: at3.lng, holes: BRI.holes, source: "round" })), name: "Golfer Made Club", ...at3 };
+  const L3 = { ...(await cat("upsert", { name: "Golfer Made Club", where: "Hartland, WI", lat: at3.lat, lng: at3.lng, holes: BRI.holes, source: "scan-user" })), name: "Golfer Made Club", ...at3 };
   await cat("savemap", { coordkey: `${k3}|golfermadeclub`, name: "Golfer Made Club", map: { available: true, holes: briGeo.holes, counts: briGeo.counts }, verified: true });
   const r3 = (await hm(L3)).j;
   ok(r3.available && !r3.guidance && r3.trusted !== true && (await saved(`cid:${L3.id}`)).verified !== true, `H: an earlier map whose holes fit the card on record is used for a course with no official card too, and never as verified (P13; ${r3.geoState})`);

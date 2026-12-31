@@ -1,4 +1,4 @@
-// A photo, a screenshot or a PDF of a scorecard, read by the scorecard reader GS2 already has (/api/courses/scan). What comes back is only what the
+// A photo, a screenshot or a PDF of a scorecard, read by the scorecard reader GS2 already has (for administrators and for a club that may edit the course). What comes back is only what the
 // reader could see: an unread par, stroke index or yardage stays empty, never guessed. The PDF reader is loaded when a PDF is chosen, not before.
 import { fileToJpeg } from "./imageFile";
 import { askText } from "../components/ui/ask9";
@@ -22,10 +22,10 @@ export async function pdfPage(file: File): Promise<Blob | null> {
 }
 
 const n0 = (v: any) => (Number(v) > 0 ? Number(v) : null);
-export async function readScorecard(file: File, kind: "18" | "9" | "nines"): Promise<ReadCard | null> {
+export async function readScorecard(file: File, kind: "18" | "9" | "nines", url: string, who: Record<string, string>): Promise<ReadCard | null> {
   const pic = isPdf(file) ? await pdfPage(file) : await fileToJpeg(file); if (!pic) return null;
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 90000); let d: any;
-  try { const r = await fetch(`/api/courses/scan${kind === "nines" ? "?nines=3" : kind === "9" ? "?holes=9" : ""}`, { method: "POST", headers: { "content-type": "image/jpeg" }, body: pic, signal: ctl.signal }); if (!r.ok) throw new Error(r.status === 429 ? "busy" : "unreadable"); d = await r.json(); } finally { clearTimeout(t); }
+  try { const r = await fetch(`${url}${kind === "nines" ? "?nines=3" : kind === "9" ? "?holes=9" : ""}`, { method: "POST", headers: { ...who, "content-type": "image/jpeg" }, body: pic, signal: ctl.signal }); if (!r.ok) throw new Error(r.status === 429 ? "busy" : "unreadable"); d = await r.json(); } finally { clearTimeout(t); }
   if (d.multiNine && Array.isArray(d.nines)) {
     const nines = d.nines.map((n: any, i: number) => ({ ...n, name: String(n.name || `Nine ${i + 1}`).trim() })), names: string[] = [...new Set<string>(nines.flatMap((n: any) => (n.tees || []).map((x: any) => String(x.name))))];
     const rows = (f: (n: any, i: number) => number | null): H[] => nines.flatMap((n: any) => Array.from({ length: 9 }, (_, i) => ({ num: i + 1, nine: n.name, par: n0(n.par?.[i]), si: n0(n.si?.[i]), yards: f(n, i) })));

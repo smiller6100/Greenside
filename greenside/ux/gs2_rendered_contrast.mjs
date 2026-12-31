@@ -36,7 +36,6 @@ const CHECKS = [
 const COMPONENTS = [
   { route: "#/", sel: ".chip", label: "format chip (ivory raised)", th: 4.5, crit: true },
   { route: "#/", sel: ".addgolfers", label: "add-golfers button (ivory raised)", th: 4.5, crit: true },
-  { route: "#/", sel: ".scanbtn", label: "scan button (ivory raised)", th: 4.5, crit: true },
   { route: "#/", sel: ".primary", label: "primary CTA (lime)", th: 4.5, crit: true },
   { route: "#/profile", sel: ".pf-link", label: "menu/profile row (ivory raised)", th: 4.5, crit: true },
   { route: "#/profile", sel: ".pf-link > svg:first-child", label: "menu row leading icon (ivory accent)", th: 3.0, crit: true },

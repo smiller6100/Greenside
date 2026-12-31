@@ -10,6 +10,7 @@
 // Build + run from greenside/:
 //   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node worker/gap4_test.mjs
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -305,7 +306,7 @@ const secLog = async () => (await J(await get("/api/admin/security-log", null, {
 // ---------------------------------------------------------------- I. course claims
 { const REP = await acct("Course Rep"), G2 = await acct("Just A Golfer");
   const white = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: [4, 5, 3][i % 3], si: i + 1, yards: [380, 510, 160][i % 3] }));
-  const oc = await J(await post("/api/courses/contribute", GOLF, { confirmed: true, course: { name: "Claimable Park Golf Club", where: "Anytown, WI", lat: 44.21, lng: -88.31, holes: white, tees: [{ name: "White", holes: white }] } }));
+  const oc = await seedCourse(mf, { name: "Claimable Park Golf Club", where: "Anytown, WI", lat: 44.21, lng: -88.31, holes: white, tees: [{ name: "White", holes: white }] });
   // a golfer selects the course and plays it: no administrative access of any kind follows
   const rnd = await J(await post("/api/round", G2, { name: "My round", courseName: "Claimable Park Golf Club", courseId: oc.id, lat: 44.21, lng: -88.31, players: [{ id: "p1", name: "G", hcp: 10 }], course: white, teeName: "White" }));
   const probe = async (who) => { const me = await J(await get("/api/account/me", who)); const out = { orgs: (me.orgs || []).length };

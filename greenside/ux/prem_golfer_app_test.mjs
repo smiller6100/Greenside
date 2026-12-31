@@ -154,7 +154,7 @@ add("search_offline", "in", "#/", { offline: true, act: async (pg) => { await se
 // Round setup
 add("setup_course", "in", "#/", { act: async (pg) => { await pick(pg, "pine", "Pinecrest"); }, expect: has(/18 holes · Par 72 · White/) });
 add("setup_longcourse", "in", "#/", { act: async (pg) => { await pick(pg, "legends", "Legends"); }, expect: has(/18 holes · Par 72 · Member/) });
-add("setup_tees", "in", "#/", { act: async (pg) => { await pick(pg, "pine", "Pinecrest"); await pg.locator("button.addp", { hasText: /Select Tee/ }).click(); await pg.waitForSelector(".cardgrid table.cg"); }, expect: count(".cardgrid th.cg-rl.tee", 10) });
+add("setup_tees", "in", "#/", { act: async (pg) => { await pick(pg, "pine", "Pinecrest"); await pg.locator("button.addp", { hasText: /Tees and scorecard/ }).click(); await pg.waitForSelector(".cardgrid table.cg"); }, expect: count(".cardgrid th.cg-rl.tee", 10) });
 add("setup_players8", "in", "#/", { act: async (pg) => { await pick(pg, "pine", "Pinecrest"); for (const p of P8.slice(1)) { await pg.locator("button.addgolfers").click(); await pg.locator(".ag-search input").fill(p.name); await pg.getByRole("button", { name: `Add \u201c${p.name}\u201d as a guest` }).click(); await pg.getByRole("button", { name: "Add 1", exact: true }).click(); await pg.waitForSelector(".ag-search", { state: "detached" }); } }, expect: count(".selp .selp-nm", 7) });
 add("setup_addgolfers", "in", "#/", { act: async (pg) => { await pick(pg, "pine", "Pinecrest"); await pg.locator("button.addgolfers").click(); await pg.waitForSelector(".ag-search input"); }, expect: count(".ag-search input", 1) });
 // the sheet with golfers already picked: the selected cards that take a golfer back out are controls like any other

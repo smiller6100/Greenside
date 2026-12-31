@@ -33,7 +33,7 @@ import { ClubLeagues, ClubCups, CompSwitch, ScopeNote, useClubComps, compCounts 
 import { privateToursAvailable } from "../lib/facilityComp"; // COURSE-COMP
 import { CmNavItems, EVENT_SECTIONS, noteClub, type CmSection, type EventSection } from "../components/facility/CmNav"; import { CmOverview } from "../components/facility/CmOverview"; // P13-NAV
 import { comingUp, courseNow, toDo, whenText } from "../lib/cmNow"; import { cmSectionOf } from "../lib/navRoutes"; // P13-NAV
-import Reports from "../components/facility/CmReports";
+import Reports from "../components/facility/CmReports"; import CmCourse from "../components/facility/CmCourse";
 import { useCmDeepLink, CmOutingBuilder } from "../components/intelnav/CmDashboards"; // [INTEL-NAV] facility dashboards
 
 // Deep link for an outing detail page: #/org/outing/<orgId>/<code> — identifies both org and outing,
@@ -55,7 +55,7 @@ type Section = CmSection;
 const COMP_SECTIONS: Section[] = ["tournaments", "leagues", "cups"];
 const titleOf: Record<Section, string> = {
   overview: "Overview", outings: "Outings", tournaments: "Tournaments", leagues: "Leagues", cups: "Ryder Cup", live: "Live Course",
-  clubhouse: "Clubhouse", reports: "Reports", staff: "Staff", settings: "Settings",
+  clubhouse: "Clubhouse", reports: "Reports", course: "Course", staff: "Staff", settings: "Settings",
 };
 const fmtAge = (ms?: number) => {
   if (ms == null || !isFinite(ms)) return "—";
@@ -488,7 +488,7 @@ export default function CourseMgmt() {
   );
   // ---------- section renderers ----------
   const Empty = ({ icon: Ic, title, sub2 }: any) => (
-    <div className="cm-empty"><div className="eic"><Ic size={22} /></div><p>{title}</p><p className="s">{sub2}</p></div>
+    <div className="cm-empty"><div className="eic"><Ic size={22} /></div><p>{title}</p>{sub2 && <p className="s">{sub2}</p>}</div>
   );
 
   const noOrg = !orgId;
@@ -758,6 +758,7 @@ export default function CourseMgmt() {
             {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : live())}
             {section === "clubhouse" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : PaceBoard())}
             {section === "reports" && (noOrg ? <Empty icon={BarChart3} title="Select or create a club first." sub2="Head to Overview." /> : <Reports orgId={orgId} />)}
+            {section === "course" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : canStaff ? <CmCourse key={orgId} orgId={orgId} /> : <Empty icon={Building2} title="Only the club's owner and administrators can change the course." />)}
             {section === "staff" && (noOrg ? <Empty icon={Users} title="Select or create a club first." sub2="Head to Overview." /> : <Staff />)}
             {section === "settings" && (noOrg ? <Empty icon={SettingsIcon} title="Select or create a club first." sub2="Head to Overview." /> : SettingsSec())}
             </>}

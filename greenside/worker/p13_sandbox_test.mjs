@@ -13,6 +13,7 @@
 //   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   npx esbuild worker/sandboxSim.ts --bundle --format=esm --outfile=sandboxsim_bundle.mjs
 //   node worker/p13_sandbox_test.mjs
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -73,7 +74,7 @@ const card = await J(await get(`/api/courses/${cid}`, OWN)); const white = card.
 const joinAs = async (name, role) => { const a = await acct(name); const inv = await J(await post(`/api/org/${SBO}/invite`, OWN, { role })); const r = await J(await post(`/api/org/${SBO}/accept`, a, { code: inv.code })); if (!r.ok) throw new Error("join failed " + r._text); return a; };
 const STAFF = await joinAs("Staff", "manager"), SHOP = await joinAs("Pro shop", "proshop"), VIEWER = await joinAs("Viewer", "viewer");
 const ORD = (await J(await post("/api/org/create", GOLF, { name: "Ordinary Golf Club" }))).orgId;
-const oc = await J(await post("/api/courses/contribute", GOLF, { confirmed: true, course: { name: "Ordinary Park Golf Club", where: "Anytown, WI", lat: 44.2, lng: -88.3, holes: white, tees: [{ name: "White", holes: white }] } }));
+const oc = await seedCourse(mf, { name: "Ordinary Park Golf Club", where: "Anytown, WI", lat: 44.2, lng: -88.3, holes: white, tees: [{ name: "White", holes: white }] });
 ok(tc.ok && cid && ORD && oc.id, "setup: the test club with its course, and an ordinary club with a real catalog course");
 const sim = (org, a, b) => post(`/api/org/${org}/sim`, a, b).then(J);
 const board = (org, a) => get(`/api/org/${org}/board`, a).then(J);

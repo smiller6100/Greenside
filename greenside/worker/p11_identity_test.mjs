@@ -8,6 +8,7 @@
 //   Validation: GolfCore invalid JSON / no layouts / empty layouts / tees without holes / duplicate positions -> 502, not
 //   cached; GolfCourseAPI printed total kept and reconciled.
 // Run: node worker/p11_identity_test.mjs (needs worker_bundle.mjs, provider_cards_bundle.mjs)
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
@@ -53,6 +54,9 @@ const settle = () => new Promise((r) => setTimeout(r, 250)); // the provider rou
 const row = async (id) => (await (await cat.fetch(`https://do/get?id=${id}`)).json());
 const round = (name, where, lat, lng, extra = {}) => api("/api/round", { name: "r", courseName: name, courseWhere: where, lat, lng, course: courseToHoles(GCA).holes, tees: courseToHoles(GCA).tees, teeName: "White", players: [{ name: "P" }], formats: { gross: true }, ...extra });
 
+// what puts a card on record without a provider's id (an earlier golfer's card): the identity rules hold for it too. A golfer's round no longer writes one
+const bank = (name, where, lat, lng, more = {}) => seedCourse(mf, { name, where, lat, lng, holes: courseToHoles(GCA).holes, tees: courseToHoles(GCA).tees, defaultTee: "White", ...more });
+
 // 1. provider mapping
 BODY.ridge001 = GCA;
 ok((await api("/api/courses/ridge001")).status === 200, "provider course loads"); await settle();
@@ -76,6 +80,8 @@ ok((await rows()).filter((c) => /ridge hollow/i.test(c.name)).length === 2, "ide
 // 3. exact key, conflicting coordinates (40 km) -> separate record; original location untouched
 const before = await row(RID);
 await round("Ridge Hollow Country Club — Main", before.where, before.lat + 0.36, before.lng);
+ok((await rows()).filter((c) => /ridge hollow/i.test(c.name)).length === 2, "a golfer's round makes no record of its own");
+await bank("Ridge Hollow Country Club — Main", before.where, before.lat + 0.36, before.lng);
 const sameKey = (await rows()).filter((c) => c.name === "Ridge Hollow Country Club — Main");
 ok(sameKey.length === 2, `exact name+town key with conflicting coordinates is NOT merged (${sameKey.length} records: the ridge002 listing + the far one)`);
 { const g = await raw(RID); ok(/ridge hollow/i.test(g.name) && g.name !== "Ridge Hollow Country Club — Main", `a provider rename keeps the record's established name (${g.name})`); }
@@ -85,7 +91,7 @@ ok((await row(RID)).lat === before.lat, "the existing record's location is uncha
 // 4. exact key, no coordinates, client save -> same record; provider location kept (rank)
 const n0 = (await rows()).length;
 await cat.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ name: "Lone Oak", where: "Oakton, WI", holes: courseToHoles(GCA).holes, tees: courseToHoles(GCA).tees, defaultTee: "White", source: "provider", coordSrc: "provider", lat: 45.0, lng: -90.0, ext: { gca: "oak1" } }) });
-await round("Lone Oak", "Oakton, WI", 45.0004, -90.0004);
+await bank("Lone Oak", "Oakton, WI", 45.0004, -90.0004); await round("Lone Oak", "Oakton, WI", 45.0004, -90.0004);
 const oak = await byName("Lone Oak");
 ok(oak.length === 1 && (await rows()).length === n0 + 1, "a matching key with no conflicting evidence is the same record");
 { const g = await row(oak[0].id); ok(g.lat === 45.0 && g.coordSrc === "provider", `a client-supplied location never replaces a provider location (${g.lat}, ${g.coordSrc})`); }
@@ -96,7 +102,7 @@ ok(oak.length === 1 && (await rows()).length === n0 + 1, "a matching key with no
   ok((await byName("Lone Oak")).length === 2, "a provider listing with a different hole count is another layout, not merged"); }
 
 // 6. name-geocoded coordinates stay "geocode" and never corroborate
-await round("Geo Only Links", "Pinewood, WI", null, null);
+await seedCourse(mf, { name: "Geo Only Links", where: "Pinewood, WI", holes: courseToHoles(GCA).holes, tees: courseToHoles(GCA).tees, defaultTee: "White" }); await round("Geo Only Links", "Pinewood, WI", null, null);
 let geo = (await byName("Geo Only Links"))[0];
 { const g = await row(geo.id); ok(Math.abs(g.lat - 44.5001) < 1e-6 && g.coordSrc === "geocode", `a round's name-geocoded location is stored as geocode (${g.lat}, ${g.coordSrc})`); }
 await cat.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ name: "The Geo Only Links", where: "Pinewood, WI", holes: courseToHoles(GCA).holes, tees: courseToHoles(GCA).tees, defaultTee: "White", source: "provider", coordSrc: "provider", lat: 44.5003, lng: -89.5003, ext: { gca: "geo1" } }) });
@@ -141,7 +147,7 @@ const ADM = { "x-admin-key": "K" };
   const gid = (await byName("Geo Only Links"))[0]?.id; // provider-ranked by step 6
   await cat.fetch("https://do/rename", { method: "POST", body: JSON.stringify({ id: gid, name: "Geo Only Links Renamed", where: "Pinewood, WI" }) });
   ok((await row(gid)).lat === 44.6, "renaming keeps a provider location");
-  await round("Name Pin Links", "Pinewood, WI", null, null); // no geocode stub -> no location; give it a geocode-ranked one
+  await bank("Name Pin Links", "Pinewood, WI", null, null); // no geocode stub -> no location; give it a geocode-ranked one
   const np = (await byName("Name Pin Links"))[0].id;
   await cat.fetch("https://do/setcoords", { method: "POST", body: JSON.stringify({ id: np, lat: 44.2, lng: -89.2 }) });
   await cat.fetch("https://do/rename", { method: "POST", body: JSON.stringify({ id: np, name: "Name Pin Links GC", where: "Pinewood, WI" }) });
@@ -150,27 +156,27 @@ const ADM = { "x-admin-key": "K" };
 // 7c. positive evidence for the name+town key; unique provider mappings
 { const card = courseToHoles(GCA);
   const up = (b) => cat.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ holes: card.holes, tees: card.tees, defaultTee: "White", ...b }) }).then((r) => r.json());
-  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", lat: 43.2, lng: -88.2 });
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "scan-user", lat: 43.2, lng: -88.2 });
   const n0 = (await byName("Twin Elms")).length;
   const alt = JSON.parse(JSON.stringify(card.holes)); alt[3].par = 5;
-  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", holes: alt });
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "scan-user", holes: alt });
   ok((await byName("Twin Elms")).length === n0 + 1, "same name+town, no location and a different card: NOT merged (absence of conflict is not identity)");
-  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round" });
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "scan-user" });
   ok((await byName("Twin Elms")).length === n0 + 1, "same name+town with the identical card is the same course");
   const alt2 = JSON.parse(JSON.stringify(card.holes)); alt2[5].par = 5;
-  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", holes: alt2, lat: 43.2005, lng: -88.2005 });
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "scan-user", holes: alt2, lat: 43.2005, lng: -88.2005 });
   ok((await byName("Twin Elms")).length === n0 + 2, "a golfer's GPS within 3 km is NOT identity evidence (client-supplied location): separate record");
   { const partial = JSON.parse(JSON.stringify(card.holes)); partial.forEach((h) => { h.si = 0; });
-    await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", holes: partial, tees: null });
+    await up({ name: "Twin Elms", where: "Elmdale, WI", source: "scan-user", holes: partial, tees: null });
     ok((await byName("Twin Elms")).length === n0 + 3, "the same par row with unknown stroke indexes is NOT an identical card"); }
   await up({ name: "Twin Elms", where: "Elmdale, WI", source: "provider", coordSrc: "provider", lat: 43.2005, lng: -88.2005, holes: alt, tees: null, ext: { gca: "elms-1" } });
   const nP = (await byName("Twin Elms")).length;
   await up({ name: "Twin Elms", where: "Elmdale, WI", source: "provider", coordSrc: "provider", lat: 43.2009, lng: -88.2009, holes: alt, tees: null });
   ok((await byName("Twin Elms")).length === nP, "independent (provider) locations within 3 km on both records: the same course");
   const first = (await byName("Twin Elms"))[0].id;
-  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", holes: alt, courseId: first });
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "scan-user", holes: alt, courseId: first });
   ok((await byName("Twin Elms")).length === nP, "a round started from the picked catalog course resolves to that record");
-  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", holes: [...alt, ...alt.slice(0, 9).map((h) => ({ ...h, num: h.num + 18 }))], courseId: first });
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "scan-user", holes: [...alt, ...alt.slice(0, 9).map((h) => ({ ...h, num: h.num + 18 }))], courseId: first });
   ok((await byName("Twin Elms")).length === nP + 1, "a picked id whose holes are not that record's physical holes (another layout) is refused: separate record");
   // two incoming mappings that identify different records: nothing is associated; a durable conflict is recorded
   await up({ name: "Elm Hollow", where: "Elmdale, WI", source: "provider", coordSrc: "provider", lat: 43.5, lng: -88.5, ext: { golfcore: "eh-1" } });
@@ -181,7 +187,7 @@ const ADM = { "x-admin-key": "K" };
   ok(cf.some((x) => x.kind === "provider-mappings-disagree" && x.resolved === 0), "the disagreement is recorded durably for an admin");
   // a second id from the same provider for a mapped record is refused and recorded
   const fid = (await byName("Elm Hollow"))[0].id;
-  await cat.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ holes: card.holes, tees: card.tees, defaultTee: "White", name: "Elm Hollow", where: "Elmdale, WI", source: "round", courseId: fid }) });
+  await cat.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ holes: card.holes, tees: card.tees, defaultTee: "White", name: "Elm Hollow", where: "Elmdale, WI", source: "scan-user", courseId: fid }) });
   const cf2 = (await (await mf.dispatchFetch("http://127.0.0.1:8787/api/admin/courses/conflicts", { headers: { "x-admin-key": "K" } })).json()).conflicts || [];
   const rs = await (await mf.dispatchFetch("http://127.0.0.1:8787/api/admin/courses/conflicts/resolve", { method: "POST", headers: { "x-admin-key": "K", "content-type": "application/json" }, body: JSON.stringify({ id: cf2[0].id, resolution: "checked: two listings, one course; merge queued" }) })).json();
   ok(rs.ok && ((await (await mf.dispatchFetch("http://127.0.0.1:8787/api/admin/courses/conflicts", { headers: { "x-admin-key": "K" } })).json()).conflicts || []).some((x) => x.resolved === 1 && x.resolution), "an admin resolves a conflict with a note");

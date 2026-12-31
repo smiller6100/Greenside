@@ -61,7 +61,7 @@ const H = (n) => REAL.holes.find((h) => h.ref === n);
   w.geometry = w.geometry.slice().reverse(); if (Array.isArray(w.nodes)) w.nodes = w.nodes.slice().reverse();
   bris = els.filter((e) => !drop.has(`${e.type}/${e.id}`));
   // a golfer-created record: its scorecard is not an authority, so nothing is banked and each load is a fresh build
-  const S = { ...(await cat("upsert", { name: "Reversed Seven Golf Club", where: "WI", holes: BLUE.map((h) => ({ num: h.num, par: h.par, si: h.si })), source: "round", ...AT })), ...AT };
+  const S = { ...(await cat("upsert", { name: "Reversed Seven Golf Club", where: "WI", holes: BLUE.map((h) => ({ num: h.num, par: h.par, si: h.si })), source: "scan-user", ...AT })), ...AT };
   const m = await hm(S);
   ok(m.available && JSON.stringify(m.holdHoles) === `[${K}]`, `S: (setup) the worker holds hole ${K} for structure on the unverified map (${JSON.stringify(m.holdHoles)})`);
   const t = await waitTask(S, "reversed-suspect", K);

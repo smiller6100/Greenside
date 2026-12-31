@@ -13,7 +13,7 @@ import { categoryOptions, defaultCategory, resolveTeeCard } from "../lib/teeCat"
 // R-SHARED-3 — ONE shared course picker for every place a golfer chooses a course:
 //   * everyday play (Home → Start): `variant="inline"` renders the discovery list in place on the setup
 //     panel (search, favorites with star toggle, recents, GPS "Near you", guest→account course migration,
-//     a slot for scanned/custom course entry) and hands the authoritative catalog scorecard back to Home,
+//     a slot for what the screen adds) and hands the authoritative catalog scorecard back to Home,
 //     which keeps its own course card (tee/scorecard editing, Full 18 / Front 9 / Back 9, nine selection).
 //   * historical import (`variant="sheet"`, default): a modal that also confirms the layout (Full 18 /
 //     Front 9 / Back 9, or which nines on a multi-nine course) and the tee, returning a CoursePick.
@@ -171,8 +171,7 @@ type InlineProps = {
   onLoadError?: (hit: CourseHit, status: number) => void;  // keep identity/location even without a scorecard
   getPosition?: () => Promise<{ lat: number; lng: number }>; // enables "Near you" (shared location fix)
   signedIn?: boolean;                                      // offers the guest→account course migration
-  msgAction?: ReactNode;                                   // follow-up action under a search/load message
-  children?: ReactNode;                                    // scanned / custom course entry
+  children?: ReactNode;                                    // what the screen adds under the search
 };
 
 export default function CoursePicker(props: SheetProps | InlineProps) {
@@ -243,7 +242,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
         if (inline && !d) throw new Error("bad json");
         const list: CourseHit[] = d.courses || [];
         if (inline) {
-          if (!list.length) setErr(d.unavailable ? SEARCH_DOWN : "No match yet. Look for it on the map, or scan the scorecard to add it.");
+          if (!list.length) setErr(d.unavailable ? SEARCH_DOWN : "No match yet. Look for it on the map.");
           setResults(list);
         } else { setErr(!list.length && d.unavailable ? SEARCH_DOWN : ""); setResults(list.slice(0, 12)); }
         setShort(!!d.unavailable && list.length > 0); setOnMap(term.length >= 3 ? "ask" : "");
@@ -251,7 +250,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       } catch {
         if (seq !== searchSeq.current) return;
         setSearchState("error"); setOnMap(term.length >= 3 ? "ask" : "");
-        setErr(inline ? "Search unavailable. Scan the scorecard or use the demo course." : "Couldn't reach course search — check your connection.");
+        setErr(inline ? "Course search is not available right now. Try again in a moment." : "Couldn't reach course search — check your connection.");
       }
     }, 300);
     return () => clearTimeout(t);
@@ -261,14 +260,14 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
   if (!open) return null;
 
 
-  // The course by its name on OpenStreetMap. A course with its whole card mapped is ready to play; any other keeps its name and place, and asks for the scan.
+  // The course by its name on OpenStreetMap. A course with its whole card mapped is ready to play; any other keeps its name and place, and has no card yet.
   async function lookOnMap() {
     const seq = ++searchSeq.current, had = results; setOnMap("loading"); setErr("");
     let d: any = null; try { const r = await fetch(`/api/courses/map?q=${encodeURIComponent(q.trim())}`, { headers: authHeaders() }); d = r.ok ? await r.json() : null; } catch { /* said below */ }
     if (seq !== searchSeq.current) return;
     if (!d || d.unavailable) { setOnMap("ask"); setErr("The map isn't answering right now. Try again in a few minutes."); return; }
     const fresh = ((d.courses || []) as CourseHit[]).filter((h) => !had.some((x) => x.id === h.id || sameForDisplay(x, h)));
-    setResults([...had, ...fresh]); setOnMap("done"); setSearchState("ok"); if (!fresh.length) setErr(had.length ? "No other course by that name on the map." : "Not on the map either. Scan the scorecard to add it.");
+    setResults([...had, ...fresh]); setOnMap("done"); setSearchState("ok"); if (!fresh.length) setErr(had.length ? "No other course by that name on the map." : "Not on the map either. Check the spelling, or start without a course.");
   }
   const mapAsk = onMap === "ask" || onMap === "loading" ? <button type="button" className="cpi-map" disabled={onMap === "loading"} data-testid="cp-map" onClick={() => void lookOnMap()}><MapPin size={15} /> {onMap === "loading" ? "Looking on the map…" : results.length ? "Not listed? Look on the map" : "Look on the map"}</button> : null;
   const mapped = results.some((r) => /^osm_/.test(r.id)) ? <p className="cpi-osm">© OpenStreetMap contributors</p> : null;
@@ -291,7 +290,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     if (inline) { setResults([]); setQ(""); setSearchState("idle"); }
     try {
       // A course remembered without a catalog id (recorded from a round, or by an older build) is looked up by name
-      // first: the catalog usually has its scorecard, and asking for a scan then is wrong.
+      // first: the catalog usually has its scorecard.
       if (!hit.id) {
         const found = await resolveByName(hit);
         if (seq !== detailSeq.current) return;
@@ -303,9 +302,8 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       if (!res.ok) {
         const status = res.status;
         if (inline) {
-          if (status === 429) setErr(`"${hit.name}" couldn't load — the course database is at its daily limit. Scan the scorecard and it'll save permanently for everyone.`);
-          else if (status === 404) setErr(`No scorecard on file for "${hit.name}" yet. Scan it once and it saves for everyone.`);
-          else setErr("Couldn't load that course. Try again in a moment, or scan it.");
+          if (status === 429) setErr(`"${hit.name}" couldn't load right now. Try again later.`);
+          else if (status !== 404) setErr("Couldn't load that course. Try again in a moment."); // 404 is said by the screen that opened the picker
           inl?.onLoadError?.(hit, status);
         } else {
           setErr(status === 404 ? "No scorecard on file for that course yet — enter it as an unmatched course below." : status === 429 ? "Course data is busy — try again, or enter it manually below." : "Couldn't load that course. Try again, or enter it manually below.");
@@ -314,7 +312,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       }
       const data: any = res.data;
       if (inline) {
-        if (!(data?.holes || []).length) { setErr("That course had no scorecard data. Try another or scan it."); setLoadingDetail(false); return; }
+        if (!(data?.holes || []).length) { inl?.onLoadError?.(hit, 404); setLoadingDetail(false); return; }
         setLoadingDetail(false);
         inl!.onLoaded(data, hit);
         return;
@@ -357,7 +355,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
           if (m && m.available && Array.isArray(m.holes) && m.holes.length) { setGeo({ map: m }); setGeoState("ok"); } else setGeoState("none");
         }).catch(() => { if (seq === detailSeq.current) setGeoState("none"); }).finally(() => clearTimeout(tm));
       }
-    } catch { if (seq === detailSeq.current) setErr(inline ? "Couldn't load that course. Try another or scan it." : "Couldn't load that course. Try again, or enter it manually below."); }
+    } catch { if (seq === detailSeq.current) setErr(inline ? "Couldn't load that course. Try again in a moment." : "Couldn't load that course. Try again, or enter it manually below."); }
     finally { if (seq === detailSeq.current) setLoadingDetail(false); }
   }
 
@@ -384,7 +382,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     if (!competition || !detail) return "";
     const lh = layoutHoles();
     if (!lh.length) return "This course has no holes on file.";
-    if (detail.raw?.provenance === "osm" && !detail.raw?.verified) return "This course came from the map, without tees or yardages. Scan its scorecard before using it for a match. Everyday rounds can still use it.";
+    if (detail.raw?.provenance === "osm" && !detail.raw?.verified) return "This course came from the map, without tees or yardages. GS2 needs its scorecard before a match can use it. Everyday rounds can.";
     // P11-6 — a card the catalog flagged (structural defects found when it was saved or read) can't be used for a match
     // until course data is reviewed; it is never presented as competition-ready.
     if (detail.raw?.needsReview) return "This course's scorecard is waiting for a course-data review, so it can't be used for a match yet. Everyday rounds can still use it.";
@@ -520,7 +518,6 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
           <div className="srow muted cpi-msg" role="status">
             <span>{err}</span>
             {!results.length && mapAsk}
-            {inl.msgAction}
           </div>
         )}
         {searchOpen && !q.trim() && !results.length && (
@@ -564,7 +561,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
               </>
             )}
             {nearState === "ok" && nearby.length === 0 && (
-              <div className="srow muted">No saved courses near you yet — search by name above, or scan a card to add one.</div>
+              <div className="srow muted">No saved courses near you yet — search by name above.</div>
             )}
             {nearState === "off" && inl.getPosition && <button className="srow muted nearby-on" onClick={findNearby}><MapPin size={14} /> Turn on location to see courses near you</button>}
           </div>

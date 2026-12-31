@@ -4,6 +4,7 @@
 //     ends on ONE record when the evidence says it is the same course; and stays separate when it does not.
 //  B. Search shows one listing for it, with a consistent name and place; no duplicate record is created to list.
 //  C. Selecting / playing / importing a course gives the golfer no role at a club of the same name.
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const DO = (c) => ({ className: c, useSQLite: true }); const base = "http://localhost";
@@ -29,14 +30,14 @@ const search = async (q, a) => ((await get(`/api/courses/search?q=${encodeURICom
 const G = await acct("Golfer"), STAFF = await acct("Club Owner");
 
 console.log("== A. one identity across entry points ==");
-// entry point 1: import / scan contribution creates the record
-const C = await post("/api/courses/contribute", G, { confirmed: true, course: { name: "Ordinary Park Golf Club", where: "Anytown, WI", holes, tees } });
-ok(C.ok === true && C.status === "created" && /^c_/.test(C.id), `an imported course creates the catalog record (${C.status} ${C.id})`);
+// a record put there with its card (a record from before course authority): the identity rules hold for whatever writes to the catalog
+const bank = (cfg) => seedCourse(mf, { name: cfg.courseName, where: cfg.courseWhere || "", holes: cfg.course || holes, tees: cfg.tees || tees, defaultTee: "White" });
+const C = await bank({ courseName: "Ordinary Park Golf Club", courseWhere: "Anytown, WI" });
+ok(/^c_/.test(C.id), `the course is on record (${C.id})`);
 const N = async () => (await named(/^ordinary park/i)).length;
-ok(await N() === 1, "one record after the import");
-// the same import again (another golfer, different capitalisation / punctuation): the same record, a candidate card
-const C2 = await post("/api/courses/contribute", STAFF, { confirmed: true, course: { name: "ORDINARY PARK GOLF-CLUB", where: "anytown wi", holes, tees } });
-ok(C2.id === C.id && C2.status === "candidate" && await N() === 1, `the same course imported again in another spelling is the same record (${C2.status})`);
+ok(await N() === 1, "one record");
+const C2 = await bank({ courseName: "ORDINARY PARK GOLF-CLUB", courseWhere: "anytown wi" });
+ok(C2.id === C.id && await N() === 1, `the same course written again in another spelling is the same record (${C2.id})`);
 // entry point 2: search then pick (round carries the catalog id)
 const hit = (await search("ordinary park", G)).filter((c) => /ordinary park/i.test(c.name));
 ok(hit.length === 1 && hit[0].id === C.id && hit[0].name === "Ordinary Park Golf Club" && hit[0].where === "Anytown, WI", `search returns the one record with its name and place (${JSON.stringify(hit.map((h) => [h.id, h.name, h.where]))})`);
@@ -51,11 +52,11 @@ ok(r2.s === 200 && await N() === 1 && (await named(/^ordinary park/i))[0].name =
 await round(G, { courseName: "Ordinary Park Golf Club", courseWhere: "Anytown, WI" });
 ok(await N() === 1, "typed name + town with the same card is the same record");
 // entry point 4 (P13): typed NAME ONLY, same card -> the existing record, not a placeless duplicate
-await round(G, { courseName: "Ordinary Park Golf Club" });
+await bank({ courseName: "Ordinary Park Golf Club" }); await round(G, { courseName: "Ordinary Park Golf Club" });
 ok(await N() === 1, `typed name only (no town) with the identical card is the same record (${(await named(/^ordinary park/i)).map((c) => c.id + ":" + c.name + "|" + c.where).join(" ; ")})`);
 // another spelling, name only, identical card
-await round(G, { courseName: "Ordinary Park GC" });
-await round(G, { courseName: "The Ordinary Park Golf Course" });
+await bank({ courseName: "Ordinary Park GC" });
+await bank({ courseName: "The Ordinary Park Golf Course" });
 ok(await N() === 1 && (await records()).filter((c) => /ordinary/i.test(c.name)).length === 1, `"Ordinary Park GC" / "The Ordinary Park Golf Course" typed with the identical card are the same record (${(await records()).filter((c) => /ordinary/i.test(c.name)).map((c) => c.name + "|" + c.where).join(" ; ")})`);
 // entry point 5: a club's outing on the picked course (Course Management)
 const org = await post("/api/org/create", STAFF, { name: "Ordinary Park Golf Club" });
@@ -68,19 +69,21 @@ const canon = await get(`/api/courses/canonical?ids=${C.id}`);
 ok(canon.ok === true && canon.ids[C.id] === C.id, "the canonical-id lookup answers that record for itself");
 // the catalog record's scorecard was not rewritten by any of those rounds
 const det = await get(`/api/courses/${C.id}`, G);
-ok(det.s === 200 && det.holes.length === 18 && det.holes.every((h, i) => h.par === PARS[i] && h.si === SI[i]), "the record's par and stroke index are exactly the imported card after every entry point");
+ok(det.s === 200 && det.holes.length === 18 && det.holes.every((h, i) => h.par === PARS[i] && h.si === SI[i]), "the record's par and stroke index are exactly the card on record after every entry point");
 
 console.log("== A2. what must NOT merge ==");
 // a different card under the same name with no town is NOT assumed to be the same course
 const otherSI = [...SI].reverse();
-await round(G, { courseName: "Ordinary Park Golf Club", course: card(0, otherSI), tees: [{ name: "White", holes: card(0, otherSI) }] });
+await round(G, { courseName: "Ordinary Park Golf Club", course: card(0, otherSI), tees: [{ name: "White", holes: card(0, otherSI) }] }); await round(G, { courseName: "Ordinary Park Golf Club", courseWhere: "Elsewhere, TX" }); await round(G, { courseName: "A Course Nobody Knows", courseWhere: "Nowhere, WI" });
+ok(await N() === 1 && !(await records()).some((c) => /nobody knows/i.test(c.name)), "a golfer's round adds no record, whatever it is called and whatever its card says");
+await bank({ courseName: "Ordinary Park Golf Club", course: card(0, otherSI), tees: [{ name: "White", holes: card(0, otherSI) }] });
 ok(await N() === 2, `typed name only with a DIFFERENT card is kept as its own record, never merged by name (${await N()})`);
 // the same name in another town is another course
-await round(G, { courseName: "Ordinary Park Golf Club", courseWhere: "Elsewhere, TX" });
+await bank({ courseName: "Ordinary Park Golf Club", courseWhere: "Elsewhere, TX" });
 ok(await N() === 3, `the same name in another town is its own record even with the same card (${await N()})`);
 // two placed namesakes exist now: a name-only typed entry is ambiguous and is not attached to either
 const before = await records();
-await round(G, { courseName: "Ordinary Park Golf Course" });
+await bank({ courseName: "Ordinary Park Golf Course" });
 const after = await records();
 ok(after.length === before.length + 1, `with two same-named courses in different towns, a name-only entry attaches to neither (records ${before.length} -> ${after.length})`);
 ok((await get(`/api/courses/${C.id}`, G)).holes.every((h, i) => h.si === SI[i]), "none of those changed the first record's card");
@@ -94,16 +97,16 @@ console.log("== B. search: one listing per course, consistent name and place =="
   ok(new Set(s.map((c) => c.id)).size === s.length, "no record appears twice in the results"); }
 // the entry that used to create a placeless duplicate (name typed with no town, identical card) creates none, so search
 // has one listing; a placeless namesake with a DIFFERENT card is a separately saved course and is never hidden by name.
-await post("/api/courses/contribute", G, { confirmed: true, course: { name: "Lonely Pines Golf Club", where: "Pinetown, MN", holes, tees } });
-await round(G, { courseName: "Lonely Pines GC" });
-await round(G, { courseName: "lonely pines golf club" });
+await bank({ courseName: "Lonely Pines Golf Club", courseWhere: "Pinetown, MN" });
+await bank({ courseName: "Lonely Pines GC" });
+await bank({ courseName: "lonely pines golf club" });
 { const recs = (await records()).filter((c) => /lonely pines/i.test(c.name));
   ok(recs.length === 1 && recs[0].where === "Pinetown, MN", `name-only entries of a known course with its card leave ONE record (${recs.map((c) => c.name + "|" + c.where).join(" ; ")})`);
   const s = (await search("lonely pines", G)).filter((c) => /lonely/i.test(c.name));
   ok(s.length === 1 && s[0].name === "Lonely Pines Golf Club" && s[0].where === "Pinetown, MN", `search shows ONE listing with the catalog name and place (${JSON.stringify(s.map((c) => [c.name, c.where]))})`);
   const s3 = (await search("Lonely Pines GC", G)).filter((c) => /lonely/i.test(c.name));
   ok(s3.length === 1 && s3[0].id === s[0].id, `searching the other spelling the golfer typed finds the same single record (${s3.length})`);
-  await round(G, { courseName: "Lonely Pines GC", course: card(0, otherSI), tees: [{ name: "White", holes: card(0, otherSI) }] });
+  await bank({ courseName: "Lonely Pines GC", course: card(0, otherSI), tees: [{ name: "White", holes: card(0, otherSI) }] });
   const s4 = (await search("lonely pines", G)).filter((c) => /lonely/i.test(c.name));
   ok(s4.length === 2 && new Set(s4.map((c) => c.id)).size === 2 && s4.some((c) => c.id === s[0].id), `a placeless namesake with a different card is its own listing, not hidden and not merged (${JSON.stringify(s4.map((c) => [c.name, c.where]))})`); }
 // availability is told truthfully: a record without a card answers 404 for its scorecard, never a made-up card

@@ -154,7 +154,7 @@ const TWIN_FAR = await cat("upsert", { name: "Legend at Twin Oaks", where: "Farv
 // a round that sends only the tee it played (no tees table, the same par / stroke index / yardages) is kept by the
 // catalog as a contribution, but it contradicts nothing: no task
 { const C = await up("Same Card Golf Club");
-  await cat("upsert", { name: "Same Card Golf Club", where: "Hartland, WI", courseId: C.id, holes: HOLES, defaultTee: "Blue", source: "round", ...AT });
+  await cat("upsert", { name: "Same Card Golf Club", where: "Hartland, WI", courseId: C.id, holes: HOLES, defaultTee: "Blue", source: "scan-user", ...AT });
   const rawC = (await raw()).courses.find((x) => x.id === C.id);
   ok(!!rawC.candidates && rawC.candidates !== "[]", "fixture check: the catalog kept the round's card as a contribution");
   await recAudit(); ok((await tasksOf(C)).filter((x) => x.code === "card-conflict").length === 0, `a contribution whose rows equal the card on record is not a conflict (${sig(await tasksOf(C))})`); }
@@ -170,21 +170,24 @@ await round("typed  meadows GOLF course"); await round("Typed Meadows Golf Cours
   ok(m && m.length === 1 && m[0].n === 3 && m[0].days === 1 && m[0].firstAt <= m[0].lastAt, `three rounds at one typed course (spelled three ways) are ONE row with a count of 3 (${m ? m.map((x) => `${x.name}:${x.n}`).join() : "none"})`);
   ok(m && !("by" in m[0]) && !("account" in m[0]) && !JSON.stringify(m[0]).includes("p1"), "no golfer identity is kept with the demand");
   ok(!flat(await list()).some((t) => /Typed Meadows/i.test(JSON.stringify(t))) && (await list()).counts.missingCourses >= 1, "it is demand, not a task per golfer; the dashboard counts missing courses");
-  ok(m && typeof m[0].cid === "string" && m[0].cid.startsWith("c_"), "the row links to the golfer-created catalog record (so an administrator can open its workspace)"); }
+  ok(m && m[0].cid === null && !((await cat("listfull")).courses || []).some((c) => /typed\s+meadows/i.test(c.name)) && (await cat("listfull")).courses.length > 0, "the rounds put no record in the shared catalog: the row is the task, and an administrator starts the course from it"); }
 await call("/api/round", { admin: false, body: { name: "r", courseName: "Healthy Pines Golf Club", courseWhere: "Hartland, WI", courseId: HEALTHY.id, course: HOLES, players: [{ id: "p1", name: "A", hcp: 0 }], ...AT } });
 await new Promise((r) => setTimeout(r, 300));
 ok(!(await missing()).some((m) => /Healthy Pines/.test(m.name)), "a round at an authoritatively catalogued course is not a missing course");
 for (const n of ["Alpha Typed GC", "Bravo Typed GC", "Charlie Typed GC", "Delta Typed GC", "Echo Typed GC"]) await round(n, { lat: 45 + Math.random(), lng: -90 });
 { const l = await until(async () => { const x = await list(); return x.caps.hit && x.caps.hit.kind === "missing" ? x : null; });
   ok(l && l.counts.missingCourses === 4 && l.missing.length === 4, `bounded: the table holds at most MC_MAX_MISSING rows (4) and the cap is reported (${l ? l.counts.missingCourses : "?"})`); }
-// positively catalogued: the golfer-created record becomes authoritative -> the row leaves by itself
+// positively catalogued: the course is imported -> the row leaves by itself; a namesake somewhere else does not answer it
 { const m0 = (await missing()).find((r) => /typed\s+meadows/i.test(r.name));
-  await cat("upsert", { name: "Typed Meadows Golf Course", where: "Nowhere, WI", courseId: m0.cid, holes: HOLES9, source: "provider", coordSrc: "provider", lat: 44.5, lng: -89.5 });
-  const auth = (await raw()).courses.find((c) => c.id === m0.cid)?.provenance;
-  ok(auth === "provider", "fixture check: the provider import made the record authoritative");
+  await cat("upsert", { name: "Typed Meadows Golf Course", where: "Elsewhere, TX", holes: HOLES9, source: "provider", coordSrc: "provider", lat: 31.5, lng: -97.5 }); ok(m0.cid === null && (await missing()).some((r) => /typed\s+meadows/i.test(r.name)), "a course of the same name in another state does not answer it");
+  const near = await cat("upsert", { name: "Typed Meadows Golf Course", where: "Nowhere, WI", holes: HOLES9, source: "provider", coordSrc: "provider", lat: 44.5, lng: -89.5 });
+  const auth = (await raw()).courses.find((c) => c.id === near.id)?.provenance;
+  ok(auth === "provider", "fixture check: the import made an authoritative record");
   ok(!(await missing()).some((r) => /typed\s+meadows/i.test(r.name)) && (await list()).counts.missingCourses === 3, "once the course has an authoritative record its demand row leaves by itself"); }
 
-{ await recAudit(); const typed = (await missing()).map((m) => m.cid).filter(Boolean);
+{ const old = await cat("upsert", { name: "Old Golfer Card GC", where: "Nowhere, WI", holes: HOLES9, source: "scan-user", lat: 44.9, lng: -89.9 }), n0 = (await missing()).length; // a record golfers made before course authority
+  await round("Old Golfer Card GC", { courseId: old.id, lat: 44.9, lng: -89.9, tees: [{ name: "White", holes: HOLES9.map((h) => ({ ...h, par: 3 })) }], teeName: "White" }); await until(async () => ((await raw()).courses.find((c) => c.id === old.id)?.candidates || "[]") !== "[]");
+  await recAudit(); const typed = [old.id]; ok(((await raw()).courses.find((c) => c.id === old.id)?.candidates || "[]") !== "[]" && n0 === 3, "fixture check: a round's different card waits beside that record");
   ok(typed.length >= 1 && !flat(await list()).some((t) => t.code === "card-conflict" && typed.includes(t.cid)), "a golfer-entered record is never a card-conflict task: it has no official card to contradict"); }
 
 // ------------------------------------------------------------------------------------------------ I

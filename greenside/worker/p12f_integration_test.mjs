@@ -20,6 +20,7 @@
 //      cannot CREATE, and loses nothing it already has: displays still draw, the league week still starts and files.
 // Build + run from greenside/:
 //   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node worker/p12f_integration_test.mjs
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -233,7 +234,7 @@ const EV1 = await post("/api/round", CH, { name: "Casual", courseName: "Gatewood
 // ================================================================ 4. sandbox x friends x history x export (D x G x E x H)
 console.log("4. a tester's friend, with everything shared, sees real golf only (D x G); the export keeps them apart (H)");
 const scoresP = Object.fromEntries(white.map((h) => [h.num, h.par + 1]));
-const realCourse = await post("/api/courses/contribute", GOLF, { confirmed: true, course: { name: "Ordinary Park Golf Club", where: "Anytown, WI", lat: 44.2, lng: -88.3, holes: white, tees: [{ name: "White", holes: white }] } });
+const realCourse = await seedCourse(mf, { name: "Ordinary Park Golf Club", where: "Anytown, WI", lat: 44.2, lng: -88.3, holes: white, tees: [{ name: "White", holes: white }] });
 const Q = await post("/api/round", STAFF, { name: "Real round", courseName: "Ordinary Park Golf Club", courseId: realCourse.id, lat: 44.2, lng: -88.3, players: [{ id: "p1", name: "Staff", hcp: 10 }], course: white, teeName: "White" });
 const snapOf = (code, name, courseName, env) => ({ code, me: "p1", savedAt: Date.now(), endedAt: Date.now(), name, courseName, course: white, players: [{ id: "p1", name: "Staff", hcp: 10 }], scores: { p1: scoresP }, stats: { p1: Object.fromEntries(white.map((h) => [h.num, { putts: 2 }])) }, env, source: "casual" });
 const upQ = await put("/api/account/round", STAFF, snapOf(Q.code, "Real round", "Ordinary Park Golf Club", "prod"));

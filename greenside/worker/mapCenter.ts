@@ -160,6 +160,7 @@ export type McHost = {
   located?: (cid: string) => boolean;
   /** P12F — whether the catalog holds an AUTHORITATIVE scorecard record for this id (absent = not asked) */
   authoritative?: (cid: string) => boolean;
+  onRecord?: (name: any, where: any, lat: any, lng: any) => boolean;
   /** GAP1(d) — the scorecard revision and stored-map geometry signature the catalog holds NOW for a course + layout */
   rev?: (cid: string, layout: string) => McRev;
   env: any;
@@ -459,7 +460,7 @@ function mapCenterDO0(sql: Sql, host: McHost, b: any, audit: (op: string, key: s
     let missing: any[] = [];
     try {
       const mrows = sql.exec("SELECT * FROM mc_missing ORDER BY n DESC, last_at DESC LIMIT 60").toArray() as any[];
-      for (const m of mrows) { if (m.cid && host.authoritative && host.authoritative(String(m.cid))) { sql.exec("DELETE FROM mc_missing WHERE k = ?", m.k); continue; }
+      for (const m of mrows) { if (m.cid ? host.authoritative?.(String(m.cid)) : host.onRecord?.(m.name, m.where_txt, m.lat, m.lng)) { sql.exec("DELETE FROM mc_missing WHERE k = ?", m.k); continue; }
         const cc = m.cid ? host.course(String(m.cid)) : null;
         missing.push({ name: String(m.name || ""), where: String(m.where_txt || ""), n: Number(m.n) || 0, days: Number(m.days) || 0, firstAt: Number(m.first_at) || null, lastAt: Number(m.last_at) || null, cid: cc && cc.ok ? cc.id : null, located: m.lat != null && m.lng != null, why: m.why ? String(m.why) : null }); }
       missing = missing.slice(0, 50);

@@ -5,7 +5,7 @@
 //     point, wrong hole numbering, wrong course boundary (par mismatches, far holes, extra holes), Hole 8 fixture.
 //   * courseIdentify: printed-text sanitizing, name similarity, confident / ambiguous / none decisions, tee +
 //     layout (front/back nine) recognition from yardage columns, rating/slope association.
-//   * scorecardImport: reviewFromRound (later association) + courseFromSignature (contribution payload).
+//   * scorecardImport: reviewFromRound (later association).
 //   * competition.makeSnapshot / snapshotInputProblems: explicit tee/layout/rating/slope recorded, immutable reuse.
 // Run: node worker/p3_course_intel_test.mjs
 import { build } from "esbuild";
@@ -16,7 +16,7 @@ const out = cwd + "/_p3_intel_bundle.mjs";
 await build({ stdin: { contents: `
   export * from "${cwd}/src/lib/courseQA.ts";
   export * from "${cwd}/src/lib/courseIdentify.ts";
-  export { reviewFromRound, courseFromSignature, buildImportedRound } from "${cwd}/src/lib/scorecardImport.ts";
+  export { reviewFromRound, buildImportedRound } from "${cwd}/src/lib/scorecardImport.ts";
   export { makeSnapshot, snapshotInputProblems, holesSig } from "${cwd}/worker/competition.ts";`, resolveDir: cwd, loader: "ts" },
   bundle: true, format: "esm", outfile: out, logLevel: "silent" });
 const M = await import(out + "?t=" + Date.now());
@@ -164,11 +164,6 @@ ok(M.candidateTokens({ name: "The Legends at Merrill Hills", where: "Waukesha, W
   const back = M.reviewFromRound(r);
   ok(back && back.holes === 9 && back.players[0].cells[4].value === null && back.players[0].cells[0].value === 4, "reviewFromRound keeps scores by hole, blanks stay blank");
   ok(M.reviewFromRound({ ...r, imported: false }) === null, "only imported rounds can be re-associated"); }
-{ const sig = { name: "Pine Ridge GC", where: "Asheville", pars: PAR, si: SI, tees: [{ name: "", yards: yd(30) }, { name: "", yards: yd(0) }, { name: "Red", yards: yd(-60).map((y, i) => (i === 3 ? null : y)) }] };
-  const c = M.courseFromSignature(sig, 18);
-  ok(c && c.tees.length === 2 && c.tees[0].name === "Tee 1" && c.tees[1].name === "Tee 2", "contribution: partial row dropped, unnamed rows labelled Tee 1/2 longest first");
-  ok(M.validateCard(c).ok, "contribution payload passes structural QA");
-  ok(M.courseFromSignature({ ...sig, pars: PAR.map((p, i) => (i === 2 ? null : p)) }, 18) === null, "no contribution when any par is unknown"); }
 
 // ---------------- competition snapshots ----------------
 { const base = { catalogCourseId: "c_pine", name: "Pine Ridge", holes: PAR.map((par, i) => ({ num: i + 1, par, si: SI[i], yards: yd(0)[i] })), teeName: "White", layout: "18", rating: 70.0, slope: 124, catalogVersion: "3", qa: { ok: true, errors: [], warnings: 1, geometry: "All 18 compared holes agree" } };

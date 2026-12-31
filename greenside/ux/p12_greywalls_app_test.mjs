@@ -90,7 +90,7 @@ const homePick = async (pg, term, name) => {
   await pg.locator(".coursecard").waitFor({ timeout: 8000 });
 };
 const homeTee = async (pg, tee) => {
-  if (!(await pg.locator(".cardgrid").count())) await pg.locator("button.addp", { hasText: /Select Tee/ }).click();
+  if (!(await pg.locator(".cardgrid").count())) await pg.locator("button.addp", { hasText: /Tees and scorecard/ }).click();
   const th = pg.locator("th.cg-rl.tee", { hasText: new RegExp(`^${tee}$`) }).first(); await th.waitFor({ timeout: 5000 }); await th.click();
   await pg.waitForFunction((t) => (document.querySelector(".coursecard .cc-meta")?.textContent || "").includes(t), tee, { timeout: 5000 });
 };

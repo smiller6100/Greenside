@@ -11,6 +11,7 @@
 //      nowhere in production history, usage counters, the live field or a friend's view; a real round is the control
 // Build + run from greenside/:
 //   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node worker/p12r3_sandbox_test.mjs
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -215,7 +216,7 @@ for (const [who, a] of [["an ordinary golfer", GOLF], ["a signed-out visitor", n
 }
 { const me = await J(await get("/api/account/me", GOLF)); ok(!JSON.stringify([me.rounds, me.testRounds]).includes(R.code), "C: the refused upload left nothing in the golfer's history or test records"); }
 // an alias id: a record merged INTO the test course must not become a side door to its card
-{ const c = await J(await post("/api/courses/contribute", OWN, { confirmed: true, course: { name: "Alias Links", where: "Nowhere", holes: white, tees: [{ name: "White", holes: white }] } }));
+{ const c = await seedCourse(mf, { name: "Alias Links", where: "Nowhere", holes: white, tees: [{ name: "White", holes: white }] });
   const pre = await adm("/api/admin/courses/merge", { survivor: cid, absorbed: c.id, reason: "alias route check", preview: true });
   const mg = pre.previewToken ? await adm("/api/admin/courses/merge", { survivor: cid, absorbed: c.id, reason: "alias route check", previewToken: pre.previewToken, evidence: "test of the merged-id route", confirm: pre.expected }) : pre;
   const g = await J(await get(`/api/courses/${c.id}`, GOLF)), n = await J(await get(`/api/courses/${c.id}`, null)), hm = await J(await get(`/api/holemap?lat=${LAT}&lng=${LNG}&holes=18&cid=${c.id}`, GOLF)), rr = await J(await post("/api/round", GOLF, { ...cfg(), courseId: c.id, courseName: "Alias Links", lat: 44.5, lng: -88.1 }));
@@ -259,7 +260,7 @@ ok((me.rounds || []).some((r) => r.code === Q.code && r.env !== "test") && !(me.
 { const f1 = await adm(`/api/clubhouse?lat=${LAT}&lng=${LNG}`), f2 = await adm(`/api/clubhouse?lat=44.5&lng=-88.1`);
   ok(Array.isArray(f1.rounds) && !f1._text.includes(P.code) && !f1._text.includes(R.code) && f2._text.includes(Q.code), "E: the live field at the test course's location lists no test round; the real round is on its own course's field"); }
 { const list = await adm("/api/admin/courses"); const txt = list._text; const real = await J(await get(`/api/courses/search?q=${encodeURIComponent("Control Park")}`, GOLF));
-  ok((real.courses || []).some((c) => c.name === "Control Park") && !(real.courses || []).some((c) => c.sandbox), "E: the real round's course entered the shared catalog; searching it as a golfer shows no test course");
+  ok(!(real.courses || []).some((c) => c.name === "Control Park" || c.sandbox) && !txt.includes("Control Park"), "E: a course only typed for a round enters no shared list (course authority); searching it as a golfer shows no test course either");
   const dash = await adm("/api/admin/courses/dashboard"); ok(dash.s === 200 && typeof txt === "string", "E: (admin course views still answer)"); }
 { // GAP-4d — an ACCEPTED friend with rounds and statistics shared (a one-sided partner add answers 403 and proves nothing)
   const fr = await J(await post("/api/friends/request", GOLF, { code: STAFF.id })), acc = await J(await post("/api/friends/respond", STAFF, { id: GOLF.id, accept: true })), pv = await J(await put("/api/friends/privacy", STAFF, { rounds: true, stats: true }));
@@ -363,7 +364,7 @@ mf = mk({ PLATFORM_OWNERS: OWN.id, COURSE_MGMT: "ga" }); await mf.ready;
   const T = await mkOuting(SBO, STAFF, cfg({ name: "Zqxmarker Test Day" }));
   const N = await mkOuting(SBO, STAFF, { name: "Member-Guest", lat: 43, lng: -88, players: [{ id: "p1", name: "Pat", hcp: 10 }], course: white });
   const club = await J(await post("/api/org/create", GOLF, { name: "Ordinary Golf Club" })); const ORD = club.id || club.orgId || (club.org && club.org.id);
-  const oc = await J(await post("/api/courses/contribute", GOLF, { confirmed: true, course: { name: "Ordinary Park Golf Club", where: "Anytown, WI", lat: 44.2, lng: -88.3, holes: white, tees: [{ name: "White", holes: white }] } }));
+  const oc = await seedCourse(mf, { name: "Ordinary Park Golf Club", where: "Anytown, WI", lat: 44.2, lng: -88.3, holes: white, tees: [{ name: "White", holes: white }] });
   const O = await mkOuting(ORD, GOLF, { name: "Club Day", courseId: oc.id, courseName: "Ordinary Park Golf Club", lat: 44.2, lng: -88.3, players: [{ id: "p1", name: "Pat", hcp: 10 }], course: white, teeName: "White" });
   for (const [org, a, X] of [[SBO, STAFF, T], [SBO, STAFF, N], [ORD, GOLF, O]]) if (X.code) X.link = (await J(await post(`/api/org/${org}/outing/${X.code}/registration`, a, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 60, collectEmail: "off" } }))).regLinkId;
   // (review 3) The registration and tournament rows below use the event's REAL registration link, its real public

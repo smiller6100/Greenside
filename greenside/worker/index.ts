@@ -2,6 +2,7 @@
 import { SHOT_LIMIT } from "./shots"; // P16-B1
 import { courseWeather, type WxDeps } from "./weather"; // P13 I
 import { resolveTeeCard } from "../src/lib/teeCat"; // P13 corrected card of a played round
+import { handleCourseData, handleCourseAccessAdmin } from "./courseAccess";
 import { SANDBOX_ORG_ID, SANDBOX_NAME, SANDBOX_ORIGIN } from "./sandboxCourse";
 import { sandboxEligibleId, sbxScopedNs } from "./sandboxAccess"; // P12R3
 import { handleIssues, handleIssuesAdmin } from "./issues"; // P16
@@ -201,7 +202,174 @@ async function newerCard(env: any, view: any): Promise<{ card: any; changes: { h
     return { changes, card: { courseName: view.current.courseName || rec.name, courseWhere: rec.where || "", courseId: cid, course: holes, teeName: tee, teeCategory: view.card.category, rating: own ? own.rating ?? null : null, slope: own ? own.slope ?? null : null, lat: rec.lat ?? null, lng: rec.lng ?? null, tees: list.length ? list : null } };
   } catch { return null; }
 }
-const ADMIN_SELF_AUDITED = new Set(["/api/admin/account-deletions", "/api/admin/courses/create", "/api/admin/courses/publish", "/api/admin/courses/package", "/api/admin/course-claims", "/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/courses/looplink", "/api/admin/administrators", "/api/admin/courses/mapcenter/task", "/api/admin/entitlements"]);
+// The course scorecard reader (Workers AI). What it cannot read stays empty.
+async function readCourseCard(env: Env, request: Request, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url);
+  try {
+    // P0 live-deploy safety: same per-IP rate limit + upload cap as the scorecard scanner (both hit Workers AI).
+    if ((await rateLimited(env, [
+      { key: "scan:ip:" + clientIp(request), windowMs: 600000, max: 40 },
+      { key: "scan:global", windowMs: 600000, max: 600 },
+    ], { required: true })).limited) return Response.json({ error: "rate-limited" }, { status: 429 });
+    const SCAN_MAX_BYTES = 8 * 1024 * 1024;
+    const clen = Number(request.headers.get("content-length") || 0);
+    if (clen && clen > SCAN_MAX_BYTES) return Response.json({ error: "too-large" }, { status: 413 });
+    ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "scan" }) }).catch(() => {}));
+    const wantNines = !!url.searchParams.get("nines"); // ?nines=3 → read a 27-hole / three-nines card
+    const want9 = url.searchParams.get("holes") === "9"; // ?holes=9 → a nine-hole course
+    const HOLES = want9 ? 9 : 18;
+    const buf = await request.arrayBuffer();
+    if (buf.byteLength > SCAN_MAX_BYTES) return Response.json({ error: "too-large" }, { status: 413 });
+    const bytes = new Uint8Array(buf);
+    const image = [...bytes]; // byte array for the small vision model
+    let bin = ""; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    const dataUrl = `data:image/jpeg;base64,${btoa(bin)}`; // data URL for Llama 4 Scout
+    const prompt =
+      'You read golf scorecards. Look at the image and return STRICT JSON only — no prose, no code fences — in exactly this shape: ' +
+      '{"name":"<course name>","par":[18 numbers],"handicap":[18 numbers],"tees":[{"name":"<tee or color name>","yards":[18 numbers]}]}. ' +
+      '"par" = the Par for holes 1 to 18 in order. "handicap" = the stroke-index / handicap row, usually labelled HANDICAP, HCP, HDCP, S.I., SI, INDEX or STROKE — a ranking of hole difficulty where the numbers 1 to 18 EACH APPEAR EXACTLY ONCE across the 18 holes. Read THAT row for holes 1 to 18 in order; do not copy par or yardage into it, and if men and women handicap rows both exist use the men\'s (first) row. Return 18 distinct numbers 1 to 18. ' +
+      '"tees" = ONE entry for EACH tee box / colored row on the card (for example Black, Blue, White, Gold, Red, Orange, Teal); "yards" = that row\'s yardage for holes 1 to 18 in order. ' +
+      'Read left to right, front nine then back nine. Ignore the OUT, IN and TOTAL subtotal columns — give only the 18 real hole numbers. If a value is unreadable use 0. Return only the JSON.';
+    const prompt9 =
+      'You read golf scorecards. This card is a NINE-hole course — holes 1 to 9 only. Return STRICT JSON only — no prose, no code fences — in exactly this shape: ' +
+      '{"name":"<course name>","par":[9 numbers],"handicap":[9 numbers],"tees":[{"name":"<tee or color name>","yards":[9 numbers]}]}. ' +
+      '"par" = the Par for holes 1 to 9 in order. "handicap" = the stroke-index / handicap rank for holes 1 to 9 in order. ' +
+      '"tees" = ONE entry for EACH tee box / colored row, each with 9 yardages for holes 1 to 9. There may be SEVERAL yardage rows stacked beneath each other (one per tee) even if only the first is labelled "YARDS" or "YARDAGE" — return EACH full row as its own tee entry, in top-to-bottom order. SKIP any row that is blank or has only one or two numbers. ' +
+      'Do NOT invent a back nine or holes 10 to 18 — this course has only 9 holes. Ignore the OUT and TOTAL subtotal columns. If a value is unreadable use 0. Return only the JSON.';
+    const ninePrompt =
+      'You read golf scorecards. This card is a 27-hole course made of SEPARATE nine-hole courses, each with its OWN name (for example "The Callow", "The Meath", "The Birr"), its own Par row (9 values), its own Handicap / stroke-index row (values 1 to 9), and one or more tee rows (e.g. Black, Blue, White, Red) each with 9 yardages. ' +
+      'Return STRICT JSON only — no prose, no code fences — in exactly this shape: {"nines":[{"name":"<nine name>","par":[9 numbers],"handicap":[9 numbers],"tees":[{"name":"<tee>","yards":[9 numbers]}]}]}. ' +
+      'Include one object per nine, in the order they appear. Each "par", "handicap" and "yards" array has exactly 9 values for holes 1 to 9 of THAT nine. Ignore OUT / IN / TOTAL columns. If a value is unreadable use 0. Return only the JSON.';
+
+    // The vision model is inconsistent on dense cards — read a few times and keep the best.
+    // Structured-output schema so the strong model returns clean, parseable JSON.
+    const schema = {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        par: { type: "array", items: { type: "number" } },
+        handicap: { type: "array", items: { type: "number" } },
+        tees: { type: "array", items: { type: "object", properties: { name: { type: "string" }, yards: { type: "array", items: { type: "number" } } }, required: ["name", "yards"] } },
+      },
+      required: ["par", "tees"],
+    };
+    const ninesSchema = {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        nines: { type: "array", items: { type: "object", properties: {
+          name: { type: "string" },
+          par: { type: "array", items: { type: "number" } },
+          handicap: { type: "array", items: { type: "number" } },
+          tees: { type: "array", items: { type: "object", properties: { name: { type: "string" }, yards: { type: "array", items: { type: "number" } } }, required: ["name", "yards"] } },
+        }, required: ["name", "par", "tees"] } },
+      },
+      required: ["nines"],
+    };
+    const usePrompt = wantNines ? ninePrompt : want9 ? prompt9 : prompt;
+    const useSchema = wantNines ? ninesSchema : schema;
+    const useBuild = wantNines ? buildNines : (p: any) => buildCard(p, HOLES);
+    const asText = (resp: any) => (typeof resp === "string" ? resp : resp ? JSON.stringify(resp) : "");
+    // Runners take a prompt/schema so we can also use them for a focused stroke-index read.
+    const runScout = async (p: string = usePrompt, schema: any = useSchema) => {
+      const out: any = await env.AI.run("@cf/meta/llama-4-scout-17b-16e-instruct", {
+        messages: [{ role: "user", content: [{ type: "text", text: p }, { type: "image_url", image_url: { url: dataUrl } }] }],
+        max_tokens: 2400, temperature: 0.1, guided_json: schema,
+      });
+      return asText(out?.response);
+    };
+    const runSmall = async (p: string = usePrompt) => {
+      const out: any = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", { image, prompt: p, max_tokens: 2200 });
+      return asText(out?.response);
+    };
+    // Moondream 3.1 is an OCR/structured-output-specialised vision model — a strong second read.
+    const runMoondream = async (p: string = usePrompt) => {
+      const out: any = await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", { task: "query", image: dataUrl, question: p, max_tokens: 2400, temperature: 0.1 });
+      return asText(out?.answer);
+    };
+
+    // One solid full-card read gets par + yardages (those read reliably). SI is handled separately.
+    let best: any = null;
+    const early = wantNines ? 5000 : 2000;
+    for (const run of [runScout, runMoondream]) {
+      let text = ""; try { text = await run(); } catch { continue; }
+      const r = useBuild(extractJson(text));
+      if (r && (!best || r.score > best.score)) best = r;
+      if (best && best.score >= early) break;
+    }
+    if (!best || best.score < early) {
+      let text = ""; try { text = await runSmall(); } catch { /* */ }
+      const r = useBuild(extractJson(text));
+      if (r && (!best || r.score > best.score)) best = r;
+    }
+    if (!best || best.score === 0) return Response.json({ error: "unreadable" }, { status: 422 });
+
+    // ---- Dedicated stroke-index pass (single/9-18-hole cards) ----
+    // Read ONLY the handicap row a couple more times and reconcile all reads into one correct
+    // 1..N permutation. This is the part a whole-card read gets wrong most often.
+    if (!wantNines && best.payload?.holes?.length) {
+      const nH = best.payload.holes.length;
+      const siPrompt =
+        `Look ONLY at the single row on this golf scorecard labelled Handicap, Hcp, HDCP, H.C.P, S.I., SI, Index or Stroke. ` +
+        `Return STRICT JSON only: {"handicap":[${nH} numbers]} — the stroke-index rank for holes 1 to ${nH} in order, left to right. ` +
+        `It is a difficulty ranking where no number appears twice: ${nH === 9 ? "the numbers 1 to 9, or only odd or only even numbers up to 18" : `the numbers 1 to ${nH} EACH APPEAR EXACTLY ONCE`}. Read each cell carefully, column by column. ` +
+        `Ignore the Par row, every yardage row, the course name and the OUT / IN / TOTAL columns. Return only the JSON.`;
+      const siSchema = { type: "object", properties: { handicap: { type: "array", items: { type: "number" } } }, required: ["handicap"] };
+      const readHcp = async (runner: (p: string, s?: any) => Promise<string>) => {
+        try { const j = extractJson(await runner(siPrompt, siSchema)); return placeRow(j?.handicap, nH, "si"); }
+        catch { return null; }
+      };
+      const cands: number[][] = [];
+      if (best.siOk) cands.push(best.payload.holes.map((h: any) => h.si || 0)); // trust the full-card SI only if it was already clean
+      // At the same time: the printed values that are no hole's own (ratings, slopes, totals) and a women's row. Two readers, and only what they do not disagree on is kept.
+      const readExtras = async (runner: (p: string, s?: any) => Promise<string>) => { try { return extractJson(await runner(extrasPrompt(nH), extrasSchema)); } catch { return null; } };
+      const [f1, f2, e1, e2] = await Promise.all([readHcp(runScout), readHcp(runMoondream), readExtras(runScout), readExtras(runMoondream)]);
+      const si = reconcileSI(siReadings([...cands.map((cells) => ({ cells, sure: true })), f1, f2]), nH);
+      if (si) {
+        best.payload.holes.forEach((h: any, i: number) => { h.si = si[i]; });
+        (best.payload.tees || []).forEach((t: any) => (t.holes || []).forEach((h: any, i: number) => { if (i < nH) h.si = si[i]; }));
+        if (si.every((v) => v > 0)) delete best.payload.siUnread; else best.payload.siUnread = true;
+      }
+      addExtras(best.payload, [e1, e2]);
+    } else if (wantNines && best.payload?.nines?.length > 1) { // the ratings of two nines together, read twice like the other printed values
+      const read = async (runner: (p: string, s?: any) => Promise<string>) => { try { return extractJson(await runner(pairsPrompt, pairsSchema)); } catch { return null; } };
+      addPairs(best.payload, await Promise.all([read(runScout), read(runMoondream)]));
+    }
+    return Response.json(best.payload);
+  } catch (e: any) {
+    return Response.json({ error: "failed", detail: String(e?.message || e).slice(0, 300) }, { status: 500 });
+  }
+}
+// What is known of one course's scorecard, checks and map: read by the Course Workspace, and (its scorecard part only) by a club that may edit the course.
+async function courseQa(env: Env, id: string, wantTee: string | null, live: boolean): Promise<Response> {
+  const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(id)}`)).json().catch(() => ({ found: false }));
+  if (!rec || !rec.found) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+  const card = { holes: rec.holes || [], tees: rec.tees || [], defaultTee: rec.defaultTee };
+  const report = validateCard(card);
+  let map: any = null, mapSource = "none";
+  if (rec.lat != null && rec.lng != null) {
+    // WS-G: course-scoped key, legacy fallback WITHOUT migrating (QA stays read-only).
+    const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, false, validCourseId(rec.id) ? { cid: rec.id, layout: null } : null); // WS-CID
+    try { const sm: any = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json(); if (sm && sm.found && sm.map) { map = sm.map; mapSource = `saved (${sm.provenance || "osm"}${sm.verified ? ", verified" : ""}, v${sm.version || 1}${sm.via === "legacy" && mk.key !== mk.legacy ? ", legacy key" : sm.via === "scoped" && mk.ident ? ", name key" : ""})`; } else if (sm && sm.reason && sm.reason !== "no earlier map") mapSource = `none (earlier map not assigned: ${sm.reason})`; } catch { /* */ }
+    if (!map && live) { try { map = await (await holeMapFor(Number(rec.lat), Number(rec.lng), (rec.holes || []).length, rec.name)).json(); mapSource = "live OSM"; } catch { /* */ } }
+  }
+  const teeNames = (rec.tees || []).map((t: any) => t.name);
+  const tee = wantTee || rec.defaultTee || teeNames[0] || null;
+  const geo = map && map.available !== false ? geometryVsCard(card, map, { tee, courseLat: rec.lat, courseLng: rec.lng }) : null;
+  // WS-G — tee-box association per hole for every card tee (confidence + reasons; verified ones marked).
+  const layoutOk = !(geo && geo.facility.some((f: any) => f.code === "boundary-par" && f.severity === "error"));
+  const teeAssoc = map && map.available !== false ? associateCourse(card, map, { layoutOk }) : null;
+  // PAR9 — scorecard trust (par integrity, swaps, placeholders, conflicts incl. map par tags as evidence) + yardage alerts.
+  const trust = assessCard(card, { provenance: rec.provenance, verified: rec.verified, candidates: rec.candidates || null, corrections: rec.corrections || null, mapHoles: map && Array.isArray(map.holes) ? map.holes : null });
+  const tRow = (rec.tees || []).find((t: any) => t.name === tee);
+  // P12R3 — a card recorded in metres is compared with the mapped yards in yards (the alert text states yards)
+  const qUnit = declaredUnit(tRow) || declaredUnit(rec);
+  const ydAlerts = map && Array.isArray(map.holes) && tRow ? yardageAlerts(qUnit === "m" ? (tRow.holes || []).map((h: any) => (Number(h?.yards) > 0 ? { ...h, yards: Math.round(Number(h.yards) * 1.0936133) } : h)) : tRow.holes || [], map.holes) : [];
+  return Response.json({ ok: true, version: rec.version, checked: rec.checked || null, name: rec.name, where: rec.where, unit: rec.unit || null, draft: !!rec.draft, archived: !!rec.archived, cardDraft: rec.cardDraft || null, sources: rec.ext || {}, cardFull: { holes: rec.holes || [], tees: rec.tees || [], defaultTee: rec.defaultTee || null }, scanIssues: Array.isArray(rec.scanIssues) ? rec.scanIssues.length : 0, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info"), notes: trust.issues.filter((i) => i.severity === "info" && (i.code === "source-conflict" || i.code === "map-par-conflict")).map((i) => i.msg) }, yardageAlerts: ydAlerts, cardUnit: rec.unit || null, cardUnitRecorded: !!rec.unitRecorded, teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
+    candidates: (rec.candidates || []).map((c: any) => ({ provenance: c.provenance, tees: (c.tees || []).map((t: any) => t.name), holes: (c.holes || []).length })),
+    card: report, map: { source: mapSource, holes: map && Array.isArray(map.holes) ? map.holes.length : 0, courses: map?.counts?.courses ?? null }, geometry: geo });
+}
+const ADMIN_SELF_AUDITED = new Set(["/api/admin/courses/scan", "/api/admin/courses/access", "/api/admin/account-deletions", "/api/admin/courses/create", "/api/admin/courses/publish", "/api/admin/courses/package", "/api/admin/course-claims", "/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/courses/looplink", "/api/admin/administrators", "/api/admin/courses/mapcenter/task", "/api/admin/entitlements"]);
 /** Returns the authorized principal, or the Response to send. Also answers the three sign-in routes itself. */
 async function adminGate(env: Env, request: Request, ctx: ExecutionContext, path: string): Promise<AdminPrincipal | Response> {
   const cfg = adminCfg(env), method = request.method;
@@ -1834,28 +2002,14 @@ const app = {
       return Response.json({ status: d.status, candidates: d.candidates, signature: sig });
     }
 
-    // ---- P3: safe catalog contribution from a confirmed printed scorecard ----
-    // Structural QA must pass (no error-severity issue); a new course is saved UNVERIFIED with provenance, an
-    // existing course is never overwritten (the card becomes a reviewable candidate). Test-env callers never
-    // write to the shared catalog.
-    if (path === "/api/courses/contribute" && request.method === "POST") {
-      if ((await rateLimited(env, [{ key: "contrib:ip:" + clientIp(request), windowMs: 3600000, max: 20 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429 });
-      const b = await request.json<any>().catch(() => null);
-      if (!b || !b.course || b.confirmed !== true) return Response.json({ ok: false, error: "confirmation-required" }, { status: 400 });
-      if (normEnv(b.env) === "test") return Response.json({ ok: false, error: "test-env" }, { status: 403 });
-      const c = b.course;
-      const name = String(c.name || "").trim();
-      const holesIn = Array.isArray(c.holes) ? c.holes.slice(0, 36) : [];
-      const clean = (h: any) => ({ num: Number(h.num), par: Number.isInteger(h.par) ? h.par : null, si: Number.isInteger(h.si) ? h.si : null, yards: Number.isInteger(h.yards) && h.yards > 0 ? h.yards : null });
-      const course = { name: name.slice(0, 120), where: String(c.where || "").slice(0, 80), holes: holesIn.map(clean),
-        tees: (Array.isArray(c.tees) ? c.tees.slice(0, 8) : []).map((t: any) => ({ name: String(t.name || "").slice(0, 30), rating: Number.isFinite(t.rating) ? t.rating : null, slope: Number.isInteger(t.slope) ? t.slope : null, holes: (Array.isArray(t.holes) ? t.holes.slice(0, 36) : []).map(clean) })).filter((t: any) => t.name && t.holes.length),
-        defaultTee: c.defaultTee ? String(c.defaultTee).slice(0, 30) : null };
-      if (name.length < 3 || !course.holes.length) return Response.json({ ok: false, error: "bad-course" }, { status: 400 });
-      const qa = validateCard(course);
-      if (!qa.ok) return Response.json({ ok: false, error: "qa-failed", issues: qa.issues.filter((i) => i.severity === "error") }, { status: 422 });
-      const acct = await accountAuth(env, request);
-      const r: any = await (await catalog(env).fetch("https://do/contribute", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ course, provenance: { source: "scan-user", acct: acct ? acct.id : null } }) })).json();
-      return Response.json({ ...r, warnings: qa.issues.filter((i) => i.severity === "warn") });
+    // A golfer adding a course from a photo is gone (course authority). An installed older app that still asks is told plainly, and saves the round without it.
+    if (path === "/api/courses/contribute" && request.method === "POST") return Response.json({ ok: false, error: "not-open", message: "GS2 adds courses itself. Your round is saved without it." }, { status: 403, headers: { "cache-control": "no-store" } });
+    // A golfer picked a course GS2 has no scorecard for: one task for it, however many ask (worker/mapCenter.ts mcMissing). A name and a place, never a card and never who asked.
+    if (path === "/api/courses/wanted" && request.method === "POST") {
+      if ((await rateLimited(env, [{ key: "wanted:ip:" + clientIp(request), windowMs: 3600000, max: 20 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429 });
+      const b = await request.json<any>().catch(() => null), name = String(b?.name || "").trim().slice(0, 120), v = validLatLng(b?.lat, b?.lng); if (name.length < 3) return Response.json({ ok: false, error: "bad-request" }, { status: 400 });
+      if (normEnv(b.env) !== "test" && !looksSandbox({ courseName: name, lat: v?.lat, lng: v?.lng })) ctx.waitUntil(catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "missing", name, where: String(b.where || "").slice(0, 80), lat: v ? v.lat : null, lng: v ? v.lng : null, cid: validCourseId(b.id) ? b.id : null }) }).catch(() => {}));
+      return Response.json({ ok: true }, { headers: { "cache-control": "no-store" } });
     }
 
     // ---- Course detail ----
@@ -1965,142 +2119,9 @@ const app = {
     }
 
     // ---- Scan a scorecard photo with Cloudflare AI ----
-    if (path === "/api/courses/scan" && request.method === "POST") {
-      try {
-        // P0 live-deploy safety: same per-IP rate limit + upload cap as the scorecard scanner (both hit Workers AI).
-        if ((await rateLimited(env, [
-          { key: "scan:ip:" + clientIp(request), windowMs: 600000, max: 40 },
-          { key: "scan:global", windowMs: 600000, max: 600 },
-        ], { required: true })).limited) return Response.json({ error: "rate-limited" }, { status: 429 });
-        const SCAN_MAX_BYTES = 8 * 1024 * 1024;
-        const clen = Number(request.headers.get("content-length") || 0);
-        if (clen && clen > SCAN_MAX_BYTES) return Response.json({ error: "too-large" }, { status: 413 });
-        ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "scan" }) }).catch(() => {}));
-        const wantNines = !!url.searchParams.get("nines"); // ?nines=3 → read a 27-hole / three-nines card
-        const want9 = url.searchParams.get("holes") === "9"; // ?holes=9 → a nine-hole course
-        const HOLES = want9 ? 9 : 18;
-        const buf = await request.arrayBuffer();
-        if (buf.byteLength > SCAN_MAX_BYTES) return Response.json({ error: "too-large" }, { status: 413 });
-        const bytes = new Uint8Array(buf);
-        const image = [...bytes]; // byte array for the small vision model
-        let bin = ""; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-        const dataUrl = `data:image/jpeg;base64,${btoa(bin)}`; // data URL for Llama 4 Scout
-        const prompt =
-          'You read golf scorecards. Look at the image and return STRICT JSON only — no prose, no code fences — in exactly this shape: ' +
-          '{"name":"<course name>","par":[18 numbers],"handicap":[18 numbers],"tees":[{"name":"<tee or color name>","yards":[18 numbers]}]}. ' +
-          '"par" = the Par for holes 1 to 18 in order. "handicap" = the stroke-index / handicap row, usually labelled HANDICAP, HCP, HDCP, S.I., SI, INDEX or STROKE — a ranking of hole difficulty where the numbers 1 to 18 EACH APPEAR EXACTLY ONCE across the 18 holes. Read THAT row for holes 1 to 18 in order; do not copy par or yardage into it, and if men and women handicap rows both exist use the men\'s (first) row. Return 18 distinct numbers 1 to 18. ' +
-          '"tees" = ONE entry for EACH tee box / colored row on the card (for example Black, Blue, White, Gold, Red, Orange, Teal); "yards" = that row\'s yardage for holes 1 to 18 in order. ' +
-          'Read left to right, front nine then back nine. Ignore the OUT, IN and TOTAL subtotal columns — give only the 18 real hole numbers. If a value is unreadable use 0. Return only the JSON.';
-        const prompt9 =
-          'You read golf scorecards. This card is a NINE-hole course — holes 1 to 9 only. Return STRICT JSON only — no prose, no code fences — in exactly this shape: ' +
-          '{"name":"<course name>","par":[9 numbers],"handicap":[9 numbers],"tees":[{"name":"<tee or color name>","yards":[9 numbers]}]}. ' +
-          '"par" = the Par for holes 1 to 9 in order. "handicap" = the stroke-index / handicap rank for holes 1 to 9 in order. ' +
-          '"tees" = ONE entry for EACH tee box / colored row, each with 9 yardages for holes 1 to 9. There may be SEVERAL yardage rows stacked beneath each other (one per tee) even if only the first is labelled "YARDS" or "YARDAGE" — return EACH full row as its own tee entry, in top-to-bottom order. SKIP any row that is blank or has only one or two numbers. ' +
-          'Do NOT invent a back nine or holes 10 to 18 — this course has only 9 holes. Ignore the OUT and TOTAL subtotal columns. If a value is unreadable use 0. Return only the JSON.';
-        const ninePrompt =
-          'You read golf scorecards. This card is a 27-hole course made of SEPARATE nine-hole courses, each with its OWN name (for example "The Callow", "The Meath", "The Birr"), its own Par row (9 values), its own Handicap / stroke-index row (values 1 to 9), and one or more tee rows (e.g. Black, Blue, White, Red) each with 9 yardages. ' +
-          'Return STRICT JSON only — no prose, no code fences — in exactly this shape: {"nines":[{"name":"<nine name>","par":[9 numbers],"handicap":[9 numbers],"tees":[{"name":"<tee>","yards":[9 numbers]}]}]}. ' +
-          'Include one object per nine, in the order they appear. Each "par", "handicap" and "yards" array has exactly 9 values for holes 1 to 9 of THAT nine. Ignore OUT / IN / TOTAL columns. If a value is unreadable use 0. Return only the JSON.';
-
-        // The vision model is inconsistent on dense cards — read a few times and keep the best.
-        // Structured-output schema so the strong model returns clean, parseable JSON.
-        const schema = {
-          type: "object",
-          properties: {
-            name: { type: "string" },
-            par: { type: "array", items: { type: "number" } },
-            handicap: { type: "array", items: { type: "number" } },
-            tees: { type: "array", items: { type: "object", properties: { name: { type: "string" }, yards: { type: "array", items: { type: "number" } } }, required: ["name", "yards"] } },
-          },
-          required: ["par", "tees"],
-        };
-        const ninesSchema = {
-          type: "object",
-          properties: {
-            name: { type: "string" },
-            nines: { type: "array", items: { type: "object", properties: {
-              name: { type: "string" },
-              par: { type: "array", items: { type: "number" } },
-              handicap: { type: "array", items: { type: "number" } },
-              tees: { type: "array", items: { type: "object", properties: { name: { type: "string" }, yards: { type: "array", items: { type: "number" } } }, required: ["name", "yards"] } },
-            }, required: ["name", "par", "tees"] } },
-          },
-          required: ["nines"],
-        };
-        const usePrompt = wantNines ? ninePrompt : want9 ? prompt9 : prompt;
-        const useSchema = wantNines ? ninesSchema : schema;
-        const useBuild = wantNines ? buildNines : (p: any) => buildCard(p, HOLES);
-        const asText = (resp: any) => (typeof resp === "string" ? resp : resp ? JSON.stringify(resp) : "");
-        // Runners take a prompt/schema so we can also use them for a focused stroke-index read.
-        const runScout = async (p: string = usePrompt, schema: any = useSchema) => {
-          const out: any = await env.AI.run("@cf/meta/llama-4-scout-17b-16e-instruct", {
-            messages: [{ role: "user", content: [{ type: "text", text: p }, { type: "image_url", image_url: { url: dataUrl } }] }],
-            max_tokens: 2400, temperature: 0.1, guided_json: schema,
-          });
-          return asText(out?.response);
-        };
-        const runSmall = async (p: string = usePrompt) => {
-          const out: any = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", { image, prompt: p, max_tokens: 2200 });
-          return asText(out?.response);
-        };
-        // Moondream 3.1 is an OCR/structured-output-specialised vision model — a strong second read.
-        const runMoondream = async (p: string = usePrompt) => {
-          const out: any = await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", { task: "query", image: dataUrl, question: p, max_tokens: 2400, temperature: 0.1 });
-          return asText(out?.answer);
-        };
-
-        // One solid full-card read gets par + yardages (those read reliably). SI is handled separately.
-        let best: any = null;
-        const early = wantNines ? 5000 : 2000;
-        for (const run of [runScout, runMoondream]) {
-          let text = ""; try { text = await run(); } catch { continue; }
-          const r = useBuild(extractJson(text));
-          if (r && (!best || r.score > best.score)) best = r;
-          if (best && best.score >= early) break;
-        }
-        if (!best || best.score < early) {
-          let text = ""; try { text = await runSmall(); } catch { /* */ }
-          const r = useBuild(extractJson(text));
-          if (r && (!best || r.score > best.score)) best = r;
-        }
-        if (!best || best.score === 0) return Response.json({ error: "unreadable" }, { status: 422 });
-
-        // ---- Dedicated stroke-index pass (single/9-18-hole cards) ----
-        // Read ONLY the handicap row a couple more times and reconcile all reads into one correct
-        // 1..N permutation. This is the part a whole-card read gets wrong most often.
-        if (!wantNines && best.payload?.holes?.length) {
-          const nH = best.payload.holes.length;
-          const siPrompt =
-            `Look ONLY at the single row on this golf scorecard labelled Handicap, Hcp, HDCP, H.C.P, S.I., SI, Index or Stroke. ` +
-            `Return STRICT JSON only: {"handicap":[${nH} numbers]} — the stroke-index rank for holes 1 to ${nH} in order, left to right. ` +
-            `It is a difficulty ranking where no number appears twice: ${nH === 9 ? "the numbers 1 to 9, or only odd or only even numbers up to 18" : `the numbers 1 to ${nH} EACH APPEAR EXACTLY ONCE`}. Read each cell carefully, column by column. ` +
-            `Ignore the Par row, every yardage row, the course name and the OUT / IN / TOTAL columns. Return only the JSON.`;
-          const siSchema = { type: "object", properties: { handicap: { type: "array", items: { type: "number" } } }, required: ["handicap"] };
-          const readHcp = async (runner: (p: string, s?: any) => Promise<string>) => {
-            try { const j = extractJson(await runner(siPrompt, siSchema)); return placeRow(j?.handicap, nH, "si"); }
-            catch { return null; }
-          };
-          const cands: number[][] = [];
-          if (best.siOk) cands.push(best.payload.holes.map((h: any) => h.si || 0)); // trust the full-card SI only if it was already clean
-          // At the same time: the printed values that are no hole's own (ratings, slopes, totals) and a women's row. Two readers, and only what they do not disagree on is kept.
-          const readExtras = async (runner: (p: string, s?: any) => Promise<string>) => { try { return extractJson(await runner(extrasPrompt(nH), extrasSchema)); } catch { return null; } };
-          const [f1, f2, e1, e2] = await Promise.all([readHcp(runScout), readHcp(runMoondream), readExtras(runScout), readExtras(runMoondream)]);
-          const si = reconcileSI(siReadings([...cands.map((cells) => ({ cells, sure: true })), f1, f2]), nH);
-          if (si) {
-            best.payload.holes.forEach((h: any, i: number) => { h.si = si[i]; });
-            (best.payload.tees || []).forEach((t: any) => (t.holes || []).forEach((h: any, i: number) => { if (i < nH) h.si = si[i]; }));
-            if (si.every((v) => v > 0)) delete best.payload.siUnread; else best.payload.siUnread = true;
-          }
-          addExtras(best.payload, [e1, e2]);
-        } else if (wantNines && best.payload?.nines?.length > 1) { // the ratings of two nines together, read twice like the other printed values
-          const read = async (runner: (p: string, s?: any) => Promise<string>) => { try { return extractJson(await runner(pairsPrompt, pairsSchema)); } catch { return null; } };
-          addPairs(best.payload, await Promise.all([read(runScout), read(runMoondream)]));
-        }
-        return Response.json(best.payload);
-      } catch (e: any) {
-        return Response.json({ error: "failed", detail: String(e?.message || e).slice(0, 300) }, { status: 500 });
-      }
-    }
+    // Reading a picture of a course's scorecard is for those who keep the course: /api/admin/courses/scan and /api/org/<club>/course-data/<course>/scan. An older
+    // installed app that still offers it to a golfer is refused, and the golfer types the numbers for that round. A finished card for History is /api/scorecard/scan.
+    if (path === "/api/courses/scan") return Response.json({ error: "not-open" }, { status: 403, headers: { "cache-control": "no-store" } });
 
     // B5 — completed-scorecard import: read the HANDWRITTEN per-player hole scores from a photo of a finished
     // card. Reuses the SAME Workers AI vision models as the course scanner (no new paid service). Returns a
@@ -2265,35 +2286,9 @@ const app = {
       // P3 — course QA (course-management tooling, never the golfer's playing UI): structural card QA +
       // card-vs-map per hole for a tee, from the STORED catalog record and the SAVED hole map (live OSM only
       // when ?live=1). Read-only: it never changes the card, the map or any played snapshot.
-      if (path === "/api/admin/courses/qa" && request.method === "GET") {
-        const id = url.searchParams.get("id") || "";
-        const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(id)}`)).json().catch(() => ({ found: false }));
-        if (!rec || !rec.found) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
-        const card = { holes: rec.holes || [], tees: rec.tees || [], defaultTee: rec.defaultTee };
-        const report = validateCard(card);
-        let map: any = null, mapSource = "none";
-        if (rec.lat != null && rec.lng != null) {
-          // WS-G: course-scoped key, legacy fallback WITHOUT migrating (QA stays read-only).
-          const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, false, validCourseId(rec.id) ? { cid: rec.id, layout: null } : null); // WS-CID
-          try { const sm: any = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json(); if (sm && sm.found && sm.map) { map = sm.map; mapSource = `saved (${sm.provenance || "osm"}${sm.verified ? ", verified" : ""}, v${sm.version || 1}${sm.via === "legacy" && mk.key !== mk.legacy ? ", legacy key" : sm.via === "scoped" && mk.ident ? ", name key" : ""})`; } else if (sm && sm.reason && sm.reason !== "no earlier map") mapSource = `none (earlier map not assigned: ${sm.reason})`; } catch { /* */ }
-          if (!map && url.searchParams.get("live") === "1") { try { map = await (await holeMapFor(Number(rec.lat), Number(rec.lng), (rec.holes || []).length, rec.name)).json(); mapSource = "live OSM"; } catch { /* */ } }
-        }
-        const teeNames = (rec.tees || []).map((t: any) => t.name);
-        const tee = url.searchParams.get("tee") || rec.defaultTee || teeNames[0] || null;
-        const geo = map && map.available !== false ? geometryVsCard(card, map, { tee, courseLat: rec.lat, courseLng: rec.lng }) : null;
-        // WS-G — tee-box association per hole for every card tee (confidence + reasons; verified ones marked).
-        const layoutOk = !(geo && geo.facility.some((f: any) => f.code === "boundary-par" && f.severity === "error"));
-        const teeAssoc = map && map.available !== false ? associateCourse(card, map, { layoutOk }) : null;
-        // PAR9 — scorecard trust (par integrity, swaps, placeholders, conflicts incl. map par tags as evidence) + yardage alerts.
-        const trust = assessCard(card, { provenance: rec.provenance, verified: rec.verified, candidates: rec.candidates || null, corrections: rec.corrections || null, mapHoles: map && Array.isArray(map.holes) ? map.holes : null });
-        const tRow = (rec.tees || []).find((t: any) => t.name === tee);
-        // P12R3 — a card recorded in metres is compared with the mapped yards in yards (the alert text states yards)
-        const qUnit = declaredUnit(tRow) || declaredUnit(rec);
-        const ydAlerts = map && Array.isArray(map.holes) && tRow ? yardageAlerts(qUnit === "m" ? (tRow.holes || []).map((h: any) => (Number(h?.yards) > 0 ? { ...h, yards: Math.round(Number(h.yards) * 1.0936133) } : h)) : tRow.holes || [], map.holes) : [];
-        return Response.json({ ok: true, version: rec.version, checked: rec.checked || null, name: rec.name, where: rec.where, unit: rec.unit || null, draft: !!rec.draft, archived: !!rec.archived, cardDraft: rec.cardDraft || null, sources: rec.ext || {}, cardFull: { holes: rec.holes || [], tees: rec.tees || [], defaultTee: rec.defaultTee || null }, scanIssues: Array.isArray(rec.scanIssues) ? rec.scanIssues.length : 0, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info"), notes: trust.issues.filter((i) => i.severity === "info" && (i.code === "source-conflict" || i.code === "map-par-conflict")).map((i) => i.msg) }, yardageAlerts: ydAlerts, cardUnit: rec.unit || null, cardUnitRecorded: !!rec.unitRecorded, teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
-          candidates: (rec.candidates || []).map((c: any) => ({ provenance: c.provenance, tees: (c.tees || []).map((t: any) => t.name), holes: (c.holes || []).length })),
-          card: report, map: { source: mapSource, holes: map && Array.isArray(map.holes) ? map.holes.length : 0, courses: map?.counts?.courses ?? null }, geometry: geo });
-      }
+      if (path === "/api/admin/courses/qa" && request.method === "GET") return courseQa(env, url.searchParams.get("id") || "", url.searchParams.get("tee"), url.searchParams.get("live") === "1");
+      if (path === "/api/admin/courses/scan" && request.method === "POST") return readCourseCard(env, request, ctx);
+      if (path === "/api/admin/courses/access") return handleCourseAccessAdmin(request, env, { catalog: (p, b) => catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }) }, adm.actor); // which clubs may change this course (worker/courseAccess.ts)
       // WS-G — course QA: confirm or assign the mapped tee box for one card tee on one hole (or clear it). The
       // coordinate is taken from the SAVED map (a box centroid, or the hole line's start for box -1) — never from
       // the request and never computed from a yardage. Verified card data and played snapshots are untouched.
@@ -3476,6 +3471,8 @@ const app = {
         if (mem && mem.role && !(await entitled(env, "org:" + em[1], "course.management")).granted) return notEntitled("course.management");
       } }
     { const del = await handleCompDelete(request, env, ctx, path, { accountAuth }); if (del) return del; } // P15-E
+    { const cr = await handleCourseData(path, request, env, { accountAuth: (r) => accountAuth(env, r), qa: (id) => courseQa(env, id, null, false), scan: () => readCourseCard(env, request, ctx),
+        catalog: (p, b) => catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }), limited: async (key, windowMs, max) => (await rateLimited(env, [{ key, windowMs, max }], { required: true })).limited }); if (cr) return cr; } // the club's own course (worker/courseAccess.ts)
     { const fr = await handleFacilityCompApi(request, env, ctx, path, { accountAuth, createRound, courseGate: competitionCourseGate }); // COURSE-COMP — club leagues/Cups, private tournaments
       // [INTEL-NAV] the staff alias scrub covers the facility routes too: any golfer-shared code that ever reached a
       // facility response leaves as the club's alias (the club's own indexed codes are kept: the console needs them).

@@ -2,13 +2,13 @@
 // the rail beside a club event being created or run (components/desk8/DesktopShell). The golfer menu is never shown
 // beside a club event, so the two never look like one another.
 import { useEffect, useState } from "react";
-import { LayoutGrid, Flag, Trophy, Activity, Building2, BarChart3, Users, Settings as SettingsIcon, Medal, Swords, ChevronLeft } from "lucide-react";
+import { LayoutGrid, Flag, Trophy, Activity, Building2, BarChart3, Users, Settings as SettingsIcon, Medal, Swords, ChevronLeft, Landmark } from "lucide-react";
 import { getOrg, type OrgRole } from "../../lib/org";
 import { currentAcct } from "../../lib/compContext";
 import { cmBackOf } from "../../lib/navRoutes";
 import { rememberClub } from "../../lib/facilityComp";
 
-export type CmSection = "overview" | "outings" | "tournaments" | "leagues" | "cups" | "live" | "clubhouse" | "reports" | "staff" | "settings";
+export type CmSection = "overview" | "outings" | "tournaments" | "leagues" | "cups" | "live" | "clubhouse" | "reports" | "course" | "staff" | "settings";
 export type EventSection = "outings" | "tournaments" | "leagues" | "cups";
 export const EVENT_SECTIONS: CmSection[] = ["outings", "tournaments", "leagues", "cups"];
 export const CM_NAV: { id: CmSection; label: string; icon: any; admin?: boolean; group?: string }[] = [
@@ -20,7 +20,8 @@ export const CM_NAV: { id: CmSection; label: string; icon: any; admin?: boolean;
   { id: "live", label: "Live Course", icon: Activity, group: "On the course" },
   { id: "clubhouse", label: "Clubhouse", icon: Building2 },
   { id: "reports", label: "Reports", icon: BarChart3 },
-  { id: "staff", label: "Staff", icon: Users, admin: true, group: "Club" },
+  { id: "course", label: "Course", icon: Landmark, admin: true, group: "Club" },
+  { id: "staff", label: "Staff", icon: Users, admin: true },
   { id: "settings", label: "Settings", icon: SettingsIcon, admin: true },
 ];
 

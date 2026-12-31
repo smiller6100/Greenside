@@ -123,6 +123,7 @@ ux/p16_shots_app_test.mjs
 ux/p16c_course_app_test.mjs
 ux/p16d_hole_app_test.mjs
 ux/course_search_app_test.mjs
+ux/course_access_app_test.mjs
 ux/map_shapes_app_test.mjs
 ux/course_builder_app_test.mjs
 ux/ctx9_app_test.mjs

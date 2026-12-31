@@ -9,7 +9,7 @@ export const catLabel = (c: string) => ISSUE_CATS.find(([k]) => k === c)?.[1] ||
 export type IssueDiag = { version?: string; build?: string; screen?: string; device?: string; browser?: string; installed?: boolean; online?: boolean; course?: string; courseId?: string; layout?: string; nines?: string[]; hole?: number; map?: string; sync?: string };
 export const LAYOUT_NAME: Record<string, string> = { "18": "18 holes", front9: "Front nine", back9: "Back nine", "9": "Nine holes", nines: "Named nines" };
 const SCREENS: Record<string, string> = { r: "Round", stats: "Stats", profile: "Settings", cup: "Ryder Cup", tournaments: "Tournaments", t: "Tournament", bag: "My Bag", friends: "Friends", play: "Schedule", import: "Add a round", join: "Join an event", signup: "Event sign-up", manage: "Event sign-up", claim: "Event sign-up", gci: "Check-in", i: "Invitation", watch: "Live scores", tv: "Clubhouse display", "pace-share": "Share pace", admin: "Platform administration" };
-const SECTIONS = ["overview", "outings", "tournaments", "leagues", "cups", "live", "clubhouse", "reports", "staff", "settings"];
+const SECTIONS = ["overview", "outings", "tournaments", "leagues", "cups", "live", "clubhouse", "reports", "course", "staff", "settings"];
 const SCREEN = new Set([...Object.values(SCREENS), "History", "Round report", "League", "Leagues", "Home", "Other", "Course Management", ...SECTIONS.map((x) => "Course Management: " + x)]);
 const DEVICE = new Set(["iPhone", "iPad", "Android phone", "Android tablet", "Windows computer", "Mac", "Chromebook", "Linux computer", "Other device"]);
 const SYNC = /^(\d{1,4} scores? needs? a choice|\d{1,4} not sent yet|cannot be saved on this device|not connected|Up to date)$/;

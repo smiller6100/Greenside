@@ -118,7 +118,7 @@ console.log("R-SHARED-3 shared CoursePicker — Home + import on the running app
   const meta = await pg.locator(".coursecard .cc-meta").first().innerText();
   ok(/18 holes/.test(meta) && /Par 72/.test(meta) && /White/.test(meta), `A card shows 18 holes / Par 72 / default tee White (${meta})`);
   await pg.locator(".holesel .seg-btn", { hasText: "Back 9" }).click();
-  await pg.locator("button.addp", { hasText: /Select Tee/ }).click(); await pg.waitForTimeout(200);
+  await pg.locator("button.addp", { hasText: /Tees and scorecard/ }).click(); await pg.waitForTimeout(200);
   await pg.locator("th.cg-rl.tee", { hasText: "Blue" }).first().click(); await pg.waitForTimeout(200);
   await pg.screenshot({ path: join(SHOTS, "home-loaded-back9-mobile-signature.png") });
   const { payload, state, code } = await startRound(pg);
@@ -199,17 +199,12 @@ console.log("R-SHARED-3 shared CoursePicker — Home + import on the running app
 {
   const { ctx, pg } = await newPage();
   await homeSearch(pg, "Nocard", "Nocard Links");
-  const msg = await pg.locator(".cpi .cpi-msg").innerText().catch(() => "");
-  ok(/No scorecard on file for "Nocard Links"/.test(msg), `E no-scorecard course explains itself (${msg.slice(0, 60)})`);
-  ok(await pg.locator(".cpi .cpi-scannow").isVisible(), "E offers 'Scan the scorecard now' as the next action");
-  // PREM-GOLFER — this used to require the standing "Scan course scorecard" button to stay visible BESIDE the
-  // message's own scan button: two controls (and a hint) for one action, which is the defect. Scanning stays
-  // available through exactly one visible control here; the standing button returns when the message goes.
-  ok(!(await pg.locator(".cpi .scanbtn").isVisible()) && await pg.locator(".cpi button:visible", { hasText: /scan/i }).count() === 1, "E scanning stays available through exactly one visible scan control (no duplicate)");
-  await pg.locator(".cpi .cpi-scannow").click(); await pg.waitForTimeout(150);
-  ok(await pg.locator(".cpi .scanchoose").isVisible(), "E scan entry opens the 9/18/27 card chooser");
+  const none = pg.locator('[data-testid="no-card"]'); await none.waitFor(); const msg = await none.innerText();
+  ok(/GS2 does not have this course's scorecard yet\. It is on our list\./.test(msg), `E no-scorecard course explains itself (${msg.slice(0, 80)})`);
+  ok(await pg.locator(".cpi button:visible, .gs2home button:visible", { hasText: /scan (its|the|course)/i }).count() === 0 && await pg.locator(".cc-nameinput").inputValue() === "Nocard Links", "E a golfer is not asked to photograph the course's scorecard; the course is picked and its card is empty");
+  const cells = pg.locator("table.cg tbody tr:first-child input"); for (let i = 0; i < 18; i++) await cells.nth(i).fill("4");
   const { state } = await startRound(pg);
-  ok(state && state.courseName === "" && state.courseId == null && state.lat === 43.11, "E starting anyway keeps the course LOCATION (hole map) without inventing a scorecard/courseId");
+  ok(state && state.courseName === "Nocard Links" && !/^c_/.test(state.courseId || "") && state.lat === 43.11 && state.course.every((h) => h.par === 4 && !h.si && !h.yards), `E the round has the course's name and place and the golfer's own pars; no stroke index or yardage is invented (${state?.courseId})`);
   await ctx.close();
 }
 
@@ -319,6 +314,7 @@ for (const ap of ["coastal", "apex", "lowpower"]) {
     res = await pg.evaluate(CONTRAST); sampled += res.length; lows.push(...res.filter((x) => x.cr < 4.5).map((x) => ({ ...x, at: `${vn}/nocard` })));
     if (shoot) await pg.screenshot({ fullPage: true, path: join(SHOTS, `home-nocard-${vn}-${ap}.png`) });
     // 3) loaded multi-nine course card
+    await pg.locator(".coursecard .rm").click(); await pg.waitForTimeout(200);
     await homeSearch(pg, "Three", "Three Nines");
     res = await pg.evaluate(CONTRAST); sampled += res.length; lows.push(...res.filter((x) => x.cr < 4.5).map((x) => ({ ...x, at: `${vn}/27card` })));
     if (shoot) await pg.screenshot({ path: join(SHOTS, `home-loaded-27hole-${vn}-${ap}.png`) });

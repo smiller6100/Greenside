@@ -16,6 +16,7 @@ export type OrgAction =
   | "manageEvents"       // create/edit outings, leagues, tournaments; configure/cancel/promote/correct/delete registrations
   | "viewContact"        // see registrant contact PII (email/phone) and export registration data (A.2)
   | "editBranding"
+  | "editCourse"         // the shared scorecard of a course GS2 gave this club access to
   | "manageStaff"        // invite / revoke staff (not owners)
   | "transferOwnership";
 
@@ -33,6 +34,8 @@ const PERMISSIONS: Record<OrgAction, ReadonlyArray<OrgRole>> = {
   // distinct entry so it can be narrowed later without touching event-management powers.
   viewContact:       ["owner", "admin", "manager"],
   editBranding:      ["owner", "admin"],
+  // The shared scorecard of a course GS2 gave this club access to (worker/courseAccess.ts). The role alone opens no course.
+  editCourse:        ["owner", "admin"],
   manageStaff:       ["owner", "admin"],
   transferOwnership: ["owner"],
 };

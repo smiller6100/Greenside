@@ -1,11 +1,12 @@
 // The Course Workspace: one place to create, correct and review a course. Overview (how far it is, publishing, its details and history), Scorecard, Map.
 // Scorecard and map can be done in either order. A course that is not published is seen by administrators only.
 import { useEffect, useState } from "react";
-import { ChevronLeft, Check, Circle, CircleDashed, Pencil, Archive, ArchiveRestore, ArrowRight } from "lucide-react";
+import { ChevronLeft, Check, Circle, CircleDashed, Pencil, Building2, Archive, ArchiveRestore, ArrowRight } from "lucide-react";
 import CourseQAPanel from "../CourseQAPanel";
 import MapWorkspace, { type MapLink } from "./MapWorkspace";
 import PinReview from "./PinReview";
 import More from "./More";
+import ClubAccess from "./ClubAccess";
 import { askConfirm } from "../ui/ask9";
 import { ActivityList, go, type Row } from "./shared";
 import { cardLevel } from "../../lib/cardLevel";
@@ -15,7 +16,7 @@ export type From = { to: string; label: string; state?: string } | null;
 const TABS: [string, string][] = [["overview", "Overview"], ["scorecard", "Scorecard"], ["map", "Map"]];
 export default function CourseWorkspace({ id, tab, row, adminKey, onChanged, link, from, fromQ }: { id: string; tab: string; row: Row | null; adminKey: string; onChanged: () => void; link?: MapLink | null; from: From; fromQ: string }) {
   const H = { "x-admin-key": adminKey, "content-type": "application/json" };
-  const [qa, setQa] = useState<any>(null), [mv, setMv] = useState<any>(null), [edit, setEdit] = useState(false), [name, setName] = useState(""), [where, setWhere] = useState(""), [msg, setMsg] = useState<{ bad?: boolean; text: string; to?: string } | null>(null), [busy, setBusy] = useState(false), [hist, setHist] = useState<any[] | null>(null);
+  const [qa, setQa] = useState<any>(null), [mv, setMv] = useState<any>(null), [edit, setEdit] = useState(false), [clubs, setClubs] = useState(false), [name, setName] = useState(""), [where, setWhere] = useState(""), [msg, setMsg] = useState<{ bad?: boolean; text: string; to?: string } | null>(null), [busy, setBusy] = useState(false), [hist, setHist] = useState<any[] | null>(null);
   const load = async () => { const get = (p: string) => fetch(p, { headers: H }).then((r) => r.json()).catch(() => null); const [a, b]: any[] = await Promise.all([get(`/api/admin/courses/qa?id=${encodeURIComponent(id)}`), get(`/api/admin/courses/mapview?id=${encodeURIComponent(id)}`)]); if (a?.ok) setQa(a); else setMsg({ bad: true, text: a?.error === "not-found" ? "This course is not in the database." : "Couldn't load the course. Check the connection." }); if (b?.ok) setMv(b); };
   useEffect(() => { if (tab === "overview" || tab === "history") void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [id, tab]);
   const readHist = () => { fetch(`/api/admin/courses/activity?id=${encodeURIComponent(id)}`, { headers: H }).then((r) => r.json()).then((d: any) => setHist(d.activity || [])).catch(() => setHist([])); };
@@ -59,7 +60,8 @@ export default function CourseWorkspace({ id, tab, row, adminKey, onChanged, lin
         {qa && <>
           <div className="cda-panel cws-steps">
             <div className="cws-top"><span className="cda-chips"><span className={`cda-chip ${draft || archived ? "" : "ok"}`} data-testid="cws-state">{archived ? "Archived" : draft ? "Not published" : "Published"}</span>{stage && <span className={`cda-chip ${stage === "verified" || stage === "playable" ? "ok" : ""}`} data-testid="cws-stage" data-stage={stage}>{STAGE_LABEL[stage]}</span>}</span>
-              <More id="cws-more" label="Course actions" items={[{ label: "Rename", icon: <Pencil size={16} aria-hidden />, on: () => { setName(title); setWhere(place); setEdit(true); } }, { label: archived ? "Restore" : "Archive", icon: archived ? <ArchiveRestore size={16} aria-hidden /> : <Archive size={16} aria-hidden />, on: () => void archive(), bad: !archived }]} /></div>
+              <More id="cws-more" label="Course actions" items={[{ label: "Rename", icon: <Pencil size={16} aria-hidden />, on: () => { setName(title); setWhere(place); setEdit(true); } }, { label: "Course access", icon: <Building2 size={16} aria-hidden />, on: () => setClubs(true) }, { label: archived ? "Restore" : "Archive", icon: archived ? <ArchiveRestore size={16} aria-hidden /> : <Archive size={16} aria-hidden />, on: () => void archive(), bad: !archived }]} /></div>
+            {clubs && <ClubAccess id={id} adminKey={adminKey} onClose={() => setClubs(false)} />}
             {edit && <div className="cda-rename">
               <input className="admin-pw" value={name} onChange={(e) => setName(e.target.value)} placeholder="Course name" aria-label="Course name" /><input className="admin-pw" value={where} onChange={(e) => setWhere(e.target.value)} placeholder="City, State" aria-label="City and state" />
               <div><button className="primary" onClick={() => void rename()}>Save</button><button className="ghostbtn" onClick={() => setEdit(false)}>Cancel</button></div></div>}

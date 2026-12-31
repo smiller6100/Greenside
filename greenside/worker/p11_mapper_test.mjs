@@ -103,7 +103,7 @@ ok(fv.ok && fv.layouts.length === 7 && fv.layouts.some((l) => l.layout === "n:re
 ok((await adm(`/api/admin/courses/mapview?id=${fac.id}&layout=${encodeURIComponent("n:red+white")}`)).body.layoutLabel === "Red + White nines", "a layout opens by its own identity");
 ok((await adm(`/api/admin/courses/mapview?id=${fac.id}&layout=${encodeURIComponent("n:gold+red")}`)).status === 400, "an unknown layout is refused");
 // no location; outage vs missing geometry
-const nl = await up({ name: "Unplaced Links", where: "Nowhere WI", holes: BLUE.holes, source: "round", coordSrc: "user" });
+const nl = await up({ name: "Unplaced Links", where: "Nowhere WI", holes: BLUE.holes, source: "scan-user", coordSrc: "user" });
 ok((await adm(`/api/admin/courses/mapview?id=${nl.id}`)).body.location === false, "a course without a location says so (set it with the location correction)");
 mode = "down"; const out = await api("/api/holemap", { lat: 44.7, lng: -88.7, holes: 27, course: "Three Nines Club", courseId: fac.id, card: [] });
 ok(!out.body.available && out.body.reason === "provider-unavailable", `an OSM outage is reported as an outage (${out.status} ${out.body.reason})`);

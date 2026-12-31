@@ -13,7 +13,7 @@ const SEC_LABEL: Record<string, string> = {
   "admin-signin": "Administrator signed in", "admin-signin-refused": "Administrator sign-in refused", "admin-key-refused": "Wrong admin password", "admin-key-signin": "Signed in with the admin password",
   "staff-invite": "Club invite created", "staff-accept": "Club invite accepted", "staff-revoke": "Club member removed", "staff-setrole": "Club role changed", "staff-transfer-initiate": "Ownership transfer started", "staff-transfer-accept": "Ownership transfer accepted", "staff-transfer-apply": "Ownership transferred",
   "account-delete-requested": "Account deletion requested", "account-delete-withdrawn": "Deletion request withdrawn", "account-delete-acknowledged": "Deletion request acknowledged", "account-delete-declined": "Deletion request declined",
-  "course-claim-requested": "Course claim received", "course-claim-withdrawn": "Course claim withdrawn", "course-claim-approved": "Course claim approved", "course-claim-declined": "Course claim declined",
+  "club-access-given": "Club linked to a course", "club-access-ended": "Club access ended", "course-claim-requested": "Course claim received", "course-claim-withdrawn": "Course claim withdrawn", "course-claim-approved": "Course claim approved", "course-claim-declined": "Course claim declined",
 };
 const STATUS: Record<string, [string, string]> = { requested: ["Waiting", "warn"], acknowledged: ["Acknowledged", "ok"], approved: ["Approved", "ok"], declined: ["Declined", ""], withdrawn: ["Withdrawn", ""] };
 
@@ -100,7 +100,7 @@ export default function SystemPanel({ adminKey }: { adminKey: string }) {
           <h3>Course claims</h3>
           {d.claims.ok ? ((d.claims.requests as any[]).length === 0 ? <p className="hint left" data-testid="sys-claims-none">No claims.</p> : (
             <div className="sys-reqs" data-testid="sys-claims">
-              <p className="hint left">Approving gives no access by itself.</p>
+              <p className="hint left">Approving gives no access by itself. Give it from the course: Course access, in its menu.</p>
               {(d.claims.requests as any[]).map((q) => (
                 <div className="sys-req" key={q.id} data-req={q.id} data-status={q.status}>
                   <div className="sys-req-h"><b>{q.body.courseName}{q.body.where ? `, ${q.body.where}` : ""}</b><span className={`cda-chip ${STATUS[q.status]?.[1] || ""}`}>{STATUS[q.status]?.[0] || q.status}</span></div>

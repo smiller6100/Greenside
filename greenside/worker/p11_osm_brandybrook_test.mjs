@@ -67,7 +67,7 @@ ok(r2.body.available === true && (r2.body.holes || []).filter((h) => h && h.gree
 //     course, bank the location on the record, and get the hole map; the next round reuses both.
 { const cat = (await mf.getDurableObjectNamespace("COURSE_CATALOG")); const C = cat.get(cat.idFromName("global"));
   const card = PAR.map((p, i) => ({ num: i + 1, par: p, si: SI[i], yards: OFF.tees.find((t) => t.name === "Blue").yards[i] }));
-  await C.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ name: "The Legends of Brandybrook", where: "Wales WI", holes: card, source: "round", coordSrc: "user" }) });
+  await C.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ name: "The Legends of Brandybrook", where: "Wales WI", holes: card, source: "scan-user", coordSrc: "user" }) });
   const rec = ((await (await C.fetch("https://do/list")).json()).courses || []).find((c) => c.name === "The Legends of Brandybrook");
   const raw0 = await (await C.fetch(`https://do/getraw?id=${rec.id}`)).json();
   ok(rec && raw0.lat == null, "seed: the saved record has no location (as on the live site)");

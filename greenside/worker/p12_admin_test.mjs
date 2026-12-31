@@ -39,7 +39,7 @@ const GW = await up({ name: "Marquette Gc — Greywalls", where: "Marquette, MI"
 const { mappedYards } = await import(join(ROOT, "worker/_qa4_yards.mjs"));
 const HT_YDS = mappedYards((await (await mf.dispatchFetch(`${B}/api/holemap?lat=${CLUB.lat}&lng=${CLUB.lng}&holes=18&course=${encodeURIComponent("Marquette Golf Club")}&hv=1`)).json()).holes);
 const HT = await up({ name: "Marquette Gc — Heritage", where: "Marquette, MI", holes: cardOf(HT_PAR, HT_YDS), source: "provider", coordSrc: "provider", ...CLUB });
-const NOLOC = await up({ name: "Nowhere Links", where: "Lost, MI", holes: cardOf(GW_PAR), source: "round" });
+const NOLOC = await up({ name: "Nowhere Links", where: "Lost, MI", holes: cardOf(GW_PAR), source: "scan-user" });
 
 // ---- 1. authorization: every workspace route is platform-admin only (no key, wrong key)
 for (const [p, body] of [["/api/admin/courses/dashboard"], ["/api/admin/courses/list"], ["/api/admin/courses/activity"], [`/api/admin/courses/osmcourses?id=${GW.id}`], ["/api/admin/courses/archive", { id: GW.id, reason: "test" }], ["/api/admin/courses/geoqa", {}], ["/api/admin/courses/mapedit", { id: GW.id, create: true, baseVersion: 0, reason: "test", edits: [] }]]) {
@@ -141,7 +141,7 @@ ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: v
 ok((await call("/api/admin/courses/list")).j.courses.find((c) => c.id === GW.id).map.status === "verified", "the database shows it verified");
 
 // ---- 8. hand mapping from nothing (a course OpenStreetMap does not have)
-const HAND = await up({ name: "Hand Drawn Par 3", where: "Marquette, MI", holes: Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: 3, si: i + 1, yards: 150 })), source: "round", coordSrc: "user", lat: 46.9, lng: -87.9 });
+const HAND = await up({ name: "Hand Drawn Par 3", where: "Marquette, MI", holes: Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: 3, si: i + 1, yards: 150 })), source: "scan-user", coordSrc: "user", lat: 46.9, lng: -87.9 });
 ok((await call("/api/admin/courses/mapedit", { body: { id: HAND.id, baseVersion: 0, reason: "hand map", edits: [{ ref: 1, tee: [46.9, -87.9], greenC: [46.9012, -87.9] }] } })).j.error === "no-map", "editing a map that does not exist is refused unless it is created");
 const made = (await call("/api/admin/courses/mapedit", { body: { id: HAND.id, baseVersion: 0, create: true, reason: "hand map from imagery", edits: [{ ref: 1, tee: [46.9, -87.9], greenC: [46.9012, -87.9], line: [[46.9, -87.9], [46.9012, -87.9]] }] } })).j;
 ok(made.ok && made.version === 1, "a new map is started by hand");

@@ -270,7 +270,7 @@ const multiInit = (extra = {}) => ({
   ok(it.primaryCode === R.synced.code && /Cedar Hollow/.test(it.primary) && /Thru 4/.test(it.primary), `#27 synced: a round in progress from the account's history is offered (${it.primaryCode} ${it.primary})`);
   const txt = await pg.evaluate(() => document.body.innerText);
   ok(!/demo Par 72/i.test(txt), "§8 signed in: no 'demo Par 72' hint");
-  ok(await pg.locator(".scanbtn", { hasText: "Scan course scorecard" }).count() === 1, "§8 Home: 'Scan course scorecard' (reads a course), distinct from History's 'Add a past round'");
+  ok(!(await pg.locator(".scanbtn").count()) && !/scan (the |its )?course|scan the scorecard/i.test(txt), "§8 Home: starting a round asks nobody to photograph a course's scorecard (a finished card is added from History)");
   await shot(pg, "home_resume_synced_signedin_signature_390x844.jpg");
   ok(!errs.length, `#27 synced: no page errors (${errs.join(" | ")})`);
   await ctx.close();
@@ -280,7 +280,7 @@ const multiInit = (extra = {}) => ({
   const init = { "gs:rounds": JSON.stringify([local(R.full.code, "Pinecrest GC", "Pinecrest GC", 18), local(R.ended.code, "Old Mill", "Old Mill", 2, { endedAt: now })]) };
   const { ctx, pg } = await home({ init, expect: false });
   ok(await pg.locator(".r8-resume").count() === 0, "#27 none: finished / ended rounds give no Resume");
-  ok(await pg.evaluate(() => !/\bdemo\b|Course not listed\?/i.test(document.body.innerText)) && await pg.getByRole("button", { name: /Scan course scorecard/ }).count() === 1, "§8 guest: no 'demo' and no explaining line under the course search; the scan button says it (P15)");
+  ok(await pg.evaluate(() => !/\bdemo\b|Course not listed\?/i.test(document.body.innerText)) && await pg.getByRole("button", { name: /Scan (its|the|course)/ }).count() === 0, "§8 guest: no 'demo', no explaining line and no course-scorecard scan under the course search");
   await ctx.close();
 }
 // 6. History keeps the one import entry point, worded as a completed round

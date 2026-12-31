@@ -16,6 +16,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, AlertTriangle, Plus, ShieldCheck, ScanLine } from "lucide-react";
 import { readScorecard } from "../../lib/scorecardFile";
+import { authHeaders } from "../../lib/account";
 import { askText, askConfirm } from "../ui/ask9";
 import { holeOfLayout, normNine } from "../../lib/playedLayout";
 import { rowGroups } from "../../lib/cardScope";
@@ -29,7 +30,8 @@ const n0 = (v: any) => (Number(v) > 0 ? Number(v) : null);
 const TONE: Record<CardLevel, string> = { verified: "ok", complete: "ok", usable: "warn", attention: "bad" };
 const FIELD: Record<string, string> = { par: "par", si: "stroke index", yards: "yards", unit: "distances in" };
 
-export default function ScorecardEditor({ d, id, adminKey, onDone, at }: { at?: { layout?: string | null; hole?: number | null } | null; d: any; id: string; adminKey: string; onDone: () => void }) {
+// A GS2 administrator uses it with `adminKey`; a club that may edit this course with `club` (Course Management). The server decides both, every time.
+export default function ScorecardEditor({ d, id, adminKey, club, onDone, at }: { club?: string; at?: { layout?: string | null; hole?: number | null } | null; d: any; id: string; adminKey?: string; onDone: () => void }) {
   const src: Card = useMemo(() => ({ holes: d.cardFull?.holes || [], tees: d.cardFull?.tees || [], defaultTee: d.cardFull?.defaultTee || null }), [d]);
   const [c, setC] = useState<Card>(src);
   const [tee, setTee] = useState<string>(src.defaultTee && src.tees.some((t) => t.name === src.defaultTee) ? src.defaultTee! : src.tees[0]?.name || "");
@@ -38,7 +40,7 @@ export default function ScorecardEditor({ d, id, adminKey, onDone, at }: { at?: 
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [kind, setKind] = useState<"18" | "9" | "nines">("18"), [reading, setReading] = useState(false), [from, setFrom] = useState(""), fileIn = useRef<HTMLInputElement>(null);
   const [wide, setWide] = useState(() => window.innerWidth >= 900); useEffect(() => { const on = () => setWide(window.innerWidth >= 900); window.addEventListener("resize", on); return () => window.removeEventListener("resize", on); }, []);
-  const kept = useRef(""), [draftAt, setDraftAt] = useState(0), [oldDraft, setOldDraft] = useState<any>(null), putDraft = (body: any): Promise<any> => fetch("/api/admin/courses/carddraft", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ id, ...body }) }).then((r) => r.json()).catch(() => null);
+  const kept = useRef(""), [draftAt, setDraftAt] = useState(0), [oldDraft, setOldDraft] = useState<any>(null), base = club ? `/api/org/${encodeURIComponent(club)}/course-data/${encodeURIComponent(id)}` : "/api/admin/courses", who0 = (): Record<string, string> => (club ? authHeaders() : { "x-admin-key": adminKey || "" }) as Record<string, string>, send = (what: string, body: any): Promise<any> => fetch(`${base}/${what}`, { method: "POST", headers: { ...who0(), "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => null), putDraft = (body: any): Promise<any> => send("carddraft", { id, ...body });
   useEffect(() => { const w = d.cardDraft; setC(src); setTee((t) => (src.tees.some((x) => x.name === t) ? t : src.defaultTee && src.tees.some((x) => x.name === src.defaultTee) ? src.defaultTee! : src.tees[0]?.name || "")); setWho({}); setWomen(false); setRated("tee"); setFrom("");
     kept.current = ""; setDraftAt(0); setOldDraft(null); if (!w || !Array.isArray(w.holes)) return; // an unfinished card: carried on where it was left, or offered when the scorecard has changed since
     if (Number(w.baseVersion) === Number(d.version)) take(w); else setOldDraft(w);
@@ -105,6 +107,7 @@ export default function ScorecardEditor({ d, id, adminKey, onDone, at }: { at?: 
   const log = useMemo(() => { const m = new Map<string, string>(); for (const e of d.corrections || []) for (const x of e.changes || []) if (x.hole) m.set(`${x.nine || ""}#${x.hole}|${x.field}`, `Corrected ${new Date(e.at).toLocaleDateString()}: ${FIELD[x.field] || x.field} ${x.from ?? "none"} to ${x.to ?? "none"}`); return m; }, [d]);
   const siNow = siState(c.holes.map((h) => { const r = rowOf(h); return women ? { ...r, si: F(r, "si") ?? r.si } : r; }));
   const fail = (r: any) => (r?.error === "version-conflict" ? "Someone changed this scorecard meanwhile. It has been reloaded; make the change again."
+    : r?.error === "forbidden" ? "Your club can no longer change this scorecard. Nothing was saved."
     : r?.error === "si-not-permutation" ? "Two holes have the same stroke index. Change both, then save."
     : r?.error === "bad-yards" ? `Hole ${r.hole}: the yardage must be between 40 and 900.`
     : r?.error === "bad-value" ? `Hole ${r.hole}: that ${FIELD[r.field] || "value"} is not possible.`
@@ -128,7 +131,7 @@ export default function ScorecardEditor({ d, id, adminKey, onDone, at }: { at?: 
     setBusy(true); setMsg(null);
     const body: any = { id, baseVersion: d.version, verify, ...(verify ? { checked: few ? "changes" : "card" } : {}), opId: `sc-${id}-${d.version}-${Date.now()}` };
     if (from.trim()) body.evidence = from.trim().slice(0, 300); if (grew) body.replace = { holes: c.holes, tees: c.tees.map((x) => { const y = (x.holes || []).map((h) => Number(h.yards) || 0); return y.length && y.every((v) => v > 0) && x.total != null ? { ...x, total: y.reduce((a, b) => a + b, 0) } : x; }) /* the sum of its holes; what the card prints is `printed` */, defaultTee: c.defaultTee || c.tees[0]?.name || null }; else { body.holes = edits; if (rates.length) body.ratings = rates; }
-    const r: any = await fetch("/api/admin/courses/correct", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify(body) }).then((x) => x.json()).catch(() => null);
+    const r: any = await send("correct", body);
     setBusy(false);
     if (!r?.ok) { setMsg({ ok: false, text: fail(r) }); if (r?.error === "version-conflict") onDone(); return; }
     const kept = [...new Set<string>((r.kept || []).map((x: any) => `${x.tee} keeps ${x.field === "par" ? "par" : "stroke index"} ${x.value} on hole ${x.hole}`))];
@@ -146,7 +149,7 @@ export default function ScorecardEditor({ d, id, adminKey, onDone, at }: { at?: 
   const said = (r: { rowsOpen?: string[] }) => (r.rowsOpen?.length ? ` The card prints more than one ${r.rowsOpen.map((x) => (x === "par" ? "par" : "handicap")).join(" and ")} row: check which tees each one is for.` : "");
   // What the reader saw goes into the boxes and is marked there. A box it could not read keeps what it had.
   const scan = async (file: File | undefined) => { if (fileIn.current) fileIn.current.value = ""; if (!file) return; setReading(true); setMsg(null);
-    try { const nn = new Set(c.holes.map((h) => h.nine || "")).size, r = await readScorecard(file, c.holes.length ? (nn > 1 ? "nines" : c.holes.length === 9 ? "9" : "18") : kind); if (!r) return; if (!r.holes.length) throw new Error("unreadable");
+    try { const nn = new Set(c.holes.map((h) => h.nine || "")).size, r = await readScorecard(file, c.holes.length ? (nn > 1 ? "nines" : c.holes.length === 9 ? "9" : "18") : kind, `${base}/scan`, who0()); if (!r) return; if (!r.holes.length) throw new Error("unreadable");
       const src0 = /\.pdf$/i.test(file.name) ? "PDF of the scorecard" : "Photo of the scorecard"; setFrom((f) => f || src0);
       if (!c.holes.length) { setC({ holes: r.holes, tees: r.tees, defaultTee: r.defaultTee }); setTee(r.defaultTee || ""); setMsg({ ok: true, text: `${r.twice ? "The card prints the same nine twice, so this is a nine-hole course. " : ""}Compare every box with the printed scorecard. Empty boxes could not be read.${said(r)}` }); return; }
       if (r.holes.length !== c.holes.length) { setMsg({ ok: false, text: `The picture has ${r.holes.length} holes and this scorecard has ${c.holes.length}. Nothing was changed.` }); return; }
@@ -170,7 +173,7 @@ export default function ScorecardEditor({ d, id, adminKey, onDone, at }: { at?: 
   return (
     <section className="sce" data-testid="scorecard-editor">
       <div className="sce-top"><span className={`cda-chip ${TONE[lvl.level]}`} data-testid="card-level" data-level={lvl.level}>{CARD_LEVEL_LABEL[lvl.level]}</span>
-        {lvl.level === "verified" ? <span className="sce-say" data-testid="card-say">{open.length ? `Confirmed, except ${listed(open)}, corrected since.` : d.checked ? "Compared with the course's scorecard by an administrator." : "Marked verified earlier."}</span> : lvl.level === "complete" ? <span className="sce-say">Nothing looks wrong. Compare it with the printed card, then mark it verified.</span> : null}</div>
+        {lvl.level === "verified" ? <span className="sce-say" data-testid="card-say">{open.length ? `Confirmed, except ${listed(open)}, corrected since.` : d.checked ? "Compared with the course's own scorecard." : "Marked verified earlier."}</span> : lvl.level === "complete" ? <span className="sce-say">Nothing looks wrong. Compare it with the printed card, then mark it verified.</span> : null}</div>
       {lvl.missing.length > 0 && <ul className="sce-todo" data-testid="card-todo">{lvl.missing.slice(0, 6).map((m) => <li key={m}>{lvl.level === "attention" ? <AlertTriangle size={15} aria-hidden /> : null}<span>{m}</span></li>)}</ul>}
       {!c.holes.length ? (
         <>

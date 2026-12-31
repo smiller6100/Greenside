@@ -236,24 +236,6 @@ export function attachCourseToRound(orig: any, rebuilt: any, now = Date.now()): 
   };
 }
 
-// P3 — a printed card (read off the scan, confirmed by the golfer) as a catalog contribution payload. Unknown
-// values stay null (never filled in); unnamed yardage rows get neutral "Tee n" labels, longest first.
-export function courseFromSignature(sig: { name?: string | null; where?: string | null; pars?: (number | null)[] | null; si?: (number | null)[] | null; tees?: { name?: string | null; yards: (number | null)[]; rating?: number | null; slope?: number | null }[] | null }, holes: number): any | null {
-  const name = String(sig?.name || "").trim();
-  const pars = sig?.pars || [];
-  if (name.length < 3 || pars.length !== holes || pars.some((p) => p == null)) return null;
-  const si = sig.si && sig.si.length === holes && sig.si.every((v) => v != null) ? sig.si : null;
-  const holeRows = Array.from({ length: holes }, (_, i) => ({ num: i + 1, par: pars[i], si: si ? si[i] : null }));
-  const teesIn = (sig.tees || []).filter((t) => (t.yards || []).filter((y) => y != null).length === holes);
-  const totals = teesIn.map((t) => t.yards.reduce((a: number, y) => a + (y || 0), 0));
-  const order = teesIn.map((_, i) => i).sort((a, b) => totals[b] - totals[a]);
-  const tees = teesIn.map((t, i) => ({
-    name: (t.name || "").trim() || `Tee ${order.indexOf(i) + 1}`, rating: t.rating ?? null, slope: t.slope ?? null,
-    holes: t.yards.map((y, k) => ({ num: k + 1, par: pars[k], si: si ? si[k] : null, yards: y })),
-  }));
-  return { name, where: String(sig.where || "").trim(), holes: holeRows, tees, defaultTee: tees[order[Math.floor(order.length / 2)]]?.name || null };
-}
-
 // The /api/scorecard/scan reply normalisation (moved verbatim from the worker, WS-G): clamp each per-hole value to
 // a plausible stroke count (anything else -> 0 = unreadable, never guessed), cap players, and sanitize the PRINTED
 // course metadata used as identification evidence. `score` = readable cells (the worker keeps the best model).

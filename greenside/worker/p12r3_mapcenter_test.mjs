@@ -92,7 +92,7 @@ const noPar = HOLES.map((h) => (h.num === 4 ? { ...h, par: null } : h));
 const A5 = await cat("upsert", { name: "Parless Fourth Golf Club", where: "x", holes: noPar, tees: [{ name: "Blue", holes: noPar }], source: "provider", coordSrc: "provider", ...AT }); await golfer(A5);
 { const t = await waitTask(A5, "card-incomplete"); ok(t && /hole 4/.test(t.detail), `incomplete scorecard: a task naming the hole with no par (${t && t.detail})`); }
 // structural: two holes' numbers exchanged in a saved, unverified map; a golfer-created card (so no card verdict)
-const A6 = await cat("upsert", { name: "Swapped Numbers Golf Club", where: "x", holes: HOLES, source: "round", ...AT });
+const A6 = await cat("upsert", { name: "Swapped Numbers Golf Club", where: "x", holes: HOLES, source: "scan-user", ...AT });
 { const hs = copy(); const a = hs.find((h) => h.ref === 4), b = hs.find((h) => h.ref === 12); a.ref = 12; b.ref = 4; await seed(A6, hs); const m = await golfer(A6);
   const ts = await until(async () => { const x = await tasksOf(A6); return x.length ? x : null; });
   ok(m.struct && m.struct.ok === false && ts && ts.some((t) => t.code === "routing-break") && ts.some((t) => t.code === "swap-suspect" && /4 and 12/.test(t.detail)), `structural evidence (routing breaks, suspected swap): tasks ${sig(ts || [])}`);
@@ -107,7 +107,7 @@ const A8 = await up("No Green Fifth Golf Club");
   const g = await waitTask(A8, "green-missing", 5), t = await waitTask(A8, "tee-missing", 6);
   ok(g && t, `missing green and missing tee: one task each (${sig(await tasksOf(A8))})`); }
 // ambiguous build: two courses drawn in one boundary, nothing to tell them apart
-const A9 = await cat("upsert", { name: "Twin Loops Resort", where: "x", holes: HOLES.map((h) => ({ num: h.num, par: 4, si: h.num })), source: "round", ...GG_AT }); const a9 = await golfer(A9, GG_AT);
+const A9 = await cat("upsert", { name: "Twin Loops Resort", where: "x", holes: HOLES.map((h) => ({ num: h.num, par: 4, si: h.num })), source: "scan-user", ...GG_AT }); const a9 = await golfer(A9, GG_AT);
 // (integration 2: when the loops themselves are known and only the choice is open, the one task is the loop assignment
 // that settles it, not a second "blended build" task for the same cause)
 { const t = await waitTask(A9, "loop-unassigned"); const all = await tasksOf(A9); ok(a9.available && a9.guidance === "withheld" && t && t.severity === "block" && !all.some((x) => x.code === "ambiguous-build"), `ambiguous build: withheld for the golfer; one blocking "assign the loop" task (${sig(all)}: ${t && t.detail})`); }

@@ -529,6 +529,7 @@ run "A state on OpenStreetMap, course by course: whole list, asked again, read o
 run "A whole state read offline from an OpenStreetMap file: the same rules, only what changed" "node" worker/osm_offline_test.mjs
 run "Course builder: found or made by hand, drafts, filled from the map, published once" "node" worker/course_builder_test.mjs
 run "A photographed scorecard: every value read or unknown; link code; map cards and handicaps" "node" worker/scan_card_test.mjs
+run "Course authority: GS2, a linked club's owner and administrators, nobody else; access ends at once" "node" worker/course_access_test.mjs
 run "Scorecard rows: a tee's own, the women's, two printed values, pairs of nines; 19 club cards" "node" worker/card_scope_test.mjs
 run "Prepared courses: preview, one record each, nothing written over, taken back" "node" worker/course_package_test.mjs
 run "P13 upgrade from the live build, rollback and forward again" "node" worker/p13_upgrade_test.mjs

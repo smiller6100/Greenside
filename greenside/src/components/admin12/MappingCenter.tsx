@@ -196,7 +196,7 @@ export default function MappingCenter({ adminKey, go, list, onChanged }: { admin
               {(d.missing || []).map((m: any, i: number) => (
                 <li key={i} data-missing={m.name}>
                   <div><b>{m.name}</b><span>{[m.where, m.n ? `played ${m.n} time${m.n === 1 ? "" : "s"}${m.days > 1 ? ` on ${m.days} days` : ""}` : "opened, not played yet", `last ${when(m.lastAt)}`, m.located ? "" : "no location known"].filter(Boolean).join(" · ")}</span>{m.why && <span>{m.why}</span>}</div>
-                  {m.cid ? <button className="ghostbtn" onClick={() => go(`course/${m.cid}`)} aria-label={`Open the golfer-entered record of ${m.name}`}>Open record</button> : <span className="cda-chip">No record</span>}
+                  {m.cid ? <button className="ghostbtn" onClick={() => go(`course/${m.cid}`)} aria-label={`Open the record of ${m.name}`}>Open record</button> : <button className="ghostbtn" onClick={() => { try { sessionStorage.setItem("gs2_find_course", m.name); } catch { /* */ } go("find"); }} aria-label={`Find ${m.name}`}>Find course</button>}
                 </li>))}
             </ul>)}
           {(c?.missingCourses || 0) > (d.missing || []).length && <p className="hint left">Showing the {(d.missing || []).length} most played of {c.missingCourses}.</p>}

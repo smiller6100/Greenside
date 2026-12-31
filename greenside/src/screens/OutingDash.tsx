@@ -101,7 +101,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
       const r = await fetch(`/api/courses/${hit.id}`, { headers: authHeaders() }); // GAP-4a
       const data = await r.json();
       const holes: Hole[] = (data.holes || []).filter((h: any) => h.num >= 1 && h.num <= 18).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
-      if (!holes.length) { setCMsg("That course has no scorecard data — scan it from the main screen first."); return; }
+      if (!holes.length) { setCMsg("GS2 has no scorecard for that course yet."); return; }
       // Tee categories — a tee's printed category rows (women's par / stroke index, per-category rating) travel with it.
       const tees: Tee[] = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, ...(t.rating != null ? { rating: t.rating, slope: t.slope } : {}), ...(t.gender ? { gender: t.gender } : {}), ...(t.ratings && typeof t.ratings === "object" ? { ratings: t.ratings } : {}),
         holes: (t.holes || []).filter((h: any) => h.num <= 18).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si, ...(h.byCat && typeof h.byCat === "object" ? { byCat: h.byCat } : {}) })) }));
