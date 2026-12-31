@@ -86,7 +86,7 @@ console.log("D. verified");
   await dlg.getByRole("button", { name: "Not yet" }).click(); await dlg.waitFor({ state: "detached" }); ok((await raw()).verified === false, "D: Not yet leaves it unverified");
   const yes = async () => { await dlg.waitFor(); const q = flat(await dlg.innerText()); await dlg.getByRole("button", { name: "Yes, it matches" }).click(); return q; }, level = () => pg.locator(T("card-level")).getAttribute("data-level");
   await pg.locator(T("card-verify")).click(); await yes(); const m = await said(pg, /verified|Not saved/i); await until(async () => (await level()) === "verified"); const r = await raw();
-  ok(/^Saved and verified/.test(m) && await level() === "verified" && r.verified === true && r.checked?.checked === "card" && r.checked.at > 0 && /Compared with the course's scorecard/.test(flat(await pg.locator(T("card-say")).innerText())), `D: confirmed, it is verified, and the record says what was compared (${m})`);
+  ok(/^Saved and verified/.test(m) && await level() === "verified" && r.verified === true && r.checked?.checked === "card" && r.checked.at > 0 && /Compared with the course's own scorecard/.test(flat(await pg.locator(T("card-say")).innerText())), `D: confirmed, it is verified, and the record says what was compared (${m})`);
   await shot(pg, "scorecard_verified_390");
   // one later correction: that hole is not confirmed, the others still are
   const p17 = par(r, 17); await setPar(pg, 17, 4); await pg.locator(T("card-save")).click(); const m2 = await said(pg, /not yet confirmed/); await until(async () => /except hole 17/.test(flat(await pg.locator(T("card-say")).innerText().catch(() => "")))); const r2 = await raw();

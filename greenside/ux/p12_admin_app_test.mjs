@@ -10,7 +10,7 @@ import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
-import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, statSync, mkdirSync, readdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
@@ -22,9 +22,10 @@ const OSM = JSON.parse(readFileSync(join(ROOT, "worker/fixtures/osm/marquette_gc
 let osmDown = false, osmCalls = 0;
 // the courses of a state, for Imports: the recorded ones, and one that is on the list and not in the answer for its ground
 const STATE = [...OSM.elements.filter((e) => e.tags?.leisure === "golf_course").map((e) => { const p = (e.geometry || (e.members || []).flatMap((m) => m.geometry || [])).filter(Boolean), la = p.map((x) => x.lat), lo = p.map((x) => x.lon); return { type: e.type, id: e.id, tags: e.tags, bounds: { minlat: Math.min(...la), maxlat: Math.max(...la), minlon: Math.min(...lo), maxlon: Math.max(...lo) } }; }), { type: "way", id: 999, tags: { leisure: "golf_course", name: "Somewhere With A Remarkably Long Name Golf and Country Club at the Lakes" }, bounds: { minlat: 44, maxlat: 44.01, minlon: -90, maxlon: -89.99 } }];
+const out = []; // every request the server makes to the outside
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
-  outboundService: async (req) => {
+  outboundService: async (req) => { out.push(new URL(req.url).hostname);
     const u = new URL(req.url);
     if (/overpass/.test(u.hostname)) { osmCalls++; if (decodeURIComponent(await req.clone().text()).includes("area[")) return new Response(JSON.stringify({ elements: STATE }), { headers: { "content-type": "application/json" } }); return osmDown ? new Response("down", { status: 504 }) : new Response(JSON.stringify({ elements: OSM.elements }), { headers: { "content-type": "application/json" } }); }
     if (u.hostname === "api.openstreetmap.org") return new Response("down", { status: 503 });
@@ -87,8 +88,8 @@ const up = async (b) => (await CAT.fetch("https://do/upsert", { method: "POST", 
 const GWH = cardOf(GW_PAR, { 7: 347, 13: 514 });
 const GW = await up({ name: "Marquette Gc — Greywalls", where: "Marquette, MI", holes: GWH, tees: [{ name: "White", holes: GWH }], defaultTee: "White", source: "provider", coordSrc: "provider", ...CLUB });
 const HT = await up({ name: "Marquette Gc — Heritage", where: "Marquette, MI", holes: cardOf(HT_PAR), source: "provider", coordSrc: "provider", ...CLUB });
-await up({ name: "The Championship Course at Saint Bartholomew Highlands Golf and Country Club", where: "Lake Geneva, WI", holes: cardOf(GW_PAR), source: "round" });
-for (const n of ["Bristlecone Pines", "Merrill Hills", "Wanaki", "Timber Ridge", "Bergamont"]) await up({ name: `${n} Golf Club`, where: "Wisconsin", holes: cardOf(HT_PAR), source: "round" });
+await up({ name: "The Championship Course at Saint Bartholomew Highlands Golf and Country Club", where: "Lake Geneva, WI", holes: cardOf(GW_PAR), source: "scan-user" });
+for (const n of ["Bristlecone Pines", "Merrill Hills", "Wanaki", "Timber Ridge", "Bergamont"]) await up({ name: `${n} Golf Club`, where: "Wisconsin", holes: cardOf(HT_PAR), source: "scan-user" });
 const htMap = await (await api(`/api/holemap?lat=${CLUB.lat}&lng=${CLUB.lng}&holes=18&hv=1&course=${encodeURIComponent("Marquette Gc — Heritage")}&cid=${HT.id}`)).json();
 await CAT.fetch("https://do/savemap", { method: "POST", body: JSON.stringify({ coordkey: `cid:${GW.id}`, name: "osm", map: { available: true, holes: htMap.holes, osmName: "Marquette Golf Club" }, force: true }) });
 const adm = async (p) => (await (await mf.dispatchFetch(base + p, { headers: { "x-admin-key": "K" } })).json());
@@ -252,6 +253,8 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     await shot(pg, `admin_review_${tag}`);
     await pg.locator('[data-testid="cda-more"] > button').click(); await pg.locator('[data-testid="cda-more"]').getByRole("button", { name: "Activity" }).click(); await pg.locator(".cda-activity li").first().waitFor({ timeout: 5000 });
     ok(/Marquette Gc — Greywalls/.test(await pg.locator(".cda-activity").textContent()), `${tag}: Activity lists the changes across courses`);
+    // Wisconsin without its ready-made list (a phone that cannot load it): the state can still be read course by course
+    const LISTFILE = readdirSync(join(DIST, "assets")).filter((f) => /^wi-.*\.js$/.test(f)).find((f) => readFileSync(join(DIST, "assets", f), "utf8").includes("Open Database License")); await ctx.route(`**/assets/${LISTFILE}`, (r) => r.abort());
     await pg.locator(".cda-nav button", { hasText: "Statewide Imports" }).click(); await pg.locator('[data-testid="cda-imports"]').waitFor({ timeout: 5000 });
     const imp = pg.locator('[data-testid="cda-imports"]'); ok(!/import(ed)? (now|all)|run import/i.test(await imp.innerText()), `${tag}: Statewide Imports reads and lists; there is no button that imports`);
     const known0 = (await adm("/api/admin/courses/list")).courses.length;
@@ -264,6 +267,13 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     ok((await adm("/api/admin/courses/list")).courses.length === known0, `${tag}: reading the state adds no course to GS2`);
     await imp.getByRole("button", { name: /^Not read/ }).click(); ok(await imp.locator(".cda-row").count() === 1 && /Remarkably Long Name/.test(await imp.locator(".cda-row").innerText()), `${tag}: the filter leaves the one not read, with why`);
     ok(await imp.getByRole("button", { name: "Ask again for those not read" }).isVisible(), `${tag}: and it can be asked for again`); ok(!(await overflowX(pg)), `${tag}: Statewide Imports has no sideways scroll`); await imp.getByRole("button", { name: /^All/ }).click(); const was = pg.viewportSize(); await imp.locator('[data-testid="pkg"]').evaluate((e) => { for (const d of [e, ...e.querySelectorAll("details")]) d.open = true; }); /* everything on screen: Chromium 153 misreads the first height of a button in a closed list */ for (const [w, h] of [[390, 844], [320, 568], [844, 390]]) { await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(200); ok(!(await overflowX(pg)), `${tag}: Imports at ${w}x${h}: no sideways scroll`); const low = await imp.locator("button").evaluateAll((l) => l.filter((b) => !b.checkVisibility() || b.offsetHeight < 44).map((b) => `${b.className} "${b.textContent}" ${b.offsetHeight}`)); ok(!low.length, `${tag}: Imports at ${w}x${h}: every button is a 44 px target ${low.slice(0, 3).join("; ")}`); if (w === 390) await shot(pg, `admin_imports_390_${tag}`); } await pg.setViewportSize(was); await pg.waitForTimeout(200);
+  }
+  { // a state whose list comes with the app: one tap, nothing asked of a map server, no course added
+    await pg.evaluate(() => { location.hash = "#/admin/imports"; }); await pg.locator('[data-testid="cda-imports"]').waitFor({ timeout: 8000 });
+    const before = (await adm("/api/admin/courses/list")).courses.length, asked = out.length, imp = pg.locator('[data-testid="cda-imports"]'); await imp.getByLabel("State").selectOption("mi");
+    const load = imp.getByRole("button", { name: "Load Michigan", exact: true }), done = imp.getByRole("status").filter({ hasText: /^Done · 840 of 841 · OpenStreetMap, / }); await load.or(done).first().waitFor({ timeout: 9000 }); if (await load.count()) await load.click(); await done.waitFor({ timeout: 15000 });
+    const t = (await imp.locator('[data-testid="stw-counts"]').innerText()).replace(/\s+/g, " "); ok(/841 Courses found/.test(t) && /323 Every hole mapped/.test(t) && /0 Ready to score/.test(t) && /0 Published/.test(t), `${tag}: Michigan: what the map has is counted, and nothing is called ready (${t.slice(0, 260)})`);
+    ok(out.length === asked && (await adm("/api/admin/courses/list")).courses.length === before, `${tag}: no map server was asked (${out.length - asked}) and no course was added`); ok(await imp.locator(".cda-row").count() === 40 && !(await overflowX(pg)), `${tag}: the first forty of the list, no sideways scroll`); await shot(pg, `admin_state_${tag}`); await imp.getByLabel("State").selectOption("wi"); await imp.getByRole("button", { name: /^(Load|Read) (Wisconsin|the newer list)$|^Stop$/ }).first().waitFor({ timeout: 8000 }); ok(await done.count() === 0 && !/841 Courses found/.test((await imp.innerText()).replace(/\s+/g, " ")), `${tag}: Wisconsin again: nothing of Michigan stays on the screen`);
   }
   // exit clears the session
   await pg.getByRole("button", { name: "Exit Course Data Admin" }).click();

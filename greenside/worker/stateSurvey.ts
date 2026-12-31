@@ -19,8 +19,8 @@ export function groundQuery({ lat, lng, half }: { lat: number; lng: number; half
 
 /** One course: `st` todo, done, or failed (asked `tries` times, `why`). Read: `holes` mapped, `whole` the map has the complete card and says so, `code` and
  *  `why` when not, `geo` how much of the course is drawn (geoOf), `held` shapes a person must look at. From the catalog: `cid` the record GS2 has, `card` a scorecard, `conf` confirmed by a person. */
-export interface SurveyRow { id: string; name: string; lat: number; lng: number; half: number; web?: 1; st: "todo" | "done" | "failed"; tries: number; holes?: number; drawn?: number; whole?: 1; geo?: Geo; code?: string; why?: string; held?: number; twice?: string; cid?: string; card?: 1; conf?: 1; /** added when the list is shown: a draft, archived, a map golfers get, rounds played */ draft?: 1; off?: 1; map?: 1; plays?: number; /** its saved map is confirmed by a person */ mapConf?: 1 }
-export interface SurveyJob { status: string; region: string; name: string; dryRun: true; rows: SurveyRow[]; listed: boolean; asked: number; startedAt: number; updatedAt: number; lastMessage: string }
+export interface SurveyRow { id: string; name: string; lat: number; lng: number; half: number; web?: 1; st: "todo" | "done" | "failed"; tries: number; holes?: number; drawn?: number; whole?: 1; geo?: Geo; code?: string; why?: string; held?: number; twice?: string; cid?: string; card?: 1; conf?: 1; /** what the ground looked like when it was read; `moved`: not what it was in the list before; `site`, `url`: what the club's own website said about its scorecard */ mark?: string; moved?: 1; site?: "card" | "closed" | "none" | "unsure"; url?: string; /** added when the list is shown: a draft, archived, a map golfers get, rounds played */ draft?: 1; off?: 1; map?: 1; plays?: number; /** its saved map is confirmed by a person */ mapConf?: 1 }
+export interface SurveyJob { /** the offline list it came from, and how old its ground is */ source?: { file: string; dataUntil: string }; status: string; region: string; name: string; dryRun: true; rows: SurveyRow[]; listed: boolean; asked: number; startedAt: number; updatedAt: number; lastMessage: string }
 export const TRIES = 3;
 
 /** How much of a course can be played from the map alone. complete: 9 or 18 holes numbered from 1 without a gap, each with a tee, a green and its outline, and
@@ -59,12 +59,30 @@ export function readCourse(r: SurveyRow, elements: any[], build: (els: any[], la
   return { holes: n, drawn: hs.filter((h) => h.green).length, geo: geoOf(n, hs, held + (map?.ambiguous && n <= 18 ? 1 : 0), osmDeclared(me.tags), card.ok ? undefined : card.reason), ...(card.ok ? { whole: 1 as const } : { code: card.reason, why: osmWhy(card, me.tags) }), ...(held ? { held } : {}) };
 }
 
+/** A state's list as the offline engine wrote it (tools/courses/, src/courses/osm/<state>.json), read as strictly as an answer from a stranger: only the
+ *  fields of a survey row, each of its own kind. Nothing about GS2 is taken from it. null = it is no such list. `was`: the list before this one. A course
+ *  whose ground on OpenStreetMap is not what it was then is marked `moved`; what GS2 has of it is never touched. */
+export function preparedRows(input: any, was: SurveyRow[] = []): SurveyRow[] | null {
+  if (!Array.isArray(input) || !input.length || input.length > 5000) return null;
+  const old = new Map(was.map((r) => [r.id, r.mark])), seen = new Set<string>(), out: SurveyRow[] = [], num = (v: any, max: number) => (Number.isInteger(v) && v >= 0 && v <= max ? v : undefined), txt = (v: any, n: number) => (typeof v === "string" && v ? v.slice(0, n) : undefined);
+  for (const r of input) {
+    if (!r || !/^osm_[wr]\d{1,14}$/.test(r.id) || seen.has(r.id) || !Number.isFinite(r.lat) || Math.abs(r.lat) > 90 || !Number.isFinite(r.lng) || Math.abs(r.lng) > 180 || !["done", "failed"].includes(r.st)) return null; seen.add(r.id);
+    const geo = (["complete", "layouts", "partial", "none"] as Geo[]).find((g) => g === r.geo), site = (["card", "closed", "none", "unsure"] as const).find((x) => x === r.site), mark = txt(r.mark, 40), url = txt(r.url, 200);
+    const x: any = { id: r.id, name: tidyCourseName(txt(r.name, 120) || ""), lat: r.lat, lng: r.lng, half: num(r.half, 20000) || 0, st: r.st, tries: r.st === "failed" ? TRIES : 1, holes: num(r.holes, 200), drawn: num(r.drawn, 200), whole: r.whole ? 1 : undefined, geo, code: txt(r.code, 40), why: txt(r.why, 240), held: num(r.held, 999) || undefined, twice: txt(r.twice, 24), web: r.web ? 1 : undefined, mark, site, url: url && /^https?:\/\//.test(url) ? url : undefined, moved: mark && old.get(r.id) && old.get(r.id) !== mark ? 1 : undefined };
+    for (const k of Object.keys(x)) if (x[k] === undefined) delete x[k]; out.push(x);
+  }
+  return out;
+}
+
 /** The next course to ask for: those not asked yet, then the failed ones again. null = nothing left to ask. */
 export const nextRow = (rows: SurveyRow[]): SurveyRow | null => rows.find((r) => r.st === "todo") || rows.filter((r) => r.st === "failed" && r.tries < TRIES).sort((a, b) => a.tries - b.tries)[0] || null;
 
+/** A person has to look: a shape that cannot be right, one course drawn twice, no name, or its ground changed after GS2 had a map of it. */
+export const needsLook = (r: SurveyRow): boolean => !!(r.held || r.twice || !r.name || (r.moved && r.map));
 /** The counts a state is judged by. `holes`: opens with nine or more. `whole`: the map alone gives the complete par and stroke index and says so. */
 export function surveyCounts(rows: SurveyRow[]) {
   const n = (f: (r: SurveyRow) => any) => rows.filter(f).length;
   return { found: rows.length, named: n((r) => r.name), read: n((r) => r.st === "done"), left: n((r) => r.st === "todo" || (r.st === "failed" && r.tries < TRIES)), failed: n((r) => r.st === "failed"), holes: n((r) => (r.holes || 0) >= 9), some: n((r) => (r.holes || 0) > 0 && (r.holes || 0) < 9), none: n((r) => r.st === "done" && !r.holes), whole: n((r) => r.whole), complete: n((r) => r.geo === "complete"), layouts: n((r) => r.geo === "layouts"), partial: n((r) => r.geo === "partial"), needCard: n((r) => !r.card), needMap: n((r) => r.st === "done" && r.geo !== "complete" && !r.map), held: n((r) => r.held), twice: n((r) => r.twice), known: n((r) => r.cid), card: n((r) => r.card), confirmed: n((r) => r.conf),
+    published: n((r) => r.cid && !r.draft && !r.off), gps: n((r) => r.card && r.map && !r.draft && !r.off), cards: n((r) => r.site === "card"), closed: n((r) => r.site === "closed"), moved: n((r) => r.moved && r.map), review: n(needsLook),
     mapped: n((r) => r.map || r.geo === "complete" || r.geo === "layouts"), verified: n((r) => r.conf && r.mapConf) }; // the four words of src/lib/courseReady.ts, each counted on its own: found, mapped, card (playable), verified
 }

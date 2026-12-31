@@ -51,7 +51,7 @@ import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
 import { selectedTeeRows, assocReport, assocSummary, cardFromRecord, mapIssues, identityKey, identityFor, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, inferNumbering, pickLoopByCard, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
 import { fillMap } from "./mapFill"; // Course Workspace: Auto-generate map
-import { STATES, groundQuery, nextRow, readCourse, stateQuery, surveyCounts, surveyRows, type SurveyJob } from "./stateSurvey";
+import { STATES, groundQuery, nextRow, readCourse, stateQuery, surveyCounts, preparedRows, surveyRows, type SurveyJob } from "./stateSurvey";
 import { SHAPES, closedRing, endsApart, nearPart, toLine, type Whole } from "../src/lib/holeShapes";
 import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps, type MapLoad } from "./sharedMap"; // P12 round 3
 import { buildReport } from "./mapCenter"; // P12R3 — Mapping Center
@@ -409,7 +409,7 @@ async function adminGate(env: Env, request: Request, ctx: ExecutionContext, path
   if (path === "/api/admin/session" && method === "GET") return Response.json({ ok: true, kind: p.kind, actor: p.actor, account: p.account, role: p.role, exp: p.exp || null }, { headers: noStore });
   // The generic write record: who asked for which admin write (the shared key in its unchanged mode records as before).
   const osmAct = path === "/api/admin/osm-import" ? new URL(request.url).searchParams.get("action") || "status" : ""; // its actions are query-driven, whatever the method
-  if (!p.legacy && !ADMIN_SELF_AUDITED.has(path) && (osmAct ? osmAct === "start" || osmAct === "cancel" : method !== "GET")) {
+  if (!p.legacy && !ADMIN_SELF_AUDITED.has(path) && (osmAct ? osmAct === "start" || osmAct === "load" || osmAct === "cancel" : method !== "GET")) {
     const b: any = await request.clone().json().catch(() => ({}));
     const id = b && validCourseId(b.id) ? String(b.id) : "";
     ctx.waitUntil(adminAuthCall(env, { op: "audit", auditOp: "admin-action", key: id ? `cid:${id}` : "platform:admin", by: p.actor, detail: { route: path.replace("/api/admin/", "") + (osmAct ? ":" + osmAct : ""), reason: typeof b?.reason === "string" ? b.reason.slice(0, 160) : "" } }));
@@ -2707,6 +2707,14 @@ const app = {
           const rows = await nowRows(j.rows);
           return show({ ...j, rows }, { rows, states }); }
         if (action === "cancel") { const j = await getJob(); if (j && j.status === "running") { j.status = "stopped"; await putJob(j); } return show(j); }
+        // the list the offline engine made (tools/courses): a whole state at once, without a request to a map server. It lists; it writes no course and no map
+        if (action === "load" && post) {
+          const b = await request.json<any>().catch(() => ({})), region = String(b.region || ""), st = Object.prototype.hasOwnProperty.call(STATES, region) ? STATES[region] : null, until = String(b.source?.dataUntil || ""); if (!st || b.area !== st.iso || !/^\d{4}-\d\d-\d\dT/.test(until)) return Response.json({ ok: false, error: "bad-list" }, { status: 400 });
+          const was = await getJob(), before = Array.isArray(was?.rows) ? was : null; if (before?.status === "running" && Date.now() - before.updatedAt < 120000) return Response.json({ ok: false, error: "reading" }, { status: 409 }); if (before?.source && before.source.dataUntil > until) return Response.json({ ok: false, error: "older-list" }, { status: 409 });
+          const rows = preparedRows(b.rows, before?.rows || []); if (!rows) return Response.json({ ok: false, error: "bad-list" }, { status: 400 });
+          const same: any = await (await catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "surveyedall", rows: rows.map((r) => ({ ext: r.id.slice(4), name: r.name, lat: r.lat, lng: r.lng })) }) })).json(); rows.forEach((r, i) => { const k = same?.all?.[i]; if (k?.cid) { r.cid = k.cid; if (k.card) r.card = 1; if (k.confirmed) r.conf = 1; } });
+          const j: SurveyJob = { status: "done", region, name: st.name, dryRun: true, rows, listed: true, asked: 0, startedAt: Date.now(), updatedAt: Date.now(), lastMessage: "", source: { file: String(b.source.file || "").slice(0, 80), dataUntil: until.slice(0, 20) } }; await putJob(j); return show(j);
+        }
         if (action === "resume" && post) { const j = await getJob(); if (!Array.isArray(j?.rows)) return show(null); for (const r of j.rows) if (r.st === "failed" && r.half) r.tries = 0; j.status = "running"; await putJob(j); return show(j); }
         if (action === "start" && post) {
           const b = await request.json<any>().catch(() => ({})), region = String(b.region || "wi"), st = Object.prototype.hasOwnProperty.call(STATES, region) ? STATES[region] : null;

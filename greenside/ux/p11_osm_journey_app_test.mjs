@@ -113,7 +113,7 @@ async function startRound(pg) {
 // Seed: the production record (no location), through the catalog exactly as stored.
 const BLUE = TEES.find((t) => t.name === "Blue");
 { const ns = await mf.getDurableObjectNamespace("COURSE_CATALOG"); const C = ns.get(ns.idFromName("global"));
-  await C.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ name: "The Legends of Brandybrook", where: "Wales WI", holes: BLUE.holes, tees: TEES, defaultTee: "Blue", source: "round", coordSrc: "user" }) }); }
+  await C.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ name: "The Legends of Brandybrook", where: "Wales WI", holes: BLUE.holes, tees: TEES, defaultTee: "Blue", source: "scan-user", coordSrc: "user" }) }); }
 const search = async () => ((await (await api("/api/courses/search?q=brandybrook")).json()).courses || []).find((c) => c.saved);
 const rec0 = await search();
 ok(rec0 && rec0.lat == null, "seed: the saved record has no location (as on the live site)");

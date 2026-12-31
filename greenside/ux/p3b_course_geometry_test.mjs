@@ -7,6 +7,7 @@
 //   D. Scorecard import: ambiguous name (two Fox Hollow courses) and a 27-hole facility card both require the
 //      golfer to choose; nothing is attached or saved before that.
 // Screenshots -> docs/review/p3b/ (390x844 and 1280). Needs: npx vite build + worker_bundle.mjs.
+import { seedCourse } from "../worker/_seed.mjs";
 import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProductionAll } from "./p12_netguard.mjs";
 import { freePort } from "./free_port.mjs";
@@ -69,6 +70,7 @@ const BLACK = PAR.map((p, i) => (i === 7 ? 410 : p === 3 ? 185 : p === 5 ? 520 :
 const WHITE = PAR.map((p, i) => (i === 7 ? 343 : p === 3 ? 150 : p === 5 ? 470 : 350));
 const mkTee = (name, ys, rating, slope) => ({ name, rating, slope, holes: ys.map((y, i) => ({ num: i + 1, par: PAR[i], si: SI[i], yards: y })) });
 const TEES = [mkTee("Black", BLACK, 73.2, 134), mkTee("White", WHITE, 69.1, 124)];
+await seedCourse(mf, { name: "Fixture Legends", where: "Testville, WI", lat: LAT, lng: LNG, holes: TEES[1].holes, tees: TEES, defaultTee: "White" });
 const made = await api("/api/round", { name: "Saturday", courseName: "Fixture Legends", courseWhere: "Testville, WI", lat: LAT, lng: LNG, course: TEES[1].holes, tees: TEES, teeName: "White", players: [{ id: "p1", name: "Pat" }], formats: { gross: true } });
 const CID = (await api("/api/courses/search?q=fixture legends")).courses?.[0]?.id;
 ok(!!made.code && !!CID, "seed: round + catalog course");

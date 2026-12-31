@@ -77,7 +77,9 @@ def pictures(data, kind):
 
 def tess(im, *a):
     with tempfile.NamedTemporaryFile(suffix=".png") as f:
-        im.save(f.name); r = subprocess.run(["tesseract", f.name, "-", *a], capture_output=True, text=True, timeout=120); return r.stdout
+        im.save(f.name)
+        try: return subprocess.run(["tesseract", f.name, "-", *a], capture_output=True, text=True, timeout=120).stdout
+        except subprocess.TimeoutExpired: return ""  # one picture too hard to read: the document's other reading still counts, and says it stands alone
 
 
 def level(im):
@@ -326,13 +328,14 @@ def judge(r, other=None):
     """How sure a row is, from the second method (`other`: values) and from the card's own arithmetic."""
     v = r["values"]; miss = [h for h, x in zip(r["holes"], v) if x is None]; bad = sums_ok(r); n = [intv(x) for x in v]; once = r["kind"] == "handicap" and None not in n and (sorted(n) == [*range(1, len(n) + 1)] or (len(n) == 9 and len(set(n)) == 9 and len({x % 2 for x in n}) == 1))   # every index once; nine holes: 1-9, or all odd, or all even
     diff = [h for h, x, y in zip(r["holes"], v, other) if y is not None and x is not None and str(x) != str(y)] if other else []; both = other is not None and not diff and sum(y is not None for y in other) == len(v)
-    if miss: s = "conflict"
+    two = [h for h, x in zip(r["holes"], v) if x and "/" in str(x)]      # one box, two values: which one a tee plays is for a person, whatever the sums say
+    if miss or two: s = "conflict"
     elif bad == [] or once: s = "agreed" if both else "adds-up"
     elif bad: s = "conflict"
     elif r["kind"] == "handicap" and not once: s = "conflict"
     elif diff: s = "conflict"
     else: s = "agreed" if both else "one-method"
-    return s, {k: x for k, x in (("unread", miss), ("differ", diff), ("totals", [f"{k} printed {p}, holes {w}" for k, p, w in bad or []])) if x}
+    return s, {k: x for k, x in (("unread", miss), ("two values", two), ("differ", diff), ("totals", [f"{k} printed {p}, holes {w}" for k, p, w in bad or []])) if x}
 
 
 def mend(r):
@@ -448,9 +451,11 @@ def one_course(docs, holes=None, own="", others=()):
     todo += [f"{r['kind']} \"{r['label']}\": {json.dumps(r.get('why') or r['sure'])}" for r in rows if r["sure"] in ("conflict", "one-method")]
     if not d.get("ratings"): todo.append("no rating was found")
     if holes and rows and max(max(r["holes"]) for r in rows) < max(h["num"] for h in holes): todo.append(f"the map has {len(holes)} holes, {max(len(r['holes']) for r in rows)} were read")
+    m = against_map(rows, holes) if holes and rows else None; best = max((p for p in (m or {}).get("par", []) if p["of"] >= 5), key=lambda p: p["same"] / p["of"], default=None)
+    if best and best["same"] < best["of"] * 0.75: todo.append(f"is this the card of this course? The map's par is another at {best['of'] - best['same']} of {best['of']} holes ({', '.join(best['differ'][:6])})")
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(dated[n])) if dated.get(n) else "no date"; other = {n: disagree(d, x) for n, x in got[1:]}
     todo += [f"another card of the club's ({day(n)}, this one {day(name)}) says otherwise: {'; '.join(w)[:400]}" for n, w in other.items() if w]
-    return {**({"error": d["error"]} if d.get("error") else {}), "status": "nothing-read" if not rows else "review" if todo else "ready-for-review", "document": name, **({"dated": day(name)} if dated.get(name) else {}), "rows": rows, "ratings": d.get("ratings", []), "todo": todo, **({"map": against_map(rows, holes)} if holes and rows else {}), "others": [{"document": n, "rows": len(x["rows"]), **({"differs": other[n]} if other[n] else {}), **({"error": x["error"]} if "error" in x else {})} for n, x in got[1:]] + [{"document": u, "of": o} for u, o in not_ours]}
+    return {**({"error": d["error"]} if d.get("error") else {}), "status": "nothing-read" if not rows else "review" if todo else "ready-for-review", "document": name, **({"dated": day(name)} if dated.get(name) else {}), "rows": rows, "ratings": d.get("ratings", []), "todo": todo, **({"map": m} if m else {}), "others": [{"document": n, "rows": len(x["rows"]), **({"differs": other[n]} if other[n] else {}), **({"error": x["error"]} if "error" in x else {})} for n, x in got[1:]] + [{"document": u, "of": o} for u, o in not_ours]}
 
 
 def kind_file(p, data): return "pdf" if data[:4] == b"%PDF" else "html" if b"<" in data[:200] and (b"<html" in data[:4000].lower() or b"<table" in data.lower()) else "image"
@@ -472,10 +477,16 @@ def main():
     sites = defaultdict(list); names = {}
     for c, n, u in db.execute("SELECT id,name,site FROM course"): names[c] = n or ""; sites[host(u)].append(c)
     near = {c: [names[x] for x in g if x != c] for h, g in sites.items() if h for c in g}
+    used = defaultdict(set)
+    for c, l in by.items():
+        for d in l: used[d[1]].add(c)
     def go(c):
-        f = o.out / f"{c}.json"; mark = hashlib.sha1((Path(__file__).read_text() + json.dumps([by[c], near.get(c)])).encode()).hexdigest()[:12]
+        f = o.out / f"{c}.json"; mark = hashlib.sha1((Path(__file__).read_text() + json.dumps([by[c], near.get(c), sorted({x for d in by[c] for x in used[d[1]]})])).encode()).hexdigest()[:12]
         if f.exists() and json.loads(f.read_text()).get("mark") == mark: return c, "same"          # the same documents, the same reader
-        r = one_course([((o.crawl / "docs" / s).read_bytes(), k, u, s, {"words": w, "dated": t}) for u, s, k, w, t in by[c]], maps.get(c), names.get(c, ""), near.get(c, [])); f.write_text(json.dumps({"id": c, "mark": mark, **r}, ensure_ascii=False)); return c, r["status"]
+        r = one_course([((o.crawl / "docs" / s).read_bytes(), k, u, s, {"words": w, "dated": t}) for u, s, k, w, t in by[c]], maps.get(c), names.get(c, ""), near.get(c, []))
+        also = sorted({names.get(x, x) for u, h, *_ in by[c] if u == r.get("document") for x in used[h] if x != c})
+        if also: r["todo"].append("the same document was found for " + ", ".join(also) + ": whose card is it?"); r["status"] = "review" if r["status"] != "nothing-read" else r["status"]
+        f.write_text(json.dumps({"id": c, "mark": mark, **r}, ensure_ascii=False)); return c, r["status"]
     with ThreadPoolExecutor(o.jobs) as ex:
         for c, s in ex.map(go, [c for c in by if not only or c in only]): print(c, s, flush=True)
     return 0

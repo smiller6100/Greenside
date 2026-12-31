@@ -1052,12 +1052,13 @@ export class CourseCatalog implements DurableObject {
       if (b?.op === "rawmaps") return Response.json({ ok: true, rows: this.ctx.storage.sql.exec("SELECT * FROM holemaps WHERE coordkey > ? ORDER BY coordkey LIMIT ?", String(b.after || ""), Math.max(1, Math.min(60, Number(b.limit) || 60))).toArray(),
         revs: Number((this.ctx.storage.sql.exec("SELECT COUNT(*) AS c FROM maprev").toArray()[0] as any).c) || 0, drafts: Number((this.ctx.storage.sql.exec("SELECT COUNT(*) AS c FROM mapdraft").toArray()[0] as any).c) || 0,
         courses: this.ctx.storage.sql.exec("SELECT id,holes,tees,version,verified,lat,lng,provenance,scan_issues,candidates FROM courses ORDER BY id LIMIT 200").toArray() });
-      if (b?.op === "surveyed") { // a state survey asks which record this mapped course is, and how far it is. It reads, and links nothing
-        const q = this.ctx.storage.sql, x: any = q.exec("SELECT course_id FROM course_ext WHERE provider = 'osm' AND ext_id = ?", String(b.ext || "")).toArray()[0], low = (v: any) => String(v || "").trim().toLowerCase(); let id = x ? this.resolveId(String(x.course_id)) : "";
+      if (b?.op === "surveyed" || b?.op === "surveyedall") { // a state survey asks which record this mapped course is, and how far it is. It reads, and links nothing
+        const q = this.ctx.storage.sql, low = (v: any) => String(v || "").trim().toLowerCase(), one = (b: any) => { const x: any = q.exec("SELECT course_id FROM course_ext WHERE provider = 'osm' AND ext_id = ?", String(b.ext || "")).toArray()[0]; let id = x ? this.resolveId(String(x.course_id)) : "";
         if (!id && low(b.name) && Number.isFinite(b.lat) && Number.isFinite(b.lng)) { const near = (q.exec("SELECT id, name FROM courses WHERE merged_into IS NULL AND COALESCE(archived,0) = 0 AND COALESCE(sandbox,0) = 0 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?", b.lat - 0.02, b.lat + 0.02, b.lng - 0.03, b.lng + 0.03).toArray() as any[]).filter((c) => low(tidyCourseName(String(c.name || ""))) === low(b.name)); if (near.length === 1) id = String(near[0].id); }
-        const c: any = id ? q.exec("SELECT verified, holes, tees, audit, scan_issues FROM courses WHERE id = ?", id).toArray()[0] : null; if (!c) return Response.json({ ok: true, cid: null });
+        const c: any = id ? q.exec("SELECT verified, holes, tees, audit, scan_issues FROM courses WHERE id = ?", id).toArray()[0] : null; if (!c) return { cid: null };
         const lvl = CourseCatalog.adminRow({ ...c, id }, [], 0).card.level; // the one notion of a complete scorecard (cardLevel): par, stroke index and every yardage
-        return Response.json({ ok: true, cid: id, card: lvl === "complete" || lvl === "verified", confirmed: !!Number(c.verified) });
+        return { cid: id, card: lvl === "complete" || lvl === "verified", confirmed: !!Number(c.verified) }; };
+        return Response.json({ ok: true, ...(b.op === "surveyed" ? one(b) : { all: (Array.isArray(b.rows) ? b.rows : []).slice(0, 5000).map(one) }) });
       }
       if (b?.op === "missing") { // P12F — a round at a course with no authoritative record: demand, never a task per golfer
         const id = b.cid ? this.resolveId(String(b.cid)) : ""; const host = this.mcHost();

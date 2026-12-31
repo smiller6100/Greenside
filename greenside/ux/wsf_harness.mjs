@@ -3,6 +3,7 @@
 // proxy on one local port, and browser contexts that can never reach production (p12_netguard on every context).
 // Nothing here answers for the server: the course catalog, the competition course gate, accounts, leagues, Cups and
 // tournaments are the real ones. Build first: npx vite build; npx esbuild worker/index.ts ... worker_bundle.mjs
+import { seedCourse } from "../worker/_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
@@ -78,12 +79,13 @@ export async function startApp(ROOT, PORT) {
     const ack = async (o) => { const reqId = "w" + rq++; send({ ...o, reqId }); return waitFor((m) => m.type === "ack" && m.reqId === reqId); };
     return { send, ack, msgs, waitFor, close: () => { try { ws.close(); } catch { /* */ } } };
   }
-  // Put a course into the REAL shared catalog the way golfers do (a casual round banks its card), so the course
+  // Put a course into the REAL shared catalog (a golfer's round never does), so the course
   // picker finds it and the competition gate can judge events played on it.
   async function bankCourse(o = {}) {
     const name = o.name || "Kestrel Ridge Golf Club", where = o.where || "Madison, WI";
     const holes = PARS.map((par, i) => ({ num: i + 1, par, si: SI[i], yards: par === 3 ? 165 + i : par === 5 ? 520 + i : 385 + i }));
     const tees = [{ name: "Blue", rating: 72.3, slope: 131, holes }, { name: "White", rating: 70.1, slope: 124, holes: holes.map((h) => ({ ...h, yards: h.yards - 25 })) }];
+    await seedCourse(mf, { name, where, lat: 43.07, lng: -89.4, holes, tees, defaultTee: "Blue" });
     const r = await post("/api/round", null, { name: "Casual", courseName: name, courseWhere: where, lat: 43.07, lng: -89.4, players: [{ name: "A" }], formats: { gross: true }, course: holes, tees, teeName: "Blue" });
     const found = ((await get(`/api/courses/search?q=${encodeURIComponent(name.split(" ")[0])}`)).courses || []).find((c) => c.name === name) || null;
     return { name, where, holes, tees, created: r.s, id: found?.id || null };

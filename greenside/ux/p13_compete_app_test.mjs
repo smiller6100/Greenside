@@ -12,6 +12,7 @@ console.log("P13 competitive rounds (running app)");
 const SHOT = process.env.SHOTS !== "0", app = await startApp(await freePort()), { base, api } = app, browser = await chromium.launch();
 const ANA = await app.signup("ana_golf", "Ana Ruiz"), COM = await app.signup("com_golf", "Com Lead");
 const card = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: 360 })), day = (n) => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+await app.seed({ name: "Pine Hollow Golf Course", where: "Testville, WI", lat: 43.1, lng: -88.1, holes: card, tees: [{ name: "White", total: 6480, holes: card }], defaultTee: "White" });
 await api("/api/round", COM, { name: "Seed", courseName: "Pine Hollow Golf Course", courseWhere: "Testville, WI", lat: 43.1, lng: -88.1, course: card, tees: [{ name: "White", total: 6480, holes: card }], defaultTee: "White", teeName: "White", players: [{ id: "p1", name: "Com", hcp: 8 }] });
 const PINE = await until(async () => ((await api("/api/courses/search?q=pine", ANA)).courses || []).find((c) => /Pine Hollow/.test(c.name))); ok(!!PINE, "setup: a course");
 const phone = async (acc, mode = "coastal") => { const ctx = await app.newCtx(browser, 390, 844, { acc, mode }), pg = await ctx.newPage(); pg.setDefaultTimeout(10000); pg.on("pageerror", (e) => ok(false, "page error " + String(e).slice(0, 160))); return { ctx, pg }; };

@@ -2,6 +2,7 @@
 //  (A) A first-time golfer with no usable handicap defaults to GROSS; a golfer with a handicap defaults to NET.
 //  (B) On a loaded 18-hole course the golfer can choose Full 18 / Front 9 / Back 9, and the round is built
 //      from exactly those holes (keeping their real hole numbers).
+import { seedCourse } from "../worker/_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync } from "node:fs";
@@ -27,6 +28,7 @@ async function serverState(code) { const res = await mf.dispatchFetch(`${base}/a
 
 // Seed a real 18-hole course by creating a round with it (the create endpoint saves the course to the catalog).
 const holes18 = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: i % 3 === 0 ? 5 : 4, si: i + 1, yards: 350 + i * 5 }));
+await seedCourse(mf, { name: "Harbor Dunes", where: "Kohler, WI", holes: holes18, tees: [{ name: "White", total: 6200, rating: 72.1, slope: 131, holes: holes18 }], defaultTee: "White" });
 await J(await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "seed", players: [{ id: "p1", name: "Seed", hcp: 0 }], course: holes18, courseName: "Harbor Dunes", courseWhere: "Kohler, WI", tees: [{ name: "White", total: 6200, rating: 72.1, slope: 131, holes: holes18 }], defaultTee: "White" }) }));
 
 const browser = await blockProductionAll(await chromium.launch());

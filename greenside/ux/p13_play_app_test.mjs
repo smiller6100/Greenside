@@ -22,6 +22,7 @@ const { base, api } = app;
 const ANA = await app.signup("ana_golf", "Ana Ruiz"), BEN = await app.signup("ben_golf", "Ben Ross"), DEE = await app.signup("dee_golf", "Dee Park");
 await api("/api/friends/request", BEN, { username: "ana_golf" }); await api("/api/friends/respond", ANA, { id: BEN.id, accept: true });
 const card = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: i % 6 === 2 ? 3 : 4, si: i + 1, yards: 360 }));
+await app.seed({ name: "Pine Hollow Golf Course", where: "Testville, WI", lat: 43.1, lng: -88.1, holes: card, tees: [{ name: "White", total: 6480, holes: card }], defaultTee: "White" });
 const seed = await api("/api/round", DEE, { name: "Seed", courseName: "Pine Hollow Golf Course", courseWhere: "Testville, WI", lat: 43.1, lng: -88.1, course: card, tees: [{ name: "White", total: 6480, holes: card }], defaultTee: "White", teeName: "White", players: [{ id: "p1", name: "Dee", hcp: 8 }] });
 ok(!!(await until(async () => ((await api("/api/courses/search?q=pine", ANA)).courses || []).some((c) => /Pine Hollow/.test(c.name)))), `setup: the course is in the catalog (${seed.code})`);
 const day = (n) => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };

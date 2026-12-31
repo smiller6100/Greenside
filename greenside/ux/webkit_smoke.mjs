@@ -137,6 +137,7 @@ const card = PAR.map((par, i) => ({ num: i + 1, par, si: i + 1, yards: par === 3
 const FRIEND = await app.signup("ben_golf", "Ben Ross");
 const box = (n, e, h, w) => [[up(n - h), side(e - w)], [up(n + h), side(e - w)], [up(n + h), side(e + w)], [up(n - h), side(e + w)]];
 const MAP = { available: true, trusted: true, counts: { holes: 18 }, holes: card.map((h, i) => { const e = i * 90, L = h.yards; return { ref: h.num, par: h.par, tee: [up(0), side(e)], greenC: [up(L), side(e)], green: box(L, e, 14, 12), line: [[up(0), side(e)], [up(L), side(e)]], fairways: [box(L / 2, e, L / 2 - 40, 18)], rough: [], tees: [box(0, e, 6, 6)], hazards: [{ kind: "bunker", poly: box(L - 20, e + 25, 8, 8) }], teeToGreenYds: L }; }) };
+await app.seed({ name: "Pine Hollow Golf Course", where: "Testville, WI", lat: LAT, lng: LNG, holes: card, tees: [{ name: "White", total: 7000, holes: card }], defaultTee: "White" });
 await api("/api/round", FRIEND, { name: "Seed", courseName: "Pine Hollow Golf Course", courseWhere: "Testville, WI", lat: LAT, lng: LNG, course: card, tees: [{ name: "White", total: 7000, holes: card }], defaultTee: "White", teeName: "White", players: [{ id: "p1", name: "Ben", hcp: 8 }] });
 // hole 2: a lake far larger than the hole along its left side, with an island in it
 MAP.holes[1].hazards.push({ kind: "water", cut: true, poly: box(200, 90 - 330, 700, 300), holes: [box(200, 90 - 60, 25, 25)] });

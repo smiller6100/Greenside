@@ -90,6 +90,7 @@ await sect("test club button", async () => {
 
 // ---- an outing with registration
 const HOLES = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4].map((par, i) => ({ num: i + 1, par, si: i + 1, yards: par * 100 }));
+await app.seed({ name: "Riverside Golf Club", where: "Madison, WI", lat: 43.07, lng: -89.4, holes: HOLES, tees: [{ name: "Blue", rating: 72.3, slope: 131, holes: HOLES }], defaultTee: "Blue" });
 const bank = await app.api("/api/round", null, { name: "Casual", courseName: "Riverside Golf Club", courseWhere: "Madison, WI", lat: 43.07, lng: -89.4, players: [{ name: "A" }], formats: { gross: true }, course: HOLES, tees: [{ name: "Blue", rating: 72.3, slope: 131, holes: HOLES }], teeName: "Blue" });
 const CID = (((await app.api("/api/courses/search?q=Riverside")).courses || []).find((c) => c.name === "Riverside Golf Club") || {}).id;
 const out = await app.api(`/api/org/${ORG}/outing`, PAT, { name: "Spring Charity Scramble", courseName: "Riverside Golf Club", courseId: CID, lat: 43.07, lng: -89.4, course: HOLES.map((h) => ({ num: h.num, par: h.par, si: h.si })), teeName: "Blue", players: [] });

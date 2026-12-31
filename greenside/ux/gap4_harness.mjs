@@ -1,6 +1,7 @@
 // GAP STREAM 4 — shared set-up for its running-app tests: the built SPA from dist/, the real worker in miniflare behind
 // the same origin (HTTP and WebSocket), a platform owner (so the GS2 Test Golf Club exists), and helpers.
 // Nothing here reaches the network; every browser context blocks production (ux/p12_netguard.mjs).
+import { seedCourse } from "../worker/_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
@@ -85,7 +86,7 @@ export async function startApp(port, { bindings = {}, dist = null, fixedIp = nul
   const stop = async () => { await new Promise((r) => server.close(r)); wss.close(); await mf.dispose(); try { rmSync(PERSIST, { recursive: true, force: true }); } catch {} };
   /** the course catalog directly: to store a record exactly as an old one is stored, which no request can do */
   const catalog = async (p, body) => { const ns = await mf.getDurableObjectNamespace("COURSE_CATALOG"); const r = await ns.get(ns.idFromName("global")).fetch("https://do/" + p, body ? { method: "POST", body: JSON.stringify(body) } : {}); return r.json(); };
-  return { base, api, signup, makeOwner, object, newCtx, stop, catalog, aiCalls: () => aiSeen.flat() };
+  return { seed: (c) => seedCourse(mf, c), base, api, signup, makeOwner, object, newCtx, stop, catalog, aiCalls: () => aiSeen.flat() };
 }
 export const shotDir = () => { const d = evidenceDir(process.cwd(), "p12", "final"); mkdirSync(d, { recursive: true }); return d; };
 export const until = async (f, ms = 8000) => { const t = Date.now(); for (;;) { const v = await f(); if (v || Date.now() - t > ms) return v; await new Promise((r) => setTimeout(r, 60)); } };

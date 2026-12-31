@@ -18,9 +18,10 @@ def truth(c):
     """Every printed row of a checked card: (field, name, values, totals)."""
     out = []
     for l in c["layouts"]:
-        for t in l["tees"]: out.append(("yards", t["name"], nums(t["yards"]), t.get("printed") or {}))
+        both = lambda v, r: [next(("/".join(map(str, w["options"])) for w in r.get("two") or [] if w["hole"] == i + 1), x) for i, x in enumerate(v)]   # a box that prints two values is right when both were read
+        for t in l["tees"]: out.append(("yards", t["name"], both(nums(t["yards"]), next((r for r in l["lines"] if r["kind"] == "yards" and r["label"] == t["name"]), {})), t.get("printed") or {}))
         for r in l["lines"]:
-            if r.get("values"): out.append((r["kind"], r["label"], nums(r["values"]), r.get("printed") or {}))
+            if r.get("values"): out.append((r["kind"], r["label"], both(nums(r["values"]), r), r.get("printed") or {}))
     return out
 
 

@@ -17,6 +17,7 @@
 //      tap targets >= 44 px, small text >= 4.5:1 in Signature / Daylight / Battery, screenshots 390 + 1280
 // Run from greenside/ after building: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node ux/coursecomp_app_test.mjs        (CC_PORT to pin the port; SHOTS=0 to skip screenshots)
+import { seedCourse } from "../worker/_seed.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
 import { evidenceDir } from "./evidence_dir.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
@@ -41,6 +42,7 @@ const NUMS = PARS.map((_, i) => i + 1);
 const LAKE = { customCard: { reason: "test scorecard" }, id: "lake1", name: "Lakeside Golf Club", where: "Lakeside, WI", lat: 43.1, lng: -88.1,
   holes: PARS.map((par, i) => ({ num: i + 1, par, si: SI[i] })),
   tees: [{ name: "Blue", rating: 72.3, slope: 131, holes: PARS.map((_, i) => ({ num: i + 1, yards: 380 })) }], defaultTee: "Blue" };
+await seedCourse(mf, { name: LAKE.name, where: LAKE.where, lat: LAKE.lat, lng: LAKE.lng, holes: LAKE.holes.map((h) => ({ ...h, yards: 380 })), tees: LAKE.tees.map((t) => ({ ...t, holes: LAKE.holes.map((h) => ({ ...h, yards: 380 })) })), defaultTee: "Blue" });
 const TCOURSE = { customCard: { reason: "test scorecard" }, id: "lake1", name: LAKE.name, where: LAKE.where, teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
 let ipn = 0;
