@@ -53,7 +53,7 @@ function fieldInputs(roundsIn: FieldRound[], settings: PaceSettings, now: number
   const rows: FieldRow[] = [], roundOf = new Map<string, FieldRound>();
   const ins = rounds.flatMap((rnd) => {
     const r = fieldGroupRows(rnd); rows.push(...r); for (const x of r) roundOf.set(x.key, rnd);
-    return roundPaceInputs(rnd, r.map((x) => ({ key: x.key, groupId: x.groupId, label: x.label, thru: x.thru, done: x.done, gps: x.gps, seen: seen?.[x.key] ? { hole: Number(seen[x.key]!.hole), at: Number(seen[x.key]!.at) } : null })), settings, now);
+    return roundPaceInputs(rnd, r.map((x) => ({ key: x.key, groupId: x.groupId, label: x.label, thru: x.thru, done: x.done, gps: x.gps, seen: seen?.[x.key] ? { hole: Number(seen[x.key]!.hole), at: Number(seen[x.key]!.at), out: seen[x.key]!.out, in: seen[x.key]!.in } : null })), settings, now);
   });
   return { rows, ins, roundOf };
 }

@@ -68,7 +68,7 @@ export const PROV_TAG: Record<Prov, string> = {
 export const PROV_ORDER: Prov[] = ["observed", "gps", "app-hole", "score-time", "scheduled", "est-position", "est-wait"];
 // A staff sighting is the group's position for this long, unless the scorecard has moved past it.
 export const OBS_FRESH_MS = 15 * 60000;
-export type Sighting = { hole: number; at: number };
+export type Sighting = { hole: number; at: number; out?: number; in?: number }; // out / in: when staff sent the group off, and saw it finish
 
 // Where a group's round comes from. Every live and report surface labels its rows with this.
 export type PaceSource = "outing" | "tournament" | "league" | "cup" | "everyday";
@@ -288,6 +288,7 @@ export type PaceGroupOut = PaceGroupIn & {
   waitingBehind: number;       // groups queued behind this group (when it is the cause)
   isCause: boolean;
   causeConfidence: Confidence;
+  sentOff?: number;            // staff sent the group off at this time (ms)
 };
 
 export type Bottleneck = {
@@ -325,8 +326,15 @@ export function geoOf(g: PaceGroupIn, s: PaceSettings): Geo {
 // A sighting recorded before the group's tee window (a previous round's mark) is not about this round.
 const teeOk = (g: PaceGroupIn, at: number) => g.teeAt == null || at >= g.teeAt - 30 * 60000;
 
-export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSettings = DEFAULT_PACE) {
-  const s = normPaceSettings(settings);
+/** A starter's word is a fact, not a plan: the group's clock runs from when it was sent off. A mark from another day is not about this round. */
+type WithStart = PaceGroupIn & { sentOff?: number };
+function byStaff(g: PaceGroupIn, now: number): WithStart {
+  const x = g.seen, ok = (t: any) => Number.isFinite(t) && t > 0 && t <= now + 5000; if (!x || !(ok(x.out) || ok(x.in))) return g;
+  const out = ok(x.out) && Math.abs(x.out! - (g.teeAt ?? x.out!)) < 6 * 3600_000 ? x.out! : 0, fin = ok(x.in) && x.in! >= (out || (g.teeAt ?? 0)) ? x.in! : 0;
+  return { ...g, ...(out ? { sentOff: out } : {}), ...(fin ? { done: true } : {}) };
+}
+export function computePace(groupsIn: PaceGroupIn[], now: number, settings: PaceSettings = DEFAULT_PACE) {
+  const s = normPaceSettings(settings), groups = groupsIn.map((g) => byStaff(g, now));
   const geo = new Map<string, Geo>();
   const out: PaceGroupOut[] = groups.map((g) => {
     const G = geoOf(g, s); geo.set(g.key, G);
@@ -351,7 +359,9 @@ export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSe
       if (i >= 0 && !(g.thru > 0 && i < scored) && i <= scored + GPS_MAX_AHEAD) obsIdx = i;
     }
     const started = gpsIdx >= 0 || obsIdx >= 0 || g.thru > 0;
-    if (!started) return { ...base, gpsNote, status: "notstarted" as PaceStatus };
+    if (!started && !g.sentOff) return { ...base, gpsNote, status: "notstarted" as PaceStatus };
+    // sent off, and nothing heard since: on its first hole for a while, then somewhere; how fast it plays is not known
+    if (!started) { const near = now - g.sentOff! <= OBS_FRESH_MS; return { ...base, gpsNote, ...(near ? { curHole: G.nums[0], curPid: G.pids[0], posSource: "observed" as const } : {}), elapsedMin: Math.max(0, now - g.sentOff!) / 60000, anchor: "actual" as const, startDelayMin: g.teeAt != null ? (g.sentOff! - g.teeAt) / 60000 : null, prov: { position: (near ? "observed" : "none") as Prov, pace: "none" as Prov, start: "observed" as Prov } }; }
     const progress = gpsIdx >= 0 ? gpsIdx : obsIdx >= 0 ? obsIdx : scored;
     const curHole = G.nums[progress], curPid = G.pids[progress];
     const posSource = gpsIdx >= 0 ? "gps" as const : obsIdx >= 0 ? "observed" as const : "score" as const;
@@ -362,12 +372,12 @@ export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSe
     // hole's recorded completion (score-time) less that hole's allowance; without that stamp pace stays unknown.
     const ts = timeline?.startAt ?? null;
     const h0 = timeline?.holes[0];
-    if (g.teeAt == null && !(h0 && h0.completeAt != null && !h0.batch)) return { ...pos, status: "unknown" as PaceStatus };
-    const teeAt = g.teeAt ?? (h0!.completeAt! - G.mins[0] * 60000);
-    const startDelayMin = ts != null && g.teeAt != null ? (ts - g.teeAt) / 60000 : null;
-    const anchorAt = ts != null && ts > teeAt ? ts : teeAt;
-    const anchor = g.teeAt == null ? "first-hole" as const : ts != null && ts > teeAt ? "actual" as const : "scheduled" as const;
-    const startProv: Prov = anchor === "first-hole" ? "score-time" : anchor === "actual" ? "app-hole" : "scheduled";
+    if (g.teeAt == null && !g.sentOff && !(h0 && h0.completeAt != null && !h0.batch)) return { ...pos, status: "unknown" as PaceStatus };
+    const teeAt = g.sentOff ?? g.teeAt ?? (h0!.completeAt! - G.mins[0] * 60000);
+    const off = g.sentOff ?? ts, startDelayMin = off != null && g.teeAt != null ? (off - g.teeAt) / 60000 : null;
+    const anchorAt = g.sentOff ?? (ts != null && ts > teeAt ? ts : teeAt);
+    const anchor = g.sentOff ? "actual" as const : g.teeAt == null ? "first-hole" as const : ts != null && ts > teeAt ? "actual" as const : "scheduled" as const;
+    const startProv: Prov = g.sentOff ? "observed" : anchor === "first-hole" ? "score-time" : anchor === "actual" ? "app-hole" : "scheduled";
     const elapsedMin = (now - anchorAt) / 60000;
     // An implausible elapsed time (e.g. a start time far in the past) is unknown, never "3000 min behind".
     if (elapsedMin < -5 || elapsedMin > G.cum[holes] * 2.5 + 60) return { ...pos, status: "unknown" as PaceStatus, prov: { ...pos.prov, start: startProv } };
@@ -468,7 +478,7 @@ export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSe
 
 export type RangerMark = { at: number; by: string };
 // WS-F — a ranger's recorded sighting of a group on a hole (Organization DO `rangerSeen`, keyed code:group).
-export type RangerSeen = { hole: number; at: number; by?: string };
+export type RangerSeen = { hole: number; at: number; by?: string; out?: number; in?: number; note?: { text: string; at: number; by: string } };
 export const RANGER_RECENT_MS = 30 * 60000;
 
 // Ranger "Needs attention": groups behind pace or causing a backup. Groups not yet contacted (in the last

@@ -108,11 +108,12 @@ export async function setOutingSchedule(orgId: string, code: string, startsAt: n
   catch { return { ok: false, status: 0 }; }
 }
 
-// P5 — ranger action: mark an on-course group as contacted (or clear it). The Organization DO enforces the
-// runBoard permission (owner/admin/manager/pro-shop) and records the server time + acting account.
-// WS-F — action "seen" + hole records a physical sighting (staff saw the group on that hole).
-export async function markRanger(orgId: string, code: string, group: string, action: "contacted" | "clear" | "seen", hole?: number): Promise<{ ok: boolean; key?: string; mark?: { at: number; by: string } | null; seen?: { hole: number; at: number; by: string }; error?: string; status?: number }> {
-  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/ranger`, { method: "POST", headers: hj(), body: JSON.stringify(action === "seen" ? { code, group, action, hole } : { code, group, action }) }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok, status: r.status }; }
+/** What staff do for a group while it plays: spoken to, seen on a hole, sent off, finished (each can be taken back), a note. The server checks the role
+ *  (`runField` in worker/org.ts) and keeps its own time and who it was. `groups`: a shotgun, sent off at once. */
+export type FieldAct = "contacted" | "clear" | "seen" | "out" | "notout" | "in" | "notin" | "note";
+export type FieldSeen = { hole: number; at: number; by: string; out?: number; in?: number; note?: { text: string; at: number; by: string } };
+export async function markRanger(orgId: string, code: string, group: string, action: FieldAct, more: { hole?: number; text?: string; groups?: string[] } = {}): Promise<{ ok: boolean; key?: string; mark?: { at: number; by: string } | null; seen?: FieldSeen; all?: Record<string, FieldSeen>; error?: string; status?: number }> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/ranger`, { method: "POST", headers: hj(), body: JSON.stringify({ code, group, action, ...more }) }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok, status: r.status }; }
   catch { return { ok: false, error: "Couldn't reach the server." }; }
 }
 // P5 — org pace targets (manageEvents). Server clamps with the shared normalizer in src/lib/pace.ts.

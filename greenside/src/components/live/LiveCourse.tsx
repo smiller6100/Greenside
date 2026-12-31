@@ -14,7 +14,9 @@ import { validCourseId, courseMapIdent, idMapKey } from "../../lib/courseMapIden
 import { useCourseDisplay } from "../../lib/courseDisplay";
 import { bottleneckText, fmtDuration, isBehind, needsAttention, paceLabel, SOURCE_LABEL, type RangerMark } from "../../lib/pace";
 import { drawingCovers, filterBoard, liveCounts, liveLeaderboards, placeGroups, type LiveBoard } from "../../lib/liveBoard";
+import type { FieldAct } from "../../lib/org";
 import { plural } from "../../lib/spectStatus";
+import { askText } from "../ui/ask9";
 const CourseMapGL = lazy(() => import("../CourseMapGL"));
 
 export type LiveTab = "map" | "groups" | "attention" | "leaders";
@@ -22,7 +24,7 @@ type LL = [number, number];
 type Props = {
   orgId: string; board: LiveBoard; intel: any; ranger: Record<string, RangerMark | null>; seen: Record<string, any>;
   tab: LiveTab; setTab: (t: LiveTab) => void; event: string; setEvent: (e: string) => void;
-  canBoard: boolean; busy: string; mark: (code: string, group: string, action: "contacted" | "clear") => void; sighted: (code: string, group: string, hole: number) => void; byWho: (m?: RangerMark | null) => string;
+  canBoard: boolean; canCheck: boolean; busy: string; act: (code: string, group: string, action: FieldAct, more?: { hole?: number; text?: string; groups?: string[] }) => void; byWho: (m?: RangerMark | null) => string;
   updated: number | null; connErr: string; refresh: () => void; now: number;
   sim: { on: boolean; can: boolean; busy: boolean; start: () => void } | null;
 };
@@ -40,6 +42,7 @@ function Pace({ g }: { g: any }) {
   const p = g.pace; return <span className={`pz-chip pz-${p.status}`} title={p.basis === "estimated" ? "Estimated from holes scored" : p.basis === "measured" ? "From score times" : undefined}>{p.basis === "estimated" && /min (behind|ahead)/.test(paceLabel(p)) ? "~" : ""}{paceLabel(p)}</span>;
 }
 const Badge = ({ g }: { g: any }) => <span className="lc-badge" style={{ background: COLOR[g.quietMin != null ? "unknown" : g.pace?.status] || COLOR.unknown }} aria-hidden="true">{badge(g)}</span>;
+const at0 = (g: any) => (g.curHole ? `Hole ${g.curHole}` : g.pace?.sentOff ? `Off at ${clock(g.pace.sentOff)}` : "Not started");
 const where = (g: any) => (g.live ? "GPS" : g.pace?.posSource === "observed" ? "Seen by staff" : "Estimated");
 
 /** The hole map of the course being watched when the club's own drawing does not show it (a round on another course). */
@@ -61,6 +64,9 @@ export default function LiveCourse(p: Props) {
   const wide = useMediaQuery("(min-width: 720px)");
   const [courseKey, setCourseKey] = useState(""); const [loc, setLoc] = useState<"all" | "on" | "off">("all"); const [people, setPeople] = useState(false);
   const [open, setOpen] = useState(false); const [sel, setSel] = useState<string | null>(null);
+  const [last, setLast] = useState<{ x: any; act: "out" | "in"; keys: string[] } | null>(null); // the last start or finish, which one more tap takes back
+  const go = (x: any, act: "out" | "in", groups?: string[]) => { p.act(x.eventCode, x.groupId, act, groups ? { groups } : undefined); setLast({ x, act, keys: groups || [x.groupId] }); };
+  const back = () => { if (!last) return; for (const k of last.keys) p.act(last.x.eventCode, k, last.act === "out" ? "notout" : "notin"); setLast(null); };
   const [fs, setFs] = useState(false); const fsRef = useRef<HTMLDivElement>(null);
   useOverlay({ open: fs, onClose: () => setFs(false), panel: fsRef, lockScroll: false, trapFocus: false });
 
@@ -97,11 +103,16 @@ export default function LiveCourse(p: Props) {
   const active = (event !== "all" ? 1 : 0) + (locOn !== "all" ? 1 : 0) + (showPeople ? 1 : 0);
   const sum = [plural(c.groups, "group"), plural(c.golfers, "golfer"), ...(c.events ? [plural(c.events, "event")] : [])];
 
+  const holesOf = (q: any): number[] => (q.nums && q.nums.length ? q.nums : Array.from({ length: q.pars?.length || 18 }, (_: any, i: number) => i + 1));
+  const seenOn = (x: any) => <select className="cm-input sm" aria-label={`Seen on hole: ${titleOf(x)}`} value="" disabled={p.busy === x.key} onChange={(e) => { const h = Number(e.target.value); if (h) p.act(x.eventCode, x.groupId, "seen", { hole: h }); }}><option value="">Seen on…</option>{holesOf(x.pace).map((h) => <option key={h} value={h}>Hole {h}</option>)}</select>;
+  /** What staff recorded about a group. */
+  const said = (k: string) => { const r = p.seen[k]; return !r ? null : <>{r.hole > 0 && <div className="sub pz-mark">Seen on hole {r.hole} {age(now - r.at)}</div>}{r.note?.text && <div className="sub lc-said">{r.note.text}</div>}</>; };
+  const note = async (x: any) => { const t = await askText(titleOf(x), { title: "Note for staff", initial: p.seen[x.key]?.note?.text || "", line: 140, confirmLabel: "Save" }); if (t != null) p.act(x.eventCode, x.groupId, "note", { text: t }); };
   const many = b.events.length > 1 || b.groups.some((x) => x.src === "everyday"); // one event out: its name on every row says nothing
   const row = (x: any) => (
     <button type="button" className={"lc-row" + (sel === x.key ? " on" : "")} data-group={x.key} data-src={x.src} aria-pressed={sel === x.key} onClick={() => setSel(sel === x.key ? null : x.key)}>
       <Badge g={x} /><span className="lc-row-m"><b>{titleOf(x)}</b>{many && subOf(x) && <small>{subOf(x)}</small>}
-        <small><span>{x.curHole ? `Hole ${x.curHole}` : "Not started"} · thru {x.thru}</span>{x.pace.elapsedMin != null ? ` · ${fmtDuration(x.pace.elapsedMin)}` : ""}</small></span>
+        <small><span>{at0(x)} · thru {x.thru}</span>{x.pace.elapsedMin != null ? ` · ${fmtDuration(x.pace.elapsedMin)}` : ""}</small></span>
       <span className="lc-row-r"><Pace g={x} /><small>{x.pace.isCause && x.pace.waitingBehind ? `${plural(x.pace.waitingBehind, "group")} waiting` : where(x)}</small></span>
     </button>);
   const detail = () => !g ? null : (
@@ -115,15 +126,24 @@ export default function LiveCourse(p: Props) {
         {gapText(g.pace, byKey) && <div><dt>Gap</dt><dd>{gapText(g.pace, byKey)}</dd></div>}
         {!g.paceOnly && <div><dt>Sharing GPS</dt><dd>{g.sharingCount} of {g.total}{!g.live && g.ageMs != null ? <em>last {age(g.ageMs)}</em> : null}</dd></div>}
         {g.quietMin == null && g.pace.status !== "unknown" && <div><dt>Based on</dt><dd><ProvTag p={g.pace.prov.pace} /></dd></div>}</dl>
+      {said(g.key)}
+      {p.canBoard && <div className="lc-acts">{seenOn(g)}<button type="button" className="cm-btn ghost sm" disabled={p.busy === g.key} onClick={() => note(g)}>Note</button>
+        {g.pace.sentOff && !g.thru && <button type="button" className="cm-btn ghost sm" disabled={p.busy === g.key} onClick={() => p.act(g.eventCode, g.groupId, "notout")}>Not started</button>}
+        <button type="button" className="cm-btn ghost sm" disabled={p.busy === g.key} onClick={() => { go(g, "in"); setSel(null); }}>Finished</button></div>}
       {g.roster.length > 0 && <ul className="lc-people">{g.roster.map((m: any) => <li key={m.id}><span>{m.name}</span><b>{m.score || "\u2013"}</b></li>)}</ul>}
     </section>);
   const nobody = () => (
     <div className="lc-none" data-testid="lc-none"><b>{all.groups.length ? "No groups match" : "Nobody is on the course"}</b>
       {all.groups.length ? <button className="cm-btn ghost sm" onClick={() => { p.setEvent("all"); setLoc("all"); }}>Show everyone</button>
         : p.sim && !p.sim.on && p.sim.can ? <button className="cm-btn primary sm" data-testid="lc-sim-start" disabled={p.sim.busy} onClick={p.sim.start}>Start simulation</button> : null}</div>);
-  const waiting = () => !b.waiting.length ? null : (
-    <div className="lc-wait" data-testid="lc-waiting"><h3>Not started <span>{b.waiting.length}</span></h3>
-      {b.waiting.slice(0, 12).map((x) => <div key={x.key} className="lc-wrow"><Badge g={x} /><b>{titleOf(x)}</b><small>{[subOf(x), x.pace.teeAt ? clock(x.pace.teeAt) : ""].filter(Boolean).join(" · ")}</small></div>)}</div>);
+  const waiting = () => { // who goes next: by event, in the order they go
+    const by = new Map<string, any[]>(); for (const x of b.waiting) by.set(x.eventCode, [...(by.get(x.eventCode) || []), x]);
+    return [...by.values()].map((l) => { const holes = new Set(l.map((x) => x.pace.startHole)), e = l[0], first = [...l].sort((x, y) => (x.pace.teeAt ?? 0) - (y.pace.teeAt ?? 0) || x.pace.startHole - y.pace.startHole || String(x.groupId).localeCompare(String(y.groupId), undefined, { numeric: true }));
+      const page = e.src === "outing" ? `#/org/outing/${p.orgId}/${e.eventCode}/registration` : e.src === "tournament" ? `#/t/${e.eventCode}?cm=${p.orgId}` : "";
+      return <div className="lc-wait" data-testid="lc-waiting" key={e.eventCode}><h3>{subOf(e) || "Everyday golf"}<span>{l.length} not started</span>{page && p.canCheck && <a className="lc-link" href={page}>Check-in</a>}
+        {p.canBoard && holes.size > 1 && <button type="button" className="cm-btn primary sm" data-testid="lc-allout" disabled={!!p.busy} onClick={() => go(e, "out", l.map((x) => x.groupId))}>Send all {l.length} off</button>}</h3>
+        {first.map((x) => <div key={x.key} className="lc-wrow" data-group={x.key}><Badge g={x} /><span><b>{titleOf(x)}</b><small>{[x.pace.teeAt ? clock(x.pace.teeAt) : "", holes.size > 1 ? `Hole ${holesOf(x.pace)[x.pace.startHole - 1]}` : "", x.roster.length ? x.roster.map((m: any) => m.name).join(", ") : plural(x.total, "golfer")].filter(Boolean).join(" \u00b7 ")}</small>{said(x.key)}</span>
+          {p.canBoard && <button type="button" className="cm-btn ghost sm" disabled={p.busy === x.key} onClick={() => go(x, "out")}>Send off</button>}</div>)}</div>; }); };
   const jams = b.bottlenecks.filter((x) => x.causeKey || x.groups.length > 2); // two groups near each other, neither slow, is ordinary golf
   const unsure: any[] = (p.intel?.dedup?.possible || []) as any[];
 
@@ -132,14 +152,16 @@ export default function LiveCourse(p: Props) {
       <div className="lc-top">
         <div className="lc-sum" role="status" data-testid="lc-sum">{p.updated ? <><b>{sum[0]}</b>{sum.slice(1).map((x) => <span key={x}>{x}</span>)}{c.waiting > 0 && <span>{c.waiting} not started</span>}</> : <span>{p.connErr ? "Not available" : "Loading"}</span>}</div>
         <button type="button" className={"lc-upd" + (p.connErr ? " err" : "")} data-testid="lc-refresh" onClick={p.refresh} aria-label={`${p.connErr === "denied" ? "Access removed" : p.connErr ? "Offline" : "Live"}${p.updated ? `, updated ${clock(p.updated)}` : ""}. Refresh`}>{p.connErr === "denied" ? "Access removed" : p.connErr ? `Offline${p.updated ? ` · ${clock(p.updated)}` : ""}` : p.updated ? `Live · ${clock(p.updated)}` : ""}</button>
-        {filters.length > 0 && <button type="button" className={"lc-filt" + (active ? " on" : "")} aria-expanded={open} aria-controls="lc-filters" onClick={() => setOpen(!open)}><SlidersHorizontal size={16} aria-hidden="true" /> Filter{active ? <i>{active}</i> : null}</button>}
-        <a className="lc-filt" href="#/org/clubhouse" data-testid="lc-screens"><Tv size={16} aria-hidden="true" /> Screens</a>
+        {filters.length > 0 && <button type="button" className={"lc-filt" + (active ? " on" : "")} aria-label={`Filter${active ? `, ${active} on` : ""}`} aria-expanded={open} aria-controls="lc-filters" onClick={() => setOpen(!open)}><SlidersHorizontal size={16} aria-hidden="true" /><span className="lc-w">Filter</span>{active ? <i>{active}</i> : null}</button>}
+        <a className="lc-scr" href="#/org/clubhouse" data-testid="lc-screens" aria-label="Clubhouse screens"><Tv size={16} aria-hidden="true" /><span className="lc-w">Screens</span></a>
       </div>
       {open && filters.length > 0 && <div className="lc-filters" id="lc-filters">{filters}</div>}
       <div className="cm-lctabs lc-tabs" role="group" aria-label="Live Course views">
         {([["map", "Map", "Course map"], ["groups", "Groups", "Groups and pace"], ["attention", "Attention", "Needs attention"], ["leaders", "Leaders", "Leaders, live leaderboard"]] as const).map(([k, t, l]) => (
           <button key={k} type="button" className={tab === k ? "on" : ""} aria-pressed={tab === k} aria-label={k === "attention" && todo ? `${l}, ${todo}` : l} onClick={() => setTab(k)}>{t}{k === "attention" && todo > 0 && <span className="pz-count" aria-hidden="true">{todo}</span>}</button>))}
       </div>
+
+      {last && <div className="lc-undo" role="status" data-testid="lc-undo"><span>{last.keys.length > 1 ? `${last.keys.length} groups` : titleOf(last.x)} {last.act === "out" ? "sent off" : "finished"}</span><button type="button" onClick={back}>Undo</button><button type="button" className="lc-x" aria-label="Dismiss" onClick={() => setLast(null)}><X size={16} /></button></div>}
 
       {tab === "map" && <div className="lc-mapgrid"><div>
         <div ref={fsRef} className={"cm-mapwrap lc-map" + (fs ? " fsmap" : "") + (drawn || (other && other.length > 0) || !disp.data ? "" : " none")} style={fs ? { position: "fixed", inset: 12, zIndex: 80, minHeight: 0 } : undefined}>
@@ -157,7 +179,7 @@ export default function LiveCourse(p: Props) {
               {disp.data?.state === "unset" && !course && <a className="cm-btn primary sm" href="#/org/clubhouse">Choose the course</a>}
               {b.groups.length > 0 && <HoleStrip groups={b.groups} sel={sel} pick={setSel} />}
             </div>)}
-          {g && (fs || !wide) && (drawn || (other && other.length > 0)) ? <div className="lc-strip" data-testid="lc-strip"><Badge g={g} /><span><b>{titleOf(g)}</b><small>{g.curHole ? `Hole ${g.curHole}` : "Not started"} · thru {g.thru} · {where(g)}</small></span><Pace g={g} /><button type="button" className="lc-x" aria-label="Close group" onClick={() => setSel(null)}><X size={18} /></button></div>
+          {g && (fs || !wide) && (drawn || (other && other.length > 0)) ? <div className="lc-strip" data-testid="lc-strip"><Badge g={g} /><span><b>{titleOf(g)}</b><small>{at0(g)} · thru {g.thru} · {where(g)}</small></span><Pace g={g} /><button type="button" className="lc-x" aria-label="Close group" onClick={() => setSel(null)}><X size={18} /></button></div>
           : (drawn || (other && other.length > 0)) && <div className="lc-legend" aria-label="Markers">{name && <b>{name}{disp.data?.course?.layout && drawn ? ` · ${disp.data.course.layout}` : ""}</b>}
             {kinds.has("live") && <span className="k-live">GPS</span>}{kinds.has("hole") && <span className="k-hole">Estimated</span>}{kinds.has("last") && <span className="k-last">Last known</span>}{p.updated && !b.groups.length ? <span>No groups out</span> : null}</div>}
         </div>
@@ -185,9 +207,9 @@ export default function LiveCourse(p: Props) {
             <div className={"pz-row lc-att" + (recent ? " done" : "")} key={k} data-key={k}><Badge g={x} />
               <div className="pz-main"><div className="nm">{titleOf(x)} <Pace g={x} /></div>
                 <div className="sub">{[subOf(x), `Hole ${q.curHole}`, q.isCause && q.waitingBehind ? `${plural(q.waitingBehind, "group")} waiting behind` : "", blocked ? `held up by ${byKey.get(q.blockedByKey!) ? titleOf(byKey.get(q.blockedByKey!)) : "the group ahead"}` : ""].filter(Boolean).join(" · ")}</div>
-                {mark && <div className="sub pz-mark">Contacted {age(now - mark.at)} by {p.byWho(mark)}</div>}{p.seen[k] && <div className="sub pz-mark">Seen on hole {p.seen[k].hole} {age(now - p.seen[k].at)}</div>}</div>
-              {p.canBoard && <div className="pz-acts">{recent ? <button className="cm-btn ghost sm" disabled={p.busy === k} onClick={() => p.mark(ev, gid, "clear")}>Undo</button> : <button className="cm-btn primary sm" disabled={p.busy === k} onClick={() => p.mark(ev, gid, "contacted")}>Contacted</button>}
-                <select className="cm-input sm" aria-label={`Seen on hole: ${titleOf(x)}`} value="" disabled={p.busy === k} onChange={(e) => { const h = Number(e.target.value); if (h) p.sighted(ev, gid, h); }}><option value="">Seen on…</option>{(q.nums && q.nums.length ? q.nums : Array.from({ length: q.pars?.length || 18 }, (_: any, i: number) => i + 1)).map((h: number) => <option key={h} value={h}>Hole {h}</option>)}</select></div>}
+                {mark && <div className="sub pz-mark">Contacted {age(now - mark.at)} by {p.byWho(mark)}</div>}{said(k)}</div>
+              {p.canBoard && <div className="pz-acts">{recent ? <button className="cm-btn ghost sm" disabled={p.busy === k} onClick={() => p.act(ev, gid, "clear")}>Undo</button> : <button className="cm-btn primary sm" disabled={p.busy === k} onClick={() => p.act(ev, gid, "contacted")}>Contacted</button>}
+                {seenOn(x)}</div>}
             </div>); })}
       </div>}
 

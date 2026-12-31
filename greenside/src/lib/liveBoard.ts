@@ -2,7 +2,7 @@
 // groups out now (src/lib/liveNow.ts), their pace, and where each may be placed. The map, the list, the attention list,
 // the leaderboard, the filters and every count read THIS, so they always agree. PURE: no fetch, no clock, no React.
 import { computeStandings, computeTeams, fmtToPar } from "./golf";
-import { fixAgeMs, isFreshFix, normSource, roundPaceInputs, SOURCE_LABEL, type PaceGroupIn, type PaceSettings } from "./pace";
+import { fixAgeMs, isFreshFix, normSource, roundPaceInputs, SOURCE_LABEL, type PaceGroupIn, type PaceSettings, type Sighting } from "./pace";
 import { fieldGroupRows, resolveFacilities } from "./paceField";
 import { livePace } from "./liveNow";
 
@@ -19,7 +19,7 @@ function score(rnd: any): { fmt: string; label: string; text: (s: any) => string
   return { fmt, label: FORMAT[fmt], text: (s) => (fmt === "stableford" ? `${s.points} pts` : fmt === "chicago" ? (s.chicago > 0 ? `+${s.chicago}` : String(s.chicago)) : fmtToPar(fmt === "gross" ? s.toParGross : s.toParNet)) };
 }
 
-export function buildLiveBoard(rounds0: any[], settings: PaceSettings, now: number, tvMap: Record<string, number> = {}, seen: Record<string, { hole: number; at: number }> = {}): LiveBoard {
+export function buildLiveBoard(rounds0: any[], settings: PaceSettings, now: number, tvMap: Record<string, number> = {}, seen: Record<string, Sighting> = {}): LiveBoard {
   const rounds = resolveFacilities(rounds0) as any[]; const raw: any[] = [], ins: PaceGroupIn[] = []; const roundOf = new Map<string, any>();
   for (const rnd of rounds) {
     const st = rnd.state || {}, pos: Record<string, any> = rnd.positions || {}, sc = score(rnd);
@@ -32,7 +32,7 @@ export function buildLiveBoard(rounds0: any[], settings: PaceSettings, now: numb
       const row = {
         key: r.key, groupId: r.groupId, label: r.label, thru: r.thru, done: r.done, holes: r.holes, total: r.members.length,
         gps: fix ? { hole: Number(fix.hole) || 0, ts: Number(fix.ts) || 0, acc: fix.acc ?? null } : r.gps,
-        seen: s0 ? { hole: Number(s0.hole), at: Number(s0.at) } : null,
+        seen: s0 ? { hole: Number(s0.hole), at: Number(s0.at), out: s0.out, in: s0.in } : null,
         fix, live: !!fix && isFreshFix(fix, now, FRESH_MS), ageMs: fix ? fixAgeMs(fix, now) : null, acc: fix && isFinite(fix.acc) ? fix.acc : null,
         sharingCount: r.members.filter((p: any) => isFreshFix(pos[p.id], now, FRESH_MS)).length,
         // names and scores exist only for the club's own events; a group shared for pace has neither

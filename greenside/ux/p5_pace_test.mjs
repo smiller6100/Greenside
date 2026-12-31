@@ -172,7 +172,7 @@ const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-tvlink .cm-help",
   ok(/Same hole as Group 2/.test(row(3)[6] || ""), `Group 3 shares hole 7 with Group 2 (${row(3)[6]})`);
   ok(row(3)[2] === "7" && row(4)[2] === "6", `current holes: G3 7 (GPS), G4 6 (${row(3)[2]}, ${row(4)[2]})`);
   const waitRef = (await pg.locator('[data-testid="lc-waiting"] .lc-badge').first().innerText().catch(() => "")).trim();
-  { const w = (await pg.locator('[data-testid="lc-waiting"]').innerText()).replace(/\s+/g, " "); ok(/Not started 1/.test(w) && /Group 5/.test(w) && !row(5).length, `Group 5 has not started: listed as not started, not among the groups on the course (${w})`); }
+  { const w = (await pg.locator('[data-testid="lc-waiting"]').innerText()).replace(/\s+/g, " "); ok(/1 not started/.test(w) && /Group 5/.test(w) && !row(5).length, `Group 5 has not started: listed as not started, not among the groups on the course (${w})`); }
   await pg.screenshot({ path: join(SHOTS, "desktop_1280_groups_pace.png") });
 
   await openTab(pg, /^Needs attention/);

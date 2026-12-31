@@ -36,10 +36,12 @@ type Transfer = { toAccountId: string; accepted: boolean; initiatedAt: number };
 // P5 — ranger contact marks. Latest mark per outing group ("<code>:<group>") + a bounded audit trail of
 // every mark/clear (who + when). Kept in this org's own storage (no new DO class, no migration).
 type RangerMark = { at: number; by: string };
-type RangerAudit = { code: string; group: string; action: "contacted" | "clear" | "seen"; at: number; by: string; hole?: number };
+type RangerAudit = { code: string; group: string; action: "contacted" | "clear" | "seen" | StaffAct; at: number; by: string; hole?: number };
+// the starter and the ranger, besides a sighting: sent off, finished, and either taken back; a note for the other staff
+type StaffAct = "out" | "notout" | "in" | "notin" | "note"; const STAFF_ACTS = ["out", "notout", "in", "notin", "note"], NOTE_MAX = 140;
 // WS-F — a ranger's physical sighting of a group on a hole (latest per "<code>:<group>"), the "observed"
 // provenance on the live board. Same retention as contact marks.
-type RangerSeenRec = { hole: number; at: number; by: string };
+type RangerSeenRec = { hole: number; at: number; by: string; out?: number; in?: number; note?: { text: string; at: number; by: string } };
 // WS-F — consent withdrawal (a shared round's host / commissioner stops sharing, or staff remove it): every
 // club-side record keyed by that round's code is purged or de-identified in this org's own storage:
 //   ranger marks + sightings          deleted;
@@ -51,7 +53,8 @@ type RangerSeenRec = { hole: number; at: number; by: string };
 // The round's own progression stamps are deleted at the round's / Cup's object (see pace-attach / detach).
 const WITHDRAWN = "WITHDRAWN";
 const RANGER_KEEP_MS = 24 * 3600 * 1000;
-const RANGER_AUDIT_CAP = 500;
+const lastMark = (r?: RangerSeenRec) => Math.max(r?.at || 0, r?.out || 0, r?.in || 0, r?.note?.at || 0);
+const RANGER_AUDIT_CAP = 2000;
 // F2 — rounds shared with this club for pace by their host (everyday / league rounds) or a Cup's commissioner.
 // Kept apart from `events` (which is the org's OWNED event index used by reset/retire flows): a shared round is
 // never owned by the club. Each read re-verifies the round's own consent record. Bounded; oldest drop first.
@@ -474,8 +477,8 @@ export class Organization implements DurableObject {
       const paceLinks = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
       // WS-F — sightings travel as hole + time only (never the staff actor) to the Worker's TV builder.
       const rs = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
-      const seen: Record<string, { hole: number; at: number }> = {};
-      for (const [k, v] of Object.entries(rs)) if (v) seen[k] = { hole: v.hole, at: v.at };
+      const seen: Record<string, { hole: number; at: number; out?: number; in?: number }> = {};
+      for (const [k, v] of Object.entries(rs)) if (v) seen[k] = { hole: v.hole, at: v.at, ...(v.out ? { out: v.out } : {}), ...(v.in ? { in: v.in } : {}) };
       return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events, paceLinks, seen, displayCourse: (await this.ctx.storage.get<DisplayCourse>("displayCourse")) || null, displayCourses: await this.displayCourses(), paceWdEpoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0, ...(await this.sbxExtras(meta, false)) });
     }
 
@@ -600,9 +603,10 @@ export class Organization implements DurableObject {
     if (path.endsWith("/ranger") && request.method === "POST") {
       if (!can(actorRole, "runField")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
-      const code = String(b?.code || "").toUpperCase(), group = String(b?.group ?? "");
-      const action = b?.action === "clear" ? "clear" : b?.action === "contacted" ? "contacted" : b?.action === "seen" ? "seen" : "";
-      if (!code || !action || !/^[A-Za-z0-9\u2014 _-]{1,12}$/.test(group)) return this.bad("missing");
+      const code = String(b?.code || "").toUpperCase(), okGroup = (g: string) => /^[A-Za-z0-9\u2014 _-]{1,12}$/.test(g);
+      const action = b?.action === "clear" ? "clear" : b?.action === "contacted" ? "contacted" : b?.action === "seen" ? "seen" : STAFF_ACTS.includes(b?.action) ? (b.action as StaffAct) : "";
+      const all = action === "out" && Array.isArray(b?.groups) ? [...new Set<string>(b.groups.map(String))].slice(0, 90) : null, group = all ? all[0] || "" : String(b?.group ?? ""); // a shotgun goes off at once
+      if (!code || !action || !okGroup(group) || (all && !all.every(okGroup))) return this.bad("missing");
       const hole = Number(b?.hole);
       if (action === "seen" && !(Number.isInteger(hole) && hole >= 1 && hole <= 36)) return this.bad("bad-hole");
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
@@ -621,12 +625,26 @@ export class Organization implements DurableObject {
       if (action === "seen") {
         // WS-F — physical observation: latest sighting per group (server time + actor), plus the audit row.
         const seen = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
-        for (const k of Object.keys(seen)) if (now - (seen[k]?.at || 0) > RANGER_KEEP_MS) delete seen[k];
-        seen[key] = { hole, at: now, by: actor };
+        for (const k of Object.keys(seen)) if (now - lastMark(seen[k]) > RANGER_KEEP_MS) delete seen[k];
+        seen[key] = { ...seen[key], hole, at: now, by: actor };
         audit.push({ code, group, action, at: now, by: actor, hole });
         await this.ctx.storage.put("rangerSeen", seen);
         await this.ctx.storage.put("rangerAudit", audit.slice(-RANGER_AUDIT_CAP));
         return Response.json({ ok: true, key, seen: seen[key] });
+      }
+      if (action !== "contacted" && action !== "clear") { // one record for each group: its place, its start, its finish, its note
+        const seen = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {}, done: Record<string, RangerSeenRec> = {};
+        for (const k of Object.keys(seen)) if (now - lastMark(seen[k]) > RANGER_KEEP_MS) delete seen[k];
+        for (const g of all || [group]) {
+          const k = `${code}:${g}`, was: RangerSeenRec = seen[k] || { hole: 0, at: now, by: actor }, r: RangerSeenRec = { ...was, at: was.hole ? was.at : now }; // (a sighting keeps its own time)
+          if (action === "out") { if (was.out) { done[k] = was; continue; } r.out = now; delete r.in; } // sent off already, by somebody else: the first time stays
+          else if (action === "notout") { delete r.out; delete r.in; } else if (action === "in") r.in = now; else if (action === "notin") delete r.in;
+          else { const text = String(b?.text || "").replace(/\s+/g, " ").trim().slice(0, NOTE_MAX); if (text) r.note = { text, at: now, by: actor }; else delete r.note; }
+          seen[k] = done[k] = r; audit.push({ code, group: g, action: action as StaffAct, at: now, by: actor });
+        }
+        await this.ctx.storage.put("rangerSeen", seen);
+        await this.ctx.storage.put("rangerAudit", audit.slice(-RANGER_AUDIT_CAP));
+        return Response.json({ ok: true, key, seen: done[key], all: done });
       }
       if (action === "contacted") ranger[key] = { at: now, by: actor }; else delete ranger[key];
       audit.push({ code, group, action, at: now, by: actor });

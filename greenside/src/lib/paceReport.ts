@@ -8,7 +8,7 @@
 import { geoOf, groupTimeline, normPaceSettings, roundPaceInputs, facilityKey, layoutOf, normSource, PACE_SOURCES, SOURCE_LABEL, type PaceSettings, type Timeline, type PaceSource, type Prov } from "./pace";
 import { fieldGroupRows, resolveFacilities, type FieldRound } from "./paceField";
 
-export type RangerAuditRow = { code: string; group: string; action: "contacted" | "clear" | "seen"; at: number; by?: string; hole?: number };
+export type RangerAuditRow = { code: string; group: string; action: string; at: number; by?: string; hole?: number };
 
 // WS-F — every report section carries its sample count and a confidence level from it. One vocabulary
 // (shared with the coverage banner): good / partial / low / none. Thresholds are per section because a
@@ -34,6 +34,8 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
   const s = normPaceSettings(settingsIn);
   const rounds = resolveFacilities(roundsIn);
   const recs: GroupRec[] = [];
+  const staff = new Map<string, { out?: number; in?: number }>(); // when staff sent a group off and saw it finish: a start without a phone, and a finish without a last score
+  for (const a of [...(audit || [])].sort((x, y) => x.at - y.at)) { const k = `${a.code}:${a.group}`, r = staff.get(k) || {}; if (a.action === "out") staff.set(k, { out: a.at }); else if (a.action === "notout") staff.delete(k); else if (a.action === "in") staff.set(k, { ...r, in: a.at }); else if (a.action === "notin") staff.set(k, { out: r.out }); }
   const events: any[] = [];
   for (const rnd of rounds) {
     const src = normSource(rnd.src);
@@ -41,10 +43,10 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
     const ins = roundPaceInputs(rnd, rows.map((r) => ({ key: r.key, groupId: r.groupId, label: r.label, thru: r.thru, done: r.done, gpsHole: 0 })), s);
     const evRecs: GroupRec[] = [];
     for (const g of ins) {
-      if (!g.prog) continue;
+      const by = staff.get(`${rnd.code}:${g.groupId}`) || {}; if (!g.prog && !(by.out && by.in)) continue;
       const geo = geoOf(g, s);
-      const tl = groupTimeline(g.prog, geo.nums, geo.pids, g.teeAt);
-      const anchorAt = g.teeAt == null ? null : (tl.startAt != null && tl.startAt > g.teeAt ? tl.startAt : g.teeAt);
+      const tl0 = groupTimeline(g.prog, geo.nums, geo.pids, by.out ?? g.teeAt), tl = { ...tl0, finishAt: tl0.finishAt ?? by.in ?? null };
+      const anchorAt = by.out ?? (g.teeAt == null ? null : (tl.startAt != null && tl.startAt > g.teeAt ? tl.startAt : g.teeAt));
       const rec = { event: rnd.code, facility: rnd.facility || facilityKey(rnd.state, rnd.code), group: g.groupId, teeAt: g.teeAt, tl, geo, anchorAt, holes: geo.holes, src };
       recs.push(rec); evRecs.push(rec);
     }

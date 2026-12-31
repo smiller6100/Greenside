@@ -105,6 +105,12 @@ console.log("WS-F — course intelligence phase 3 (unit)");
   const audit = [contact(rs[0], "1", 9), contact(rs[1], "1", 9), { code: "ZZZ", group: "1", action: "contacted", at: NOW - H, by: "x" }, { code: "AAA", group: "2", action: "seen", hole: 5, at: NOW - 2 * 86400000, by: "x" }];
   const rep = buildPaceReport(rs, DEFAULT_PACE, audit, { from: NOW - 30 * 86400000, to: NOW });
   ok(rep.rounds.n === 9 && rep.rounds.conf === "partial", `round times: n=${rep.rounds.n}, ${rep.rounds.conf}`);
+  { // staff send a group off and see it finish: a round time without one phone in the group; a start taken back counts for nothing; a late start is not play
+    const quiet = { ...rs[0], code: "QQQ", progress: {}, state: { ...rs[0].state, scores: {} } }, at = quiet.startsAt, row = (group, action, min) => ({ code: "QQQ", group, action, at: at + min * MIN, by: "x" });
+    const q = buildPaceReport([quiet], DEFAULT_PACE, [row("1", "out", 12), row("1", "in", 252), row("2", "out", 20), row("2", "notout", 21), row("2", "in", 262), row("3", "out", 30)], { from: 0, to: NOW });
+    ok(q.rounds.n === 1 && q.rounds.medianMin === 240, `staff's start and finish are a round time (${q.rounds.n}, ${q.rounds.medianMin})`);
+    ok(buildPaceReport([quiet], DEFAULT_PACE, [], { from: 0, to: NOW }).rounds.n === 0, "without them there is none");
+  }
   ok(rep.playWait.n === 9 && ["partial", "good", "low"].includes(rep.playWait.conf), "waiting: sample count and confidence");
   ok(rep.spacing.n > 40 && rep.spacing.conf === "good", `spacing: n=${rep.spacing.n} good`);
   const h7 = rep.holes.find((h) => h.num === 7);

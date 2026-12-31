@@ -212,6 +212,7 @@ function OutingDetailBody(p: any) {
   const [brandOpen, setBrandOpen] = useState(false), [inviting, setInviting] = useState(false);
   const rc = regCounts || {};
   const notArrived = regCounts ? Math.max(0, (rc.registered || 0) - (rc.checkedIn || 0)) : null;
+  useEffect(() => { if (/\/registration$/.test(location.hash)) document.getElementById("od-registration")?.scrollIntoView({ block: "start" }); }, [!regCounts, inGroups == null]); // the starter's "Check-in"
   const goTo = (id: string) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
   return (
     <>

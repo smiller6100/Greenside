@@ -14,7 +14,7 @@ import { askConfirm } from "../components/ui/ask9"; // P12 §4
 import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret, deleteRound } from "../lib/account";
 import {
   createOrg, getOrg, inviteStaff, acceptInvite, setRole, revokeStaff, setBranding,
-  transferInitiate, transferAccept, transferApply, resetTestOrg, ensureTestClub, resetTestCourse, testClubActivity, testSim, type TestSim, type TestAudit, markRanger, savePaceSettings, fetchTv, setTvKey, removePaceLink,
+  transferInitiate, transferAccept, transferApply, resetTestOrg, ensureTestClub, resetTestCourse, testClubActivity, testSim, type TestSim, type TestAudit, markRanger, type FieldAct, savePaceSettings, fetchTv, setTvKey, removePaceLink,
   type OrgView, type OrgRole,
 } from "../lib/org";
 import { QRCodeSVG } from "qrcode.react";
@@ -431,13 +431,14 @@ export default function CourseMgmt() {
   const doRecovery = async () => { const r = await generateRecoveryCodes(); if (r.ok && r.codes) setRecovery(r.codes); else setMsg(r.error || "Set a username + password in your profile first."); };
   const doSignout = async () => { const r = await rotateSecret(); setMsg(r.ok ? "Signed out of all other devices." : (r.error || "Couldn't sign out other devices.")); };
 
-  // P5 — ranger "contacted" (runBoard, server-enforced). Optimistic only after the server confirms.
-  const doRanger = async (eventCode: string, groupId: string, action: "contacted" | "clear") => {
+  // What staff do for a group on the course. Shown only once the server has it.
+  const doField = async (eventCode: string, groupId: string, action: FieldAct, more?: { hole?: number; text?: string; groups?: string[] }) => {
     if (!orgId) return; const k = `${eventCode}:${groupId}`; setRangerBusy(k);
-    const r = await markRanger(orgId, eventCode, groupId, action);
+    const r = await markRanger(orgId, eventCode, groupId, action, more);
     setRangerBusy("");
-    if (r.ok) setRanger((m) => { const n = { ...m }; if (r.mark) n[k] = r.mark; else delete n[k]; return n; });
-    else setMsg(r.status === 403 ? "Your role can view the course but not record ranger contacts." : (r.error || "Couldn't save that."));
+    if (!r.ok) setMsg(r.status === 403 ? "Your role can see the course but not change this." : (r.error || "Couldn't save that."));
+    else if (action === "contacted" || action === "clear") setRanger((m) => { const n = { ...m }; if (r.mark) n[k] = r.mark; else delete n[k]; return n; });
+    else setSeenMap((m) => ({ ...m, ...(r.all || (r.seen ? { [k]: r.seen } : {})) }));
   };
   const doPaceSave = async () => {
     if (!orgId || !paceForm) return;
@@ -450,14 +451,6 @@ export default function CourseMgmt() {
     if (!orgId) return;
     const r = await removePaceLink(orgId, code);
     if (r.ok) { setPaceLinks(r.paceLinks || []); poll(); } else setMsg(r.status === 403 ? "Only pro-shop staff and above can remove shared rounds." : (r.error || "Couldn't remove that round."));
-  };
-  // WS-F — record a physical sighting (staff saw this group on a hole): the "observed" source on the board.
-  const doSeen = async (eventCode: string, groupId: string, hole: number) => {
-    if (!orgId || !hole) return; const k = `${eventCode}:${groupId}`; setRangerBusy(k);
-    const r = await markRanger(orgId, eventCode, groupId, "seen", hole);
-    setRangerBusy("");
-    if (r.ok && r.seen) setSeenMap((m) => ({ ...m, [k]: r.seen! }));
-    else setMsg(r.status === 403 ? "Your role can view the course but not record sightings." : (r.error || "Couldn't save that."));
   };
   const byWho = (m?: RangerMark | null) => !m ? "" : m.by === acct.id ? "you" : (view?.members?.[m.by] ? roleLabel[view.members[m.by]].toLowerCase() : "staff");
 
@@ -565,7 +558,7 @@ export default function CourseMgmt() {
 
   const live = () => (
     <LiveCourse key={orgId} orgId={orgId} board={board} intel={intel} ranger={ranger as any} seen={seenMap} tab={lcTab} setTab={setLcTab} event={fEvent} setEvent={setFEvent}
-      canBoard={canField} busy={rangerBusy} mark={doRanger} sighted={doSeen} byWho={byWho} updated={updated} connErr={connErr} refresh={poll} now={nowB}
+      canBoard={canField} canCheck={canBoard || role === "starter"} busy={rangerBusy} act={doField} byWho={byWho} updated={updated} connErr={connErr} refresh={poll} now={nowB}
       sim={isTest ? { on: !!view?.sim?.running, can: canBoard, busy: simBusy, start: () => doSim(true) } : null} />
   );
 

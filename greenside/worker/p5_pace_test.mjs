@@ -30,6 +30,20 @@ const G = (over) => { const g = { eventCode: "EVT", groupId: "1", courseKey: "C1
   ok(near(m9.reduce((a, b) => a + b, 0), 127.5, 1e-6), "9-hole layout = half the 18-hole target");
   ok(near(holeMinutes([4, 0, 99], 180).reduce((a, b) => a + b, 0), 30, 1e-6), "invalid pars read as 4, scaled to 3 holes");
 }
+// ---- the starter's word ----
+{
+  const one = (o) => computePace([G({ pids: undefined, ...o })], NOW, DEFAULT_PACE).groups[0], ago = (m) => NOW - m * MIN;
+  ok(one({ teeAt: ago(5) }).status === "notstarted", "a tee time alone starts nobody");
+  const off = one({ teeAt: ago(20), seen: { hole: 0, at: NOW, out: ago(5) } });
+  ok(off.status === "unknown" && off.curHole === 1 && off.posSource === "observed" && near(off.elapsedMin, 5) && near(off.startDelayMin, 15) && off.finishAt == null, "sent off 15 minutes late: on its first hole, clock running, no pace claimed");
+  const gone = one({ teeAt: ago(80), seen: { hole: 0, at: NOW, out: ago(70) } });
+  ok(gone.status === "unknown" && gone.curHole === 0, "nothing heard for an hour: it is out, where is not known");
+  const plain = one({ teeAt: ago(60), thru: 3 }), late = one({ teeAt: ago(60), thru: 3, seen: { hole: 0, at: NOW, out: ago(45) } });
+  ok(near(plain.deltaMin - late.deltaMin, 15) && late.prov.start === "observed" && late.anchor === "actual", "a late start is not charged to the group");
+  ok(one({ teeAt: ago(200), seen: { hole: 0, at: NOW, out: ago(195), in: ago(1) } }).status === "done", "seen finishing: done, without a phone");
+  ok(one({ teeAt: ago(5), seen: { hole: 0, at: NOW, out: ago(26 * 60), in: ago(22 * 60) } }).status === "notstarted", "yesterday's marks say nothing about today");
+  ok(one({ teeAt: null, seen: { hole: 0, at: NOW, out: ago(30) }, thru: 2 }).status !== "unknown", "without a tee time the send-off is the clock");
+}
 // ---- start holes / routes / tee times ----
 {
   ok(parseStartHole("10A", 18)?.hole === 10 && parseStartHole("10A", 18)?.wave === 0, "10A parses");
