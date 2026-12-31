@@ -144,6 +144,7 @@ export class CourseCatalog implements DurableObject {
       // was migrated from, so one legacy map is adopted by at most one course at a shared-coordinate facility.
       try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN legacy_of TEXT"); } catch {}
       // LGCID — audit of explicit admin map assignments (claimmap), successes and refusals. In-DO DDL, no migration.
+      this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS prepared (kind TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, body TEXT NOT NULL, by_txt TEXT, at INTEGER, PRIMARY KEY (kind, id))`);
       this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS mapaudit (at INTEGER, op TEXT, key TEXT, source TEXT, by_txt TEXT, detail TEXT)`);
       // P12R §1 — golfer map pins are SUGGESTIONS for an administrator, never the shared map.
       this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS mapsuggest (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT, hole INTEGER, body TEXT, by_txt TEXT, at INTEGER, status TEXT DEFAULT 'open', decided_by TEXT, decided_at INTEGER)`);
@@ -2859,6 +2860,13 @@ export class CourseCatalog implements DurableObject {
     // an administrator uses by hand (start, scorecard with its source, publish), and only what was shown: it decides again, and where the record, its
     // numbers or the prepared card are no longer what the mark names, nothing is written and the new answer comes back. `undo` takes back what `add` did
     // and nothing else. A map is never written or removed here, and rounds already played keep the card they were played on.
+    // Prepared course data an administrator added (./preparedData.ts). Not a course: nothing here reaches a golfer until it is previewed and published.
+    if (url.pathname.endsWith("/prepared")) {
+      if (request.method === "POST") { const b = await request.json<any>().catch(() => ({})), at = Date.now(), by = String(b.by || "admin").slice(0, 60);
+        this.ctx.storage.transactionSync(() => { for (const r of b.rows as any[]) sql.exec("INSERT INTO prepared (kind, id, state, body, by_txt, at) VALUES (?,?,?,?,?,?) ON CONFLICT(kind, id) DO UPDATE SET state=excluded.state, body=excluded.body, by_txt=excluded.by_txt, at=excluded.at", r.kind, r.id, b.state, JSON.stringify(r.row), by, at); });
+        return Response.json({ ok: true, added: b.rows.length }); }
+      return Response.json({ rows: (sql.exec("SELECT id, body FROM prepared WHERE kind = ? AND state = ? ORDER BY rowid", url.searchParams.get("kind") || "", url.searchParams.get("state") || "").toArray() as any[]).map((r) => ({ id: r.id, row: JSON.parse(r.body) })) });
+    }
     if (url.pathname.endsWith("/coursepackage") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({})), op = String(b?.op || "preview"), by = String(b?.by || "admin").slice(0, 60), sent: any[] = Array.isArray(b?.courses) ? b.courses : []; if (sent.length > 1000) return Response.json({ ok: false, error: "too-many" }, { status: 413 }); // a whole state at once; more than that is refused, never cut
       const list: ClubCard[] = sent.flatMap((c: any) => { try { return c && typeof c.id === "string" && Array.isArray(c.layouts) ? clubCourses(c).filter((x) => !!clubCard(x).card.holes.length) : []; } catch { return []; } });

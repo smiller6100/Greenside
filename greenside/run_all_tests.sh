@@ -535,6 +535,7 @@ run "A photographed scorecard: every value read or unknown; link code; map cards
 run "Course authority: GS2, a linked club's owner and administrators, nobody else; access ends at once" "node" worker/course_access_test.mjs
 run "Scorecard rows: a tee's own, the women's, two printed values, pairs of nines; 19 club cards" "node" worker/card_scope_test.mjs
 run "Prepared courses: preview, one record each, nothing written over, taken back" "node" worker/course_package_test.mjs
+run "Prepared course data: administrators only, no file of the app carries it, batches as a file" "node" worker/prepared_data_test.mjs
 run "Course packages made from a reading: only what is certain, the rest asked" "node" worker/course_assemble_test.mjs
 run "P13 upgrade from the live build, rollback and forward again" "node" worker/p13_upgrade_test.mjs
 run "P13 privacy across upgrade, the prepared rollback and forward recovery" "node" worker/p13_rollback_test.mjs

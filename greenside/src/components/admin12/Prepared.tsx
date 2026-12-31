@@ -1,11 +1,11 @@
-// Scorecards already read from the clubs' own cards (src/courses/<state>.json), each with what adding it would do to GS2 now. The server decides, and
+// Scorecards already read from the clubs' own cards (worker/preparedData.ts), each with what adding it would do to GS2 now. The server decides, and
 // decides again when it writes (worker/coursePackage.ts); one course at a time, so one that cannot be added holds nothing up.
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useRefresh } from "../../lib/refresh";
 import { askConfirm } from "../ui/ask9";
 import { clubCourses, clubKey, type Ask, type ClubCard } from "../../lib/clubCard";
 import { go } from "./shared";
-const FILES = import.meta.glob<{ default: unknown }>("../../courses/*.json"), AUTO = import.meta.glob<{ default: unknown }>("../../courses/auto/*.json"); // a file of its own for each state, asked for only here
+import { preparedData } from "./preparedData";
 const CHIP: Record<string, [string, string]> = { add: ["Ready", "ok"], card: ["Ready", "ok"], done: ["In GS2", ""], clash: ["Two records", "warn"], working: ["In progress", ""], kept: ["Verified", "ok"], differs: ["Differs", "warn"], look: ["Same course?", "warn"], archived: ["Archived", ""], held: ["Held", "warn"], check: ["To compare", "warn"] };
 const WHY: Record<string, string> = { "version-conflict": "somebody else changed it meanwhile. Look at it again.", "card-changed": "somebody else changed it meanwhile. Look at it again.", "preview-changed": "it changed since this was shown. Look at it again.", "changed-since": "it was changed after it was added, so it stays.", duplicate: "GS2 has a course of that name there." };
 /** The scorecard at its first open question: layout, hole and tee. */
@@ -19,7 +19,7 @@ const TOLD: [string, string][] = [["published", "published"], ["updated", "compl
 export default function Prepared({ st, focus, onFocus, adminKey, onChanged }: { st: string; /** a course of the list below that was tapped */ focus?: string; onFocus?: (id: string) => void; adminKey: string; onChanged: () => void }) {
   const [list, setList] = useState<ClubCard[]>([]), [rows, setRows] = useState<any[]>([]), [busy, setBusy] = useState(""), [msg, setMsg] = useState(""), now = useRef(st), [same, setSame] = useState<Record<string, string>>({}), said = useRef(same); said.current = same;
   const ask = async (op: string, courses: ClubCard[], x: any = {}): Promise<any> => (await fetch("/api/admin/courses/package", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ op, courses, same: said.current, ...x }) })).json();
-  const load = async () => { try { const get = async (f?: () => Promise<{ default: unknown }>) => (f ? ((await f()).default as ClubCard[]) : []), hand = await get(FILES[`../../courses/${st}.json`]), l: ClubCard[] = [...hand, ...(await get(AUTO[`../../courses/auto/${st}.json`])).filter((a) => !hand.some((h) => h.id === a.id))]; if (now.current !== st) return; const j = l.length ? await ask("preview", l) : { rows: [] }; if (now.current !== st) return; setList(l); setRows(j.rows || []); } catch { /* the last answer stays */ } };
+  const load = async () => { try { const [hand, auto] = await Promise.all((["cards", "auto"] as const).map(async (k) => (await preparedData<ClubCard[]>(adminKey, k, st)) || [])), l: ClubCard[] = [...hand, ...auto.filter((a) => !hand.some((h) => h.id === a.id))]; if (now.current !== st) return; const j = l.length ? await ask("preview", l) : { rows: [] }; if (now.current !== st) return; setList(l); setRows(j.rows || []); } catch { /* the last answer stays */ } };
   useRefresh(load);
   useEffect(() => { now.current = st; setList([]); setRows([]); setMsg(""); setSame({}); said.current = {}; void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [st]);
   const src = new Map<string, ClubCard>(); for (const c of list) for (const x of clubCourses(c)) src.set(clubKey(x), x);

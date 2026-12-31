@@ -40,13 +40,13 @@ import { moveTee, moveGreenC } from "../../lib/mapEnds";
 import HoleHeights from "./HoleHeights";
 import { framePts } from "../../lib/holeShapes";
 import { stateOfAddress } from "../../lib/usStates";
+import { preparedData } from "./preparedData";
 import { placeHolesSoon, withAerial, type AerialGround, type BuildGround, type BuildResult } from "../../lib/courseBuild"; // Build Course: the holes the map does not number, placed by the scorecard
 
 
 type Pt = [number, number];
 type Hz = { kind: "bunker" | "water"; poly: Pt[]; /** islands */ holes?: Pt[][] };
 type Mk = { kind: "bunker" | "water" | "fairway"; pts: Pt[] };   // P12R3: a single point or a polyline (optional in the stored map)
-const AERIAL = import.meta.glob<{ default: unknown }>("../../courses/ground/*.json"); // greens and tees found on public aerial photographs, for courses the map does not have
 type DHole = { uid: string; o: number | null; ref: number; par?: number | null; line: Pt[]; tee?: Pt | null; greenC?: Pt | null; green?: Pt[] | null; tees: Pt[][]; fairways: Pt[][]; hazards: Hz[]; marks: Mk[]; teePts: Record<string, Pt>; rough: Pt[][]; /** a person looked: there is none on this hole (not the same as "nobody has drawn one") */ none: NoneKind[]; /** placed by GS2, not looked at yet: why there, and the next best place */ prop?: Prop | null; built?: boolean };
 type Prop = { sure: boolean; why: string[]; other?: { line: Pt[]; yards: number | null } };
 type NoneKind = "bunker" | "water";
@@ -512,7 +512,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
       const now = o.redo && only != null ? hist[hi].filter((h) => h.ref !== only) : hist[hi], was = new Map(base.map((h) => [h.o, h])), count = (h: DHole) => ({ green: h.green ? 1 : 0, teebox: h.tees.length, fairway: h.fairways.length, rough: h.rough.length, bunker: h.hazards.filter((z) => z.kind === "bunker").length, water: h.hazards.filter((z) => z.kind === "water").length });
       const keep: Record<string, string[]> = {}; for (const h of now) { const b0 = h.o != null ? was.get(h.o) : null; if (!b0) continue; const a = count(b0), b = count(h), k = (Object.keys(a) as (keyof typeof a)[]).filter((x) => a[x] && !b[x]); if (k.length) keep[String(h.ref)] = k; } // removed by hand in this draft: stays removed
       const anew = !!o.redo || !!o.at, d: any = await wf("mapfill", { holes: serDraft(now), only: anew ? null : only, keep, ground: true });
-      if (d.ground?.id && d.ground.greens.length < cardHoles.length) { const f = AERIAL[`../../courses/ground/${(stateOfAddress(course?.where || "") || "").toLowerCase()}.json`]; if (f) d.ground = withAerial(d.ground, ((await f()).default as Record<string, AerialGround>)[d.ground.id]); }
+      if (d.ground?.id && d.ground.greens.length < cardHoles.length) { const g = await preparedData<Record<string, AerialGround>>(adminKey, "ground", (stateOfAddress(course?.where || "") || "").toLowerCase()).catch(() => null); d.ground = withAerial(d.ground, g?.[d.ground.id]); }
       if (d.ground) ground.current = d.ground; if (!d.ok && !(d.error === "no-geometry" && d.ground)) { setMsg(d.error === "no-geometry" ? "OpenStreetMap has nothing drawn here. Draw the holes on the satellite picture." : errText(d)); return; }
       let next = anew ? hist[hi] : d.ok ? merge(now, d) : now; const outline = !(bnds[hi] || []).length && d.boundary && !anew ? outlineOf(d) : bnds[hi] || [], card0 = solverCard(), lacks = card0.filter((c) => { const h = next.find((x) => x.ref === c.num); return !h || !h.greenC || !(h.tee || h.line.length); }).map((c) => c.num);
       let made: BuildResult | null = null, rows = anew ? [] : (d.rows || []).filter((r: any) => r.hole || Object.keys(r.added || {}).length);

@@ -254,7 +254,7 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     await pg.locator('[data-testid="cda-more"] > button').click(); await pg.locator('[data-testid="cda-more"]').getByRole("button", { name: "Activity" }).click(); await pg.locator(".cda-activity li").first().waitFor({ timeout: 5000 });
     ok(/Marquette Gc — Greywalls/.test(await pg.locator(".cda-activity").textContent()), `${tag}: Activity lists the changes across courses`);
     // Wisconsin without its ready-made list (a phone that cannot load it): the state can still be read course by course
-    const LISTFILE = readdirSync(join(DIST, "assets")).filter((f) => /^wi-.*\.js$/.test(f)).find((f) => readFileSync(join(DIST, "assets", f), "utf8").includes("Open Database License")); await ctx.route(`**/assets/${LISTFILE}`, (r) => r.abort());
+    await ctx.route(/courses\/prepared\?kind=list/, (r) => r.abort());
     await pg.locator(".cda-nav button", { hasText: "Statewide Imports" }).click(); await pg.locator('[data-testid="cda-imports"]').waitFor({ timeout: 5000 });
     const imp = pg.locator('[data-testid="cda-imports"]'); ok(!/import(ed)? (now|all)|run import/i.test(await imp.innerText()), `${tag}: Statewide Imports reads and lists; there is no button that imports`);
     const known0 = (await adm("/api/admin/courses/list")).courses.length;

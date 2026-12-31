@@ -13,7 +13,6 @@ import { evidenceDir } from "./evidence_dir.mjs"; import { blockProduction } fro
 import { mkdirSync, readFileSync, readdirSync } from "node:fs"; import { join } from "node:path"; import zlib from "node:zlib";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; if (process.env.V) console.log("  ok:", m); } else { FAIL++; console.log("  FAIL:", m); } };
-const LISTFILE = readdirSync(join(ROOT, "dist/assets")).filter((f) => /^wi-.*\.js$/.test(f)).find((f) => readFileSync(join(ROOT, "dist/assets", f), "utf8").includes("Open Database License")); // the ready list of Wisconsin
 const SHOTS = evidenceDir(ROOT, "p16", "builder"), SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(SHOTS, { recursive: true });
 const A = "/api/admin/courses/", flat = (s) => String(s || "").replace(/\s+/g, " ").trim(), m = (a, b) => yards([a, b]) / 1.0936133;
 /** A one-page PDF with text, made here. */
@@ -28,7 +27,7 @@ async function run(tag) {
   let scanned = null; const cardOf = (key) => CARD.map((h) => ({ ...h, yards: yards(truth(key, h.num)) }));
   const context = async () => { const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, hasTouch: W < 1000, isMobile: W < 1000 });
     await ctx.route(/fonts\.(googleapis|gstatic)\.com|overpass|nominatim|basemaps/, (r) => r.abort());
-    await ctx.route(`**/assets/${LISTFILE}`, (r) => r.abort()); // without the ready list, so the state is read course by course
+    await ctx.route(/courses\/prepared\?kind=list/, (r) => r.abort()); // without the ready list, so the state is read course by course
     await ctx.route(/server\.arcgisonline\.com.*tile\/(\d+)\/(\d+)\/(\d+)/, async (r) => { const q = /tile\/(\d+)\/(\d+)\/(\d+)/.exec(r.request().url()), t = await fetch(`${TS.url}/sat/${q[1]}/${q[2]}/${q[3]}`).catch(() => null); return t ? r.fulfill({ status: 200, contentType: "image/png", body: Buffer.from(await t.arrayBuffer()) }).catch(() => {}) : r.abort(); });
     // the reader of pictures is an outside service: what it answers is given here, with one box it could not read
     await ctx.route(/\/api\/admin\/courses\/scan/, async (r) => { const b = r.request().postDataBuffer(); scanned = { size: b?.length || 0, jpeg: !!b && b[0] === 0xff && b[1] === 0xd8 }; const c = cardOf("whole").map((h) => (h.num === 7 ? { ...h, yards: null } : h)); return r.fulfill({ json: { name: "Glen Erin", holes: c, tees: [{ name: "Blue", rating: 70.9, slope: 126, holes: c }], defaultTee: "Blue" } }); });

@@ -51,6 +51,7 @@ import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
 import { selectedTeeRows, assocReport, assocSummary, cardFromRecord, mapIssues, identityKey, identityFor, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, inferNumbering, pickLoopByCard, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
 import { fillMap, groundOf } from "./mapFill"; // Course Workspace: Build Course
+import { KINDS, cleanBatch, shipped, withAdded } from "./preparedData";
 import { STATES, groundQuery, nextRow, readCourse, stateQuery, surveyCounts, preparedRows, surveyRows, type SurveyJob } from "./stateSurvey";
 import { SHAPES, closedRing, endsApart, nearPart, toLine, type Whole } from "../src/lib/holeShapes";
 import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps, type MapLoad } from "./sharedMap"; // P12 round 3
@@ -2402,6 +2403,14 @@ const app = {
         return start({ name: l.hit.name, where: l.hit.where, lat: l.hit.lat, lng: l.hit.lng, ext: { osm: osm.slice(4) }, holes: l.card.ok ? l.card.holes : [] });
       }
       if (path === "/api/admin/courses/publish" && request.method === "POST") { const b: any = await request.json().catch(() => ({})), r = await catalog(env).fetch("https://do/publishcourse", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, by: adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
+      // Prepared, unpublished course data: read and added to behind this sign-in only (./preparedData.ts).
+      if (path === "/api/admin/courses/prepared") {
+        if (request.method === "POST") { const c = cleanBatch(await request.json().catch(() => null)); if (!c.ok) return Response.json(c, { status: 400 });
+          const r = await catalog(env).fetch("https://do/prepared", { method: "POST", body: JSON.stringify({ state: c.state, rows: c.rows, by: adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
+        const u = new URL(request.url), st = u.searchParams.get("state") || "", kind = KINDS.find((k) => k === u.searchParams.get("kind")); if (request.method !== "GET" || !kind) return Response.json({ ok: false, error: "bad-kind" }, { status: 400 });
+        const added = kind === "list" ? [] : ((await (await catalog(env).fetch(`https://do/prepared?kind=${kind}&state=${encodeURIComponent(st)}`)).json()) as any).rows;
+        return Response.json({ ok: true, data: withAdded(kind, await shipped(kind, st), added) }, { headers: { "cache-control": "private, no-store" } });
+      }
       if (path === "/api/admin/courses/package" && request.method === "POST") { const b: any = await request.json().catch(() => ({})), r = await catalog(env).fetch("https://do/coursepackage", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: b.op, courses: b.courses, key: b.key, mark: b.mark, same: b.same, use: b.use === true, another: b.another, by: adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
       if (path === "/api/admin/courses/carddraft" && request.method === "POST") { const b: any = await request.json().catch(() => ({})), r = await catalog(env).fetch("https://do/carddraft", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, op: b.op, card: b.card, baseVersion: b.baseVersion, by: adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
       // "Auto-generate map": what OpenStreetMap has, laid into the draft that was sent. Only what is empty is filled; nothing is saved here (./mapFill.ts).
