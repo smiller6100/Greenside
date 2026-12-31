@@ -47,6 +47,9 @@ LOCAL = False                                           # tests only: websites m
 DAY = 86400
 CARD = re.compile(r"score[\s_-]*cards?|scorecard", re.I)
 MAYBE = re.compile(r"\bcard\b|yardage|course[\s_-]*(info|details|map|layout|tour|overview|guide|stats)|the[\s_-]*course|our[\s_-]*course|\bcourse\b|\bgolf\b|\brates?\b", re.I)
+YARDS = re.compile(r"yardages?\b", re.I)
+IMAGE = re.compile(r"\.(jpe?g|png|webp|gif|bmp|tiff?|avif)($|\?)", re.I)
+NOT_A_CARD = re.compile(r"logo|icon|facebook|twitter|instagram|youtube|google|banner|slider|sprite|avatar|badge|button|weather|tripadvisor|coupon|\bads?\b|sponsor|loading|placeholder|blank|spacer|pixel", re.I)
 NOISE = re.compile(r"gift|credit|business|loyalty|rewards?|member(ship)?[\s_-]*card|menu|wedding|event|outing|banquet|shop|career|contact|blog|news|login|cart|checkout|privacy|tournament|results|leader", re.I)
 WALL = re.compile(r"captcha|you have been blocked|attention required|access denied|verify you are (a )?human|checking your browser|unusual traffic|cf-chl|px-captcha|enable javascript and cookies to continue", re.I)
 CHALLENGE = re.compile(r"cf-chl|/cdn-cgi/challenge-platform/h/|px-captcha|captcha-delivery\.com|_Incapsula_Resource", re.I)
@@ -285,7 +288,7 @@ class Net:
 def kind_of(ctype, data):
     b = data[:16]
     if b.startswith(b"%PDF"): return "pdf"
-    if b.startswith((b"\x89PNG", b"\xff\xd8", b"GIF8")) or (b[:4] == b"RIFF" and b[8:12] == b"WEBP"): return "image"
+    if b.startswith((b"\x89PNG", b"\xff\xd8", b"GIF8")) or (b[:4] == b"RIFF" and b[8:12] == b"WEBP") or b[4:12] in (b"ftypavif", b"ftypavis") or (b.startswith(b"BM") and "html" not in ctype and len(data) > 15000): return "image"
     if "html" in ctype or b"<html" in data[:2000].lower() or b"<!doctype html" in data[:200].lower(): return "html"
     return "other"
 
@@ -325,13 +328,32 @@ def forbids(text):
     return next((x.strip()[:160] for x in re.split(r"(?<=[.;])\s+", text) if len(x) < 2500 and FORBID.search(x)), "")
 
 
-def links(soup, base):
-    """Every link and picture with the words around it, best first: what says "scorecard" before what says "the course"."""
-    out = {}
+def card_page(soup, url):
+    """The page is the club's scorecard page: its address, its title or its heading says so. A menu that links to one does not make it one."""
+    return bool(CARD.search(unquote(urlparse(url).path)) or any(CARD.search(x.get_text(" ")) for x in soup.find_all(["title", "h1", "h2"])))
+
+
+def pictures(soup, base):
+    """The pictures of a page that can be a document: not the logo, the menu's, the foot's, or a small one. (address, its words); of one picture the largest size, or the one it opens."""
+    out = []
+    for i in soup.find_all("img"):
+        if i.find_parent(["header", "footer", "nav"]) or any(re.fullmatch(r"\d{1,3}", str(i.get(k) or "")) and int(i[k]) < 250 for k in ("width",)): continue
+        a = i.find_parent("a", href=True); sizes = [x.split() for x in (i.get("data-srcset") or i.get("srcset") or "").split(",") if x.strip()]
+        big = max(sizes, key=lambda x: float(re.sub(r"[^\d.]", "", x[1]) or 0) if len(x) > 1 else 0)[0] if sizes else ""
+        src = a["href"] if a and IMAGE.search(a["href"]) else big or i.get("data-src") or i.get("data-lazy-src") or i.get("src") or ""; u = urldefrag(urljoin(base, src.strip()))[0]; said = f'{i.get("alt") or ""} {i.get("title") or ""}'.strip()
+        if u.startswith("http") and len(u) <= 500 and not NOT_A_CARD.search(f"{said} {urlparse(u).path.rsplit('/', 1)[-1]}") and u not in [x[0] for x in out]: out.append((u, said))
+    return out
+
+
+def links(soup, base, common=()):
+    """Every link and picture with the words around it, best first: what says "scorecard" before what says "the course". `common`: pictures of the front page. On the scorecard page itself
+    every other picture and paper is one to look at, whatever its file is called."""
+    out = {}; here = card_page(soup, base)
     def add(url, said, pic=False):
         url = urldefrag(urljoin(base, (url or "").strip()))[0]
         if not url.startswith("http") or len(url) > 500: return
         name = urlparse(url).path.rsplit("/", 1)[-1]; s = f"{said} {name}"; score = 10 if CARD.search(s) else 0
+        if not score and pic: score = 9 if YARDS.search(s) else 0
         if not score and pic: return
         if not score: score = 3 if MAYBE.search(said) or MAYBE.search(name) else 0
         if NOISE.search(s) and not CARD.search(s): score = 0
@@ -342,6 +364,12 @@ def links(soup, base):
         srcs = [i.get("data-src") or i.get("data-lazy-src") or i.get("src") or ""] + [x.split()[0] for x in (i.get("srcset") or "").split(",") if x.strip()][-1:]
         for x in srcs: add(x, i.get("alt") or i.get("title") or "", True)
     for i in soup.find_all(["iframe", "embed", "object"]): add(i.get("src") or i.get("data") or "", i.get("title") or "")
+    if here:
+        for u, said in pictures(soup, base):
+            if u not in common and u not in out: out[u] = (9.5, said or "on the scorecard page", True)
+        for a in soup.find_all("a", href=True):
+            u = urldefrag(urljoin(base, a["href"].strip()))[0]; said = " ".join(a.get_text(" ").split())
+            if u.startswith("http") and re.search(r"\.pdf($|\?)", u, re.I) and not a.find_parent(["header", "footer", "nav"]) and not re.search(NOISE.pattern + "|application|registration|policy|rules", f"{said} {u}", re.I) and out.get(u, (0,))[0] < 9: out[u] = (9.5, said[:120], False)
     return sorted(((v[0], u, v[1], v[2]) for u, v in out.items()), key=lambda x: (-x[0], len(x[1])))
 
 
@@ -361,6 +389,16 @@ def has_card_table(soup):
         nums = [sum(bool(re.fullmatch(r"\d{1,3}", c)) for c in r) for r in rows]
         if sum(n >= 9 for n in nums) >= 3 or (len(rows) >= 10 and sum(n >= 3 for n in nums) >= 9): return True
     return False
+
+
+def has_card_words(text):
+    """The card without a table: nine holes, each with its yards or its par beside its number ("Hole 4, par 3, 165 yards"), or rows of numbers laid out by other means."""
+    holes = {int(x) for x in re.findall(r"\bhole\s*(?:no\.?|number|#)?\s*(\d{1,2})\b", text, re.I)} | {int(x) for x in re.findall(r"\b(\d{1,2})(?:st|nd|rd|th)\s+hole\b", text, re.I)} | {int(x) for x in re.findall(r"#\s?(\d{1,2})\b", text)}
+    if len(holes & set(range(1, 10))) == 9 and (len(re.findall(r"\b\d{2,3}\s*(?:yards?|yds?)\b", text, re.I)) >= 9 or len(re.findall(r"\bpar\W{0,3}[3-6]\b", text, re.I)) >= 9): return True
+    long = pars = 0
+    for run in re.findall(r"(?:\b\d{1,3}\b[\s|]+){9,}", text + " "):
+        n = [int(x) for x in re.findall(r"\d+", run)]; w = lambda f: any(all(f(x) for x in n[i:i + 9]) for i in range(len(n) - 8)); long += w(lambda x: 60 <= x <= 680); pars += w(lambda x: 3 <= x <= 6)
+    return long >= 1 and pars >= 1
 
 
 def render(net, url):
@@ -394,6 +432,7 @@ def visit(store, net, c, use_render=False):
     if not site: return "no-website", ""
     if not club_site(site): return "not-the-club", urlparse(site).hostname or site[:80]
     todo, seen, found, good, trouble, title = [(100, site, "", False)], set(), set(), "", [], ""
+    common = set()
     known = [(9.5, d["url"], d["words"] or "", d["kind"] == "image") for d in store.q("SELECT * FROM doc WHERE course=? AND source=? AND gone IS NULL", c["id"], src)]   # where its card was the last time: asked again, after the front door
     pages = docs = 0; front_host = ""
     while todo and pages < PAGES and docs < DOCS:
@@ -418,7 +457,8 @@ def visit(store, net, c, use_render=False):
             if kind == "image" and len(store.body(sha)) < 15000: continue        # a button that says "scorecard"
             docs += 1; found.add(url); record(store, c["id"], url, sha, kind, src, said); continue
         if kind != "html": continue
-        if not pages and final.startswith("https:"): front_host = urlparse(final).hostname
+        first = not pages
+        if first and final.startswith("https:"): front_host = urlparse(final).hostname
         pages += 1; html = store.body(sha).decode("utf-8", "replace"); soup = BeautifulSoup(html, "html.parser"); text = soup.get_text(" ", strip=True)
         if use_render and len(text) < 400 and len(html) > 2000:
             try: data = render(net, final)
@@ -436,14 +476,15 @@ def visit(store, net, c, use_render=False):
             if pages > 1: todo += [(x[0], *x[1:]) for x in links(*front)]
             todo += known
         name = " ".join((soup.title.get_text(" ") if soup.title else "").split())[:80]; said = " | ".join(x for x in (said, name) if x)
-        if has_card_table(soup): docs += 1; found.add(url); record(store, c["id"], url, sha, "html", src, said)
+        if first: common = {u for u, _ in pictures(soup, final)}
+        if has_card_table(soup) or has_card_words(text): docs += 1; found.add(url); record(store, c["id"], url, sha, "html", src, said)
         if any(str(m.get("name") or "").lower() == "robots" and "nofollow" in str(m.get("content") or "").lower() for m in soup.find_all("meta")): continue
-        for x in links(soup, final):
+        for x in links(soup, final, common if not first else ()):
             same = urlparse(x[1]).hostname == urlparse(final).hostname
-            if x[1] not in seen and (same or x[0] >= 10): todo.append((x[0] + (0.5 if same else 0) - pages * 0.1, x[1], " | ".join(y for y in (x[2], name) if y), x[3]))
+            if x[1] not in seen and (same or x[0] >= 9): todo.append((x[0] + (0.5 if same else 0) - pages * 0.1, x[1], " | ".join(y for y in (x[2], name) if y), x[3]))
     if found: return "collected", f"{len(found)} document{'s' if len(found) > 1 else ''}"
     was = store.q("SELECT count(*) n FROM doc WHERE course=?", c["id"])[0]["n"]
-    hard = [t for t in trouble if t[3] >= 10]          # something that says "scorecard" and could not be read is not "no scorecard"
+    hard = [t for t in trouble if t[3] >= 9]           # something that says "scorecard", or stands on the page that does, and could not be read is not "no scorecard"
     if hard:
         k, why, url, _ = hard[0]; return {"Refused": "needs-permission", "Barred": "not-allowed-here", "Down": "unavailable"}[k], f"{why}: {url[:160]}"
     return ("unavailable", "the scorecard it had is not linked any more") if was else ("none-published", f"{pages} page{'s' if pages != 1 else ''} read")
