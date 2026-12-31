@@ -24,12 +24,16 @@ const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.
   outboundService: async (req) => { const u = new URL(req.url);
     if (/overpass/.test(u.hostname)) { const body = decodeURIComponent(await req.text().catch(() => "")); const m = /around:\d+,(-?[\d.]+),(-?[\d.]+)/.exec(body); const near = m && Math.abs(Number(m[1]) - AT.lat) < 0.06 && Math.abs(Number(m[2]) - AT.lng) < 0.08;
       if (m && Math.abs(Number(m[1]) - IAT.lat) < 0.06 && Math.abs(Number(m[2]) - IAT.lng) < 0.08) return new Response(JSON.stringify({ elements: IRON_AT }), { headers: { "content-type": "application/json" } });
+      if (m && Math.abs(Number(m[1]) - NAT.lat) < 0.06 && Math.abs(Number(m[2]) - NAT.lng) < 0.08) return new Response(JSON.stringify({ elements: IRON_NAMED }), { headers: { "content-type": "application/json" } });
       return new Response(JSON.stringify({ elements: near ? OSM.elements : [] }), { headers: { "content-type": "application/json" } }); }
     if (u.hostname === "api.openstreetmap.org") return new Response("down", { status: 503 });
     return new Response("no network in test", { status: 599 }); },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 // the Ironwood elements moved to IAT (same shapes; 1.5 degrees north, 2 degrees east of where they are)
 const IRON_AT = JSON.parse(JSON.stringify(IRON.elements), (k, v) => (k === "lat" && typeof v === "number" ? v + 1.5 : k === "lon" && typeof v === "number" ? v + 2 : k === "minlat" || k === "maxlat" ? v + 1.5 : k === "minlon" || k === "maxlon" ? v + 2 : v));
+// the same ground once more, a degree further north, with each hole tagged with its nine's name as mappers write it
+const NAT = { lat: IAT.lat + 1, lng: IAT.lng }, NINE = (id) => (id <= 1265630474 ? "red" : id <= 1265630483 ? "white" : "blue");
+const IRON_NAMED = JSON.parse(JSON.stringify(IRON_AT), (k, v) => ((k === "lat" || k === "minlat" || k === "maxlat") && typeof v === "number" ? v + 1 : v)).map((e) => (e.tags?.golf === "hole" ? { ...e, tags: { ...e.tags, ref: e.tags.ref.replace(/\D+/g, ""), "golf:course:name": NINE(e.id) } } : e));
 await mf.ready;
 const base = `http://127.0.0.1:${PORT}`;
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon" };
@@ -70,7 +74,8 @@ for (const [w, d] of [[390, 0.5], [1280, 1.0]]) { const at = { lat: AT.lat + d, 
 // C. a 27-hole course (real Ironwood geometry: one loop named "Birr", two unnamed) whose catalog nines are Red / White / Blue
 const LOOPC = {};
 for (const w of [390, 1280]) { const nh = ["Red", "White", "Blue"].flatMap((nine) => Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, nine })));
-  const c = await cat("upsert", { name: `Three Loops Club ${w}`, where: "Testville, MI", holes: nh, source: "provider", coordSrc: "provider", ...IAT }); LOOPC[w] = { id: c.id, ...IAT }; }
+  const c = await cat("upsert", { name: `Three Loops Club ${w}`, where: "Testville, MI", holes: nh, source: "provider", coordSrc: "provider", ...IAT }); LOOPC[w] = { id: c.id, ...IAT };
+  const m = await cat("upsert", { name: `Named Nines Club ${w}`, where: "Testville, MI", holes: nh, source: "provider", coordSrc: "provider", ...NAT }); LOOPC[w].named = { id: m.id, ...NAT }; }
 const pair = async (c) => J(await mf.dispatchFetch(`${base}/api/holemap?lat=${c.lat}&lng=${c.lng}&holes=18&hv=1&cid=${c.id}&layout=${encodeURIComponent("n:red+white")}`));
 
 // D. a METRIC card (the official card with every yardage converted to metres: a synthetic metric card) with no unit recorded
@@ -157,6 +162,13 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await pg.locator('[data-testid="mw-loop-cur-white"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {}); // same: the row changes when the reload lands
   const p2 = await pair(L);
   ok(!!p2.ambiguous && !p2.loop && (await pg.locator('[data-testid="mw-loop-cur-white"]').count()) === 0 && (await cat(`adminactivity?key=${encodeURIComponent("cid:" + L.id)}`)).activity.some((a) => a.op === "loop-unmap"), `${tag}: removing an assignment is audited and golfers are back to no selection`);
+  // the map names its loops as the club names its nines: filled in, nothing saved until the administrator says yes, and one tap for all
+  { const Nm = L.named, links = async () => (await adm(`/api/admin/courses/looplinks?id=${Nm.id}`)).links; await pg.evaluate((id) => { location.hash = `#/admin/course/${id}/map`; }, Nm.id);
+    const all = pg.locator('[data-testid="mw-loop-all"]'); await all.waitFor({ timeout: 15000 }); const vals = await Promise.all(["red", "white", "blue"].map((n) => pg.locator(`[data-testid="mw-loop-pick-${n}"]`).inputValue()));
+    ok(vals.join() === "red,white,blue" && (await links()).length === 0 && (await all.innerText()) === "Match all 3" && !(await overflowX(pg)), `${tag}: loops that carry the nines' own names are filled in (${vals.join()}) and nothing is saved yet`);
+    if (SHOT) { await all.scrollIntoViewIfNeeded(); await pg.screenshot({ path: join(SHOTS, `loop_named_${tag}.png`) }); }
+    await all.click(); await pg.locator('[data-testid="mw-loop-msg"]', { hasText: "All 3 nines are matched." }).waitFor({ timeout: 15000 }); const l3 = await links(), pn = await pair(Nm);
+    ok(l3.length === 3 && l3.every((l) => l.nine === l.loop && l.current && !!l.by) && pn.loopBy === "assigned" && (pn.loop || []).join() === "red,white" && pn.holes.length === 18 && (await all.count()) === 0, `${tag}: one tap matches all three, each recorded with who; Red + White is served as those two loops`); }
   // ---- D. record the unit of a metric card; the comparison is then shown in metres
   const Mc = METRIC[W];
   await pg.evaluate((id) => { location.hash = `#/admin/course/${id}/map`; }, Mc.id);
