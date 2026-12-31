@@ -1,7 +1,129 @@
 # Package 17: automated course data engine and course authority (2026-12-31)
 
 On the development branch only. **Not live, and nothing was imported:** no course, map or scorecard was written to production. Deployment and the first import are two separate decisions of the owner.
-How to run the tools, licences, times and sizes: `tools/courses/README.md`. The first import, card by card: `docs/review/p16/wisconsin/README.md`.
+How to run the tools, licences, times and sizes: `tools/courses/README.md`. The first import, card by card: `docs/review/p16/wisconsin/README.md`. Sources and rights: `docs/COURSE_DATA_SOURCES.md`. Phase 1 stands below as it was reported; where a number differs, phase 2 is today's.
+
+# Phase 2: expansion and reliability
+
+## Readiness by state
+
+Each step is counted for itself, the same counts Course Data Admin shows. "Prepared" is not in GS2 yet: everything under Published is 0 because nothing was imported.
+
+| | Wisconsin | Michigan | Illinois | Minnesota |
+|---|---|---|---|---|
+| Discovered | 489 | 841 | 620 | 469 |
+| Every hole drawn on the map (surveyed, not checked by GS2) | 163 | 323 | 235 | 158 |
+| Website known, before / now | 312 / **439** | 632 / **747** | 277 / **537** | 125 / **392** |
+| Website not discovered | 50 | 94 | 83 | 77 |
+| May be another course's site: a person decides | 0 | 2 | 1 | 2 |
+| Not allowed from this work environment | 353 | 734 | 533 | 382 |
+| Did not answer | 9 | 0 | 0 | 1 |
+| Automatic reading prohibited: ask the club | 5 | 0 | 0 | 0 |
+| Opened, no scorecard published there | 13 | 6 | 1 | 4 |
+| **Scorecard found** | **59** | 5 | 2 | 3 |
+| Prepared by hand and compared with software | 53 facilities, 58 courses | 0 | 0 | 0 |
+| **Prepared by software alone**, waiting for a person to compare | 4 | 3 | 2 | 0 |
+| Published in GS2 / verified by a person | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+
+- Websites come from OpenStreetMap and from Overture Maps' public place list (free), and count only when name and place fit one course and no neighbour (`discover.py`). Similar names and neighbouring layouts are left for a person.
+- **What holds the rest back is this work environment's list of allowed addresses,** not the clubs: 2,002 of 2,115 known websites were not opened. That is "not looked at", never "no scorecard".
+
+## Accuracy of the reader
+
+A value has an address: facility, course, layout, hole, field, tee or golfers. The right number at the wrong address is wrong. `card_accuracy.py`.
+
+**Certain values, on cards the reader had never seen.** Typed by eye and stored first, read once, reported as they came:
+
+| | First set: 12 cards, Wisconsin | Second set: 14 entries, four states |
+|---|---|---|
+| Called certain / of them wrong | 554 / 111 | 792 / 39 |
+| **Precision of certain values** | **80.0%** | **95.1%** |
+| Par, handicap | 100%, 100% | 85.7%, 100% |
+| Yards, totals, ratings | 76.2%, 69.2%, 66.7% | 96.1%, 96.0%, 100% |
+| Completeness: right values, of the whole card | 74.9% | 66.3% |
+| Certain, of the whole card | 36.6% | 45.2% |
+| Precision of everything it gave, doubtful values too | 62.4% | 72.9% |
+
+**The goal of 99% is not reached on unseen cards.** Every one of the 150 wrong values was the same kind of mistake: digits read correctly, from *another course's card* (a sister course on a shared website, or two cards on one photograph). No certain digit
+was misread. After each set the rule that let it through was corrected, with a test that failed before. With today's version all three sets give 4,897 certain values and none wrong (known cards 3,688, first set 443, second 766), but those cards were used to correct it,
+so this is **not** a measurement of unseen cards. A third unseen set needs more club websites than this environment may open.
+
+Known cards (50, the set it was developed with), today:
+
+| Field | Certain and right | Of the card, certain | Precision of all it gave | Completeness | Rows missing |
+|---|---|---|---|---|---|
+| Par | 549 of 549 | 45.5% | 96.8% | 79.2% | 17 |
+| Handicap | 387 of 387 | 25.3% | 82.2% | 62.6% | 32 |
+| Yards | 2,321 of 2,321 | 57.4% | 94.2% | 69.6% | 89 |
+| Printed totals | 392 of 392 | 62.6% | 94.5% | 71.9% | 74 |
+| Ratings and slopes | 39 of 39 | 15.4% | 86.5% | 58.3% | 55 |
+| **All** | **3,688 of 3,688** | **48.2%** | **92.0%** | **69.5%** | 267 |
+
+Beside these, over all its values: 91 wrong, 25 in the wrong place, 369 not on the card, 493 without an address, 207 given twice, 2,241 not read. All of them are marked doubtful and become questions; none is filled in.
+
+**So nothing the reader makes is published by itself.** It can only become an unfinished scorecard that a person compares with the club's card and saves, however certain the reader was. The server holds this, not the screen.
+
+## The pipeline
+
+Discover, website, read, match the map, check, prepare: `tools/courses/README.md` has one command for each step, the same for every state. `assemble.ts` turns readings into packages with the existing card, identity, validation and import code.
+
+- Of 73 courses with a document, nine new ones were assembled by software. Tried on all 63 Wisconsin readings as if nobody had prepared one, it assembles 36; the others say why not (whose card or which of its nines it is 14, no tee that can be named 8, nothing certain 3, nothing read 2).
+- Against the hand-prepared cards the software's packages contradict **no** value.
+- **Hole View, in the real app on this machine:** six of the nine open on every hole with distances (Whispering Springs, Mayville, Prairie Woods, Fox Creek, Buffalo Grove, Highlands of Elgin; 99 holes). For this proof a stand-in took the place of the person who saves the card. Three are refused until somebody
+  completes them: no par row (Leslie Park), stroke indexes open (Idylwyld, Oconomowoc).
+- New check: at Whispering Springs OpenStreetMap starts the holes at the front tees, 59 yards from the White tee on average. The package now says so for any course like it; the distance from where a golfer stands is not affected.
+- In the app: "To compare" in Prepared scorecards, what is certain, what is open, the club's card one tap away. Pictures: `phase2/`.
+
+## Wisconsin, first import
+
+The eight, against the software's independent reading: no contradiction.
+
+| Course | Values compared and equal | Of the card |
+|---|---|---|
+| Two Oaks North | 142 | 142 |
+| Mee-Kwon Park | 138 | 138 |
+| Monona | 62 | 62 |
+| Washington County | 164 | 165 |
+| Odana Hills | 108 | 146 |
+| Majestic Oaks | 102 | 124 |
+| The Glen | 37 | 73 |
+| Mascoutin | 0 (the software cannot read this photograph) | 204 |
+
+- **Mascoutin:** solved on the map's own evidence. OpenStreetMap now names the loops Red, White and Blue, and all 27 pars agree with the club's card. Its numbers rest on two readings by eye, not on software.
+- **Majestic Oaks:** the map keeps an older numbering: the card's 1 to 5 are the map's 10 to 14 and the other way round, by par and length. No document of the club says so, so nothing is renumbered. It is imported for scoring; distances stay withheld until the map is settled.
+- **Hayward and Brown County stay held.** No guessed corrections.
+
+## Who may change a course
+
+Finished: the person's role and the club's access are read again inside the write itself, so a removal that lands while a save is under way wins. `worker/course_access_test.mjs`.
+
+## Aerial photographs and heights
+
+`aerial_and_elevation.md`. **Photographs: not good enough.** On four unseen courses fairways are 91% right, water 88%, sand 81%; greens 15% and tee boxes 24%, and one hole in 72 came out right. Leave it out of the product.
+**Heights: good enough.** Two flights seven years apart agree to one yard on all 36 holes compared. A state is under an hour and about 10 MB, free. Next step, on the owner's word: prepare it offline and show it to an administrator beside today's number on two or three courses before any golfer sees it.
+The published accuracy could not be read, no height was compared with a survey on the ground, and GS2's rule itself (three feet, one yard) is untested. Plays-like and Smart Caddie are unchanged.
+
+## Costs
+
+None. Four states: about 2,000 requests to 96 websites; reading a card 5 to 30 seconds; no service, key, storage, migration or subscription. The engine has its own CI gate (`.github/workflows/data-engine.yml`), apart from the release gates.
+
+## More websites: the choices
+
+| | Cost | What it asks of the owner |
+|---|---|---|
+| This environment with open network access | none | one approval; it also replaces the list of addresses approved so far |
+| Exact addresses, 20 a time | none | an approval for each 20 of 2,002 |
+| GitHub's machines | none for a public repository | the addresses and logs of the crawl are public there; a change of infrastructure |
+
+robots.txt, logins and refusals are kept in all three.
+
+## Open
+
+- Owner: this release; the first import; the six licence decisions in `docs/COURSE_DATA_SOURCES.md` (a statewide import stays on hold until then); Hayward 18, Brown County 2, New Berlin 1 and 18, Mee-Kwon's ratings, the handicap rows of Songbird Hills and Mid Vallee, Rolling Meadows' indexes.
+- The reader does not read cards of six holes, most cards drawn as a map, and photographs taken at an angle.
+- No person has verified a card, nobody was at a course, no iPhone was used.
+
+# Phase 1, as reported
 
 ## Phase A. A whole state from one OpenStreetMap file
 

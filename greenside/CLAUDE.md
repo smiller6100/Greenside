@@ -152,7 +152,7 @@ A screenshot the owner sends is an example of a problem, not its boundary: fix t
   (`worker/courseAccess.ts`, read again inside the write). Never a golfer, a round, a scan or an import; ending a role or the access ends it at once. A finished personal card is still scanned or typed in History and
   stays in the golfer's round (`source: "round"` never enters the catalog). A missing par or handicap is never filled in: it is left out and said. New ways to write a course go through the same gate.
 - **A scorecard row belongs to the tees or the category its label names** (`src/lib/cardScope.ts`), never to women because it is the second or the lowest one. Two values in one box ("4/5") are both kept until a person
-  or the golfer picks. A rating printed for eighteen is never given to nine. A printed total that is not the sum of its holes: both are kept. Prepared cards (`src/courses/<state>.json`) go in only through the previewed, reversible package.
+  or the golfer picks. A rating printed for eighteen is never given to nine. A printed total that is not the sum of its holes: both are kept. Prepared cards (`src/courses/<state>.json`) go in only through the previewed, reversible package. A card read by software (`src/courses/auto`, `by: "reader"`) only ever starts an unfinished scorecard: a person compares and saves it, however certain the software was. Its accuracy is measured on cards it has not seen, whole address and all (`tools/courses/reference/`).
 - **The handicap is a GS2 estimate, never called an official index.** It takes exactly nine or eighteen holes on the golfer's own
   tee card with every par known. Everything else stays in History and Stats. A card that looks right is not a verified card.
 
