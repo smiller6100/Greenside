@@ -23,7 +23,7 @@ b = pack("wi", [C("w1", a=1), C("w2", a=2)], [C("w3", by="reader")], {"w4": {"ye
 ok(b["gs2"] == "course-batch" and b["state"] == "wi" and [c["id"] for c in b["cards"]] == ["w2"] and len(b["auto"]) == 1 and list(b["ground"]) == ["w4"] and "list" not in b, "only what is new or changed goes in")
 ok("twice" in refused("wi", [C("w1"), C("w1")]), "a course that is in it twice is refused"); ok("not a course" in refused("wi", [C("w1", by="reader")]), "a card read by software never goes in among the compared ones")
 ok("not a course" in refused("wi", [], [C("w1")]) and "not a course" in refused("wi", [C("osm_w1")]), "nor the other way round, nor under another kind of number"); ok("nothing new" in refused("wi", [C("w1")], had={"cards": [C("w1")]}), "nothing new: no file")
-ok("at most" in refused("wi", [C(f"w{k}") for k in range(1001)]), "never more than the server takes")
+ok("no name" in refused("wi", [{"id": "w1", "name": " "}]), "a course nobody could name does not go out, as the server would refuse the whole file"); ok("at most" in refused("wi", [C(f"w{k}") for k in range(1001)]), "never more than the server takes")
 
 R = lambda i, g="complete", **k: {"id": "osm_" + i, "geo": g, **k}; Y = {"second": "2026-12-31"}
 n = count([R("w1"), R("w2"), R("w3", "partial"), R("w4", "none"), R("w5"), R("w6"), R("w7")], [C("w1", **Y, fits=[18, 18]), C("w2", **Y, fits=[17, 18]), C("w3", **Y), C("w5"), C("w6", **Y, hold="two cards")], [C("w7"), C("w1")])

@@ -17,6 +17,7 @@ def pack(state, cards=(), auto=(), ground=None, lst=None, had=None):
     b = {"gs2": "course-batch", "state": state, "cards": new("cards", cards), "auto": new("auto", auto), "ground": {k: v for k, v in (ground or {}).items() if v != (had.get("ground") or {}).get(k)}, **({"list": lst} if lst else {})}
     for k in ("cards", "auto"):
         ids = [c["id"] for c in b[k]]; twice = sorted({i for i in ids if ids.count(i) > 1}); wrong = [i for i in ids if not re.fullmatch(r"[wr]\d{1,14}", i)] + [c["id"] for c in b[k] if (c.get("by") == "reader") != (k == "auto")]
+        if nameless := [c["id"] for c in b[k] if not str(c.get("name") or "").strip()]: raise SystemExit(f"{k}: no name, and the server takes none without: {', '.join(nameless)}")
         if twice or wrong: raise SystemExit(f"{k}: {'twice in it: ' + ', '.join(twice) if twice else 'not a course for this list: ' + ', '.join(wrong)}")
     n = len(b["cards"]) + len(b["auto"]) + len(b["ground"])
     if n > MOST: raise SystemExit(f"{n} courses; at most {MOST} in one file")
