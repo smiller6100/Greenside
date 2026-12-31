@@ -1905,12 +1905,14 @@ export class CourseCatalog implements DurableObject {
     }
 
     if (url.pathname.endsWith("/search")) {
-      const q = (url.searchParams.get("q") || "").trim().toLowerCase();
-      if (q.length < 2) return Response.json({ courses: [] });
-      const like = `%${q}%`;
+      // Every word somewhere in the name, the place or another name of the course, in any order: "mee kwon" is Mee-Kwon Park, "trappers turn" is Trapper's Turn,
+      // "glen madison" is The Glen in Madison. (Not LIKE: the database refuses a pattern of more than 50 bytes, and a full name can be longer.)
+      const q = (url.searchParams.get("q") || "").trim().toLowerCase().replace(/['\u2019`]/g, ""), all = [...new Set(q.match(/[\p{L}\p{N}]+/gu) || [])], words = (all.some((w) => w.length > 1) ? all.filter((w) => w.length > 1) : all).slice(0, 12);
+      if (q.length < 2 || !words.length) return Response.json({ courses: [] });
+      const text = (c: string) => `replace(replace(lower(COALESCE(${c},'')),char(39),''),char(8217),'')`, name = text("name"), any = `${name} || ' ' || ${text("where_txt")} || ' ' || ${text("aliases")}`;
       const rows = sql.exec(
-        "SELECT id,name,where_txt,lat,lng,holes,tees,provenance,verified,scan_issues,ext_ids FROM courses WHERE (lower(name) LIKE ?1 OR lower(where_txt) LIKE ?1 OR lower(COALESCE(aliases,'')) LIKE ?1) AND merged_into IS NULL AND COALESCE(archived,0)=0 AND COALESCE(sandbox,0)=0 ORDER BY plays DESC LIMIT 8",
-        like
+        `SELECT id,name,where_txt,lat,lng,holes,tees,provenance,verified,scan_issues,ext_ids FROM courses WHERE ${words.map(() => `instr(${any}, ?) > 0`).join(" AND ")} AND merged_into IS NULL AND COALESCE(archived,0)=0 AND COALESCE(sandbox,0)=0 ORDER BY CASE instr(${name}, ?) WHEN 1 THEN 0 WHEN 0 THEN 2 ELSE 1 END, plays DESC LIMIT 8`,
+        ...words, q
       ).toArray();
       // P11 — each saved hit carries its card confidence so the worker can prefer a trustworthy listing when
       // two listings are the same physical course (aliases). Read-only; nothing is rewritten.
@@ -2373,7 +2375,7 @@ export class CourseCatalog implements DurableObject {
         const ids = new Set<string>();
         for (const x of sql.exec("SELECT id, name FROM courses WHERE key = ? OR substr(key, 1, ?) = ?", key, key.length + 1, `${key}~`).toArray() as any[]) if (CourseCatalog.nameResidue(x.name) === CourseCatalog.nameResidue(b.name)) ids.add(this.resolveId(x.id)); // the key drops other scripts: East is not West
         const al = String(b.name).trim().toLowerCase();
-        if (al.length >= 3) for (const x of sql.exec("SELECT id, aliases, where_txt FROM courses WHERE lower(COALESCE(aliases,'')) LIKE ? AND merged_into IS NULL LIMIT 20", `%${al.replace(/[%_]/g, "")}%`).toArray() as any[]) {
+        if (al.length >= 3) for (const x of sql.exec("SELECT id, aliases, where_txt FROM courses WHERE instr(lower(COALESCE(aliases,'')), ?) > 0 AND merged_into IS NULL LIMIT 20", al).toArray() as any[]) {
           let list: string[] = []; try { list = JSON.parse(x.aliases || "[]"); } catch { /* */ }
           const town = String(b.where || "").toLowerCase().replace(/[^a-z0-9]/g, ""), xt = String(x.where_txt || "").toLowerCase().replace(/[^a-z0-9]/g, "");
           if (list.some((v: any) => String(v).trim().toLowerCase() === al) && (!town || !xt || town === xt)) ids.add(this.resolveId(x.id));

@@ -66,7 +66,9 @@ export function applyRows(tees: Tee[], lines: Line[]): ("par" | "handicap")[] {
         const same = t.holes!.every((h, k) => !v[k] || Number(h[f]) === v[k]);
         t.holes = t.holes!.map((h, k) => { const { [f]: _o, ...o } = h.byCat?.F || {}, F = same ? o : { ...o, [f]: kind === "par" ? clampPar(v[k]) || h.par : v[k] }, { byCat: _b, ...r } = h; return Object.keys(F).length ? { ...r, byCat: { ...(h.byCat || {}), F } } : r; }); } });
     // "Blue/White Par" and "Ladies Par": the only par the card prints for the red tee is the one that says ladies, so that is the red tee's par.
-    if (kind === "par" && !left.includes("par")) for (const t of tees) if (t.holes!.every((h) => !clampPar(h.par) && clampPar(h.byCat?.F?.par))) t.holes = t.holes!.map((h) => { const { par, ...o } = h.byCat.F, { byCat: _b, ...r } = h; return { ...r, par, ...(Object.keys(o).length ? { byCat: { ...h.byCat, F: o } } : {}) }; });
+    if (kind === "par" && !left.includes("par")) for (const t of tees) if (!sc.some((q) => q && !q.cat && (!q.tees || q.tees.includes(t.name))) /* (a row of its own that could not be read is not a row it does not have) */ && t.holes!.every((h) => !clampPar(h.par) && clampPar(h.byCat?.F?.par))) t.holes = t.holes!.map((h) => { const { par, ...o } = h.byCat.F, { byCat: _b, ...r } = h; return { ...r, par, ...(Object.keys(o).length ? { byCat: { ...h.byCat, F: o } } : {}) }; });
+    // The same for stroke indexes, where the other tees have a row that names them ("Blue/White Hdcp", "Gold Hdcp", "Ladies' Hdcp"): the red tee's only one is the ladies'.
+    if (kind === "handicap" && own.size && !left.includes("handicap")) for (const t of tees) if (!own.has(t.name) && !sc.some((q) => q && !q.cat && !q.tees) && t.holes!.every((h) => !h.si && h.byCat?.F?.si)) t.holes = t.holes!.map((h) => { const { si, ...o } = h.byCat.F, { byCat: _b, ...r } = h; return { ...r, si, ...(Object.keys(o).length ? { byCat: { ...h.byCat, F: o } } : {}) }; });
   }
   return left;
 }

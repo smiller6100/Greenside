@@ -298,7 +298,7 @@ async function run() {
   const sMg = await openEvent("MG", { mode: "both", teamSize: 4, capacity: 3, waitlist: true });
   const t1 = await call("MG", "create", { idemKey: "t1", mgmtSecret: "m1", kind: "team", teamName: "Falcons", golfers: [golfer("Amy"), golfer("Ben")], signupSecret: sMg });
   await call("MG", "create", { idemKey: "t2", mgmtSecret: "m2", kind: "individual", golfers: [golfer("Zoe")], signupSecret: sMg });
-  ok((await call("MG", "list", { search: "falcon" })).total === 1, "A.2c: search matches a team name");
+  ok((await call("MG", "list", { search: "falcon" })).total === 1, "A.2c: search matches a team name"); ok((await call("MG", "list", { search: "a team name that is a good deal longer than fifty characters" })).total === 0, "A.2c: a long search finds nothing, and does not fail");
   ok((await call("MG", "list", { search: "zoe" })).total === 1, "A.2c: search matches a golfer name");
   ok((await call("MG", "list", { status: "registered" })).total === 2, "A.2c: status filter");
   // corrections (occupied = 3 of 3 now: Amy, Ben, Zoe)

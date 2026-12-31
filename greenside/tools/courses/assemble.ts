@@ -19,6 +19,7 @@ const whole = (v: (string | null)[]) => v.every((x) => x != null);
 
 /** One reading as a card. null and why: there is nothing in it that could be given to a course. */
 export function assemble(r: Read, at: Place, x: { town?: string; state?: string; site?: string } = {}): { card: ClubCard & { by: "reader"; certain: [number, number]; ask: Ask[] } | null; why?: string } {
+  if (!at.name.trim()) return { card: null, why: "the map gives this course no name" };
   if (!r.rows.length) return { card: null, why: "nothing could be read" };
   const doubt = r.todo.find((t) => /whose card|which course|which nine|sets of holes|is this the card/.test(t)); if (doubt) return { card: null, why: doubt };
   const ask: Ask[] = [], names = [...new Set(r.rows.map((q) => q.layout || ""))]; let sure = 0, all = 0;
@@ -35,7 +36,7 @@ export function assemble(r: Read, at: Place, x: { town?: string; state?: string;
     const lines: any[] = [], tn = tees.map((t) => t.name);
     for (const q of full) { if (q.kind === "yards") { if (q.tee && tn.includes(q.tee)) lines.push({ label: q.tee, kind: "yards" }); continue; }
       const same = full.filter((o) => o.kind === q.kind), scope = labelScope(q.label, tn), twin = same.find((o) => o !== q && o.who === "unsaid" && o.values.join() === q.values.join()), word = q.kind === "par" ? "Par" : "Handicap", who = scope.tees.length ? `${scope.tees.join("/")} ${word}` : `${NAME[q.who || ""] ?? ""} ${word}`.trim();
-      if (q.who === "unsaid" && !scope.tees.length && same.length > 1 && !(twin && same.length === 2)) { all += q.values.length; ask.push({ ...l, row: q.label || word, what: WHAT[q.kind], why: "the card does not say for whom", read: q.values.map((v) => v ?? "?").join(" ") }); continue; }
+      if (q.who === "unsaid" && !scope.tees.length && same.length > 1 && !(twin && same.length === 2)) { all += q.values.length; ask.push({ ...l, row: q.label || word, what: WHAT[q.kind], why: "the card does not say for whom", read: q.values.map((v) => v ?? "?").join(" ") }); if (q.kind === "par" && same.every((o) => o === q || o.who === "women")) lines.push({ label: word, kind: "par", values: q.values.map(() => "0").join(" ") }); /* it is there, and open: the ladies' par beside it is not everybody's */ continue; }
       if (twin && full.indexOf(twin) < full.indexOf(q)) continue;                                // the same row printed twice
       const v = put(q, { row: who }), zero = v.split(" ").includes("0"); lines.push({ label: who, kind: q.kind, ...(q.kind === "handicap" && zero ? {} : { values: v }), ...(q.kind === "handicap" && zero ? { open: true } : {}) }); }
     for (const t of r.ratings) if (t.sure !== "high") ask.push({ ...l, ...(t.tee ? { tee: t.tee } : {}), what: "rating", read: `${t.rating}/${t.slope}`, why: t.tee ? (t.who ? "not certain" : "the card does not say for whom") : "which tee is this?" });

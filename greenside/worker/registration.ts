@@ -607,8 +607,8 @@ export class RegStore {
     const where: string[] = []; const args: any[] = [];
     if (opts.status) { where.push("r.status = ?"); args.push(opts.status); }
     if (opts.search && opts.search.trim()) {
-      const like = "%" + opts.search.trim().toLowerCase().replace(/[%_]/g, (m) => "\\" + m) + "%";
-      where.push("(LOWER(COALESCE(r.team_name,'')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM golfer g2 WHERE g2.reg_id=r.id AND LOWER(g2.name) LIKE ? ESCAPE '\\'))");
+      const like = opts.search.trim().toLowerCase(); // (instr, not LIKE: a LIKE pattern may not be longer than 50 bytes)
+      where.push("(instr(LOWER(COALESCE(r.team_name,'')), ?) > 0 OR EXISTS (SELECT 1 FROM golfer g2 WHERE g2.reg_id=r.id AND instr(LOWER(g2.name), ?) > 0))");
       args.push(like, like);
     }
     const w = where.length ? " WHERE " + where.join(" AND ") : "";

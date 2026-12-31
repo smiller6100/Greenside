@@ -68,6 +68,9 @@ console.log("D2. greens and tees from the aerial photograph");
   ok(r.placed.filter((p) => away(p) < 30).length === 18, `all 18 are found on them (${r.placed.filter((p) => away(p) < 30).length})`); const air1 = r.placed.filter((p) => yd(p.greenC, first.c) > 1); ok(air1.length >= 17 && air1.every((p) => !p.prop.sure && /aerial photograph of 2022/.test(p.prop.why[0])), "none of them is called sure: a person looks at each, and is told why");
   ok(withAerial(blind, null) === blind, "a course without any stays as it is"); }
 
+console.log("D3. only some of the fairways are drawn");
+{ const some = { ...blind, fairways: blind.fairways.filter((_, i) => i % 2) }, right = (g) => placeHoles(g, [], CARD).placed.filter((p) => away(p) < 30).length, [a, b, c] = [right(blind), right(some), right({ ...blind, fairways: [] })]; ok(a === 18 && b >= c && b >= 14, `they do not lead it astray (all ${a}, every other one ${b}, none ${c} of 18)`); }
+
 console.log("E. the server");
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, process.env.WORKER || "worker_bundle.mjs"), compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: Object.fromEntries([...readFileSync(join(ROOT, "wrangler.jsonc"), "utf8").matchAll(/"name":\s*"(\w+)",\s*"class_name":\s*"(\w+)"/g)].map((m) => [m[1], { className: m[2], useSQLite: true }])),

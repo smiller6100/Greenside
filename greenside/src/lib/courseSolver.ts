@@ -30,7 +30,7 @@ export const SOLVE = { SIG0: 6.3, SIGP: 0.026, WALK: [[15, 1.6], [30, 0.5], [60,
   OFF: 0.045, BEND: 0.9, OVER: 3, REF: 5, LINE: 3, MISS: 11, TEE_TWICE: 3, HOUSE: 1.2, CROSS: 2.5, SIDE: 1.5, BEAM: 6000, BEAM_OTHER: 1500, CANDS: 90, CAP: 30 };
 const SHY = [0.6, 1.5, 4];
 /** From this lead over the next best round a hole is called sure, where the round as a whole fits (its cost for each hole at most FIT_SURE). */
-export const MARGIN_SURE = 6, FIT_SURE = 3, FIT_MAX = 6;
+export const MARGIN_SURE = 6, FIT_SURE = 3, FIT_MAX = 6, FAIRWAY_DOUBT = 2.4, FAIRWAY_RATIO = 2.2;
 
 const interp = (tab: [number, number][], x: number) => { if (x <= tab[0][0]) return tab[0][1]; for (let i = 1; i < tab.length; i++) if (x <= tab[i][0]) { const [a, b] = tab[i - 1], [c, d] = tab[i]; return b + ((x - a) / (c - a)) * (d - b); } return tab[tab.length - 1][1] + (x - tab[tab.length - 1][0]) / 400; };
 const inside = (p: P, r: P[]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < ((r[j][0] - r[i][0]) * (p[1] - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
@@ -155,6 +155,12 @@ type Opt = { fix?: Record<number, string>; quick?: boolean };
 export function solveCourse(x: SolveInput, ready?: Ground, opt?: Opt): Solved { const s = solving(x, ready, opt); for (;;) { const r = s.next(); if (r.done) return r.value; } }
 /** The same work in pieces of a fraction of a second (each `yield` is a place to let a screen breathe). */
 export function* solving(x: SolveInput, ready?: Ground, opt?: Opt): Generator<void, Solved> {
+  const r = yield* solveOn(x, ready, opt); if (!r.ok || r.fit <= FAIRWAY_DOUBT || !x.fairways?.length) return r;
+  // Where only some of the fairways are drawn, a hole without one looks wrong and the whole round is led astray. When the scorecard fits badly with them and
+  // much better without, they are left out, and then nothing is called sure. (Measured on real courses with half their fairways hidden: docs/review/p17/README.md.)
+  const bare = yield* solveOn({ ...x, fairways: [] }, undefined, opt); return bare.ok && r.fit > bare.fit * FAIRWAY_RATIO ? { ...bare, sure: 0, holes: bare.holes.map((h) => ({ ...h, sure: false })) } : r;
+}
+function* solveOn(x: SolveInput, ready?: Ground, opt?: Opt): Generator<void, Solved> {
   const none = (reason: string): Solved => ({ ok: false, reason, cost: 0, fit: 0, holes: [], sure: 0, unusedGreens: [] }), N = x.card.length;
   if (N < 9 || x.card.some((h) => !h.yards.some((y) => y > 40))) return none("The scorecard has no distance for every hole.");
   const gd = ready || prepareGround(x), greens = gd.x.greens; if (greens.length > 96) return none("Too many greens for one course: choose its ground first.");
