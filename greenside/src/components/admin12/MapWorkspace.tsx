@@ -212,7 +212,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const moved = useRef(false);
   // A row that comes or goes above or below the map (a hint, "Draft saved") makes it a little taller or shorter. Once work has begun the
   // ground stays where it is on the screen: it is neither fitted again nor centred again, so the next point lands where it is tapped.
-  // Opening a hole brings its own tools with it: that is still the same framing.
+  // Opening a hole brings its own tools with it: that is still the same framing, until the map is touched.
   const lastSize = useRef(size), working = hist.length > 1 || draw.length > 0;
   useLayoutEffect(() => { const was = lastSize.current, dh = size.h - was.h; lastSize.current = size; if (size.w === was.w && dh && Math.abs(dh) <= 160 && (moved.current || (working && !(lastFit.current && performance.now() - lastFit.current.at < 700)))) { moved.current = true; setCam((c) => { const y = dh / 2 / c.k; return { ...c, cx: c.cx + y * Math.sin(c.rot * D2R), cy: c.cy + y * Math.cos(c.rot * D2R) }; }); return; }
     const f = lastFit.current; if (f && !moved.current && !refit.current && size.w > 100) fitTo(f.pts, f.rot, f.course, f.top); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [size.w, size.h]);
@@ -361,6 +361,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   // arrives and moves the map during the press, the tap is not taken for a drag and its point does not move with it.
   const pressed = (g: any, e: { clientX: number; clientY: number }) => { const dx = e.clientX - g.at.x, dy = e.clientY - g.at.y; return { dx, dy, x: g.start.x + dx, y: g.start.y + dy }; };
   const onDown = (e: React.PointerEvent) => {
+    if (lastFit.current) lastFit.current.at = -Infinity; // from the first touch on, the ground stays where the person sees it
     const p = local(e), at = { x: e.clientX, y: e.clientY }; ptrs.current.set(e.pointerId, p);
     try { svgRef.current?.setPointerCapture(e.pointerId); } catch { /* */ }
     if (ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; gest.current = { type: "pinch", d: Math.hypot(a.x - b.x, a.y - b.y), ang: Math.atan2(b.y - a.y, b.x - a.x), cam }; setLive(null); return; }
@@ -704,6 +705,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
           <More id="mw-more" label="More map actions" items={[
             dirty > 0 ? { label: "Publish verified", icon: <Check size={16} aria-hidden />, off: !!busy || !!stale, on: () => void publish(true) } : { label: view?.saved?.verified ? "Re-verify" : "Verify", icon: <Check size={16} aria-hidden />, off: !!busy || !view?.saved, on: () => void save({}, true) },
             { label: "History", icon: <History size={16} aria-hidden />, off: !!busy || !view?.location, on: () => void openHistory() },
+            cur && cardHoles.length > 0 && holePts(cur).length > 0 && { label: `Build hole ${cur.ref} again`, icon: <Sparkles size={16} aria-hidden />, off: !!busy || !!stale, on: () => void build(cur.ref, { redo: true }), id: "mw-rebuild" },
             { label: "OpenStreetMap courses here", icon: <RefreshCw size={16} aria-hidden />, off: !!busy || !view?.location, on: () => void loadOsm() },
             hasLoc && { label: "Course location", icon: <MapPin size={16} aria-hidden />, off: locEdit, on: () => { setLocEdit(true); setSelHole(null); }, id: "mw-loc-edit" },
             { label: "Map diagnostics", icon: <Activity size={16} aria-hidden />, on: () => setDiag(true), id: "mw-diag-open" },
@@ -931,7 +933,6 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
                   {tool === "teept" && <select className="mw-teesel" aria-label="Tee set to place" value={teeSel} onChange={(e) => setTeeName(e.target.value)}>{teeNames.map((n) => <option key={n} value={n}>{n}</option>)}</select>}
                   {tool === "teept" && cur.teePts[teeSel] && <button className="mw-tool del" onClick={() => commit(patch(cur.uid, (h) => { const t = { ...h.teePts }; delete t[teeSel]; return { ...h, teePts: t }; }))}><Trash2 size={15} /> Remove {teeSel} point</button>}
                 </>}
-                {tool === "move" && !sel && cardHoles.length > 0 && holePts(cur).length > 0 && <button className="mw-tool" disabled={!!busy || !!stale} onClick={() => void build(cur.ref, { redo: true })} data-testid="mw-rebuild"><RefreshCw size={15} /> Rebuild hole</button>}
                 {tool === "move" && !sel && <button className="mw-tool del" onClick={() => void removeHole()}><Trash2 size={15} /> Remove hole</button>}
                 {drawing && <><button className="mw-tool go" disabled={draw.length < (tool === "line" ? 2 : tool === "bunker" || tool === "water" || tool === "fairway" ? 1 : 3)} onClick={finishDraw}><Check size={15} /> Finish {TOOL_LABEL[tool].toLowerCase()}</button><button className="mw-tool" onClick={() => { setDraw([]); setTool("move"); }}><X size={15} /> Cancel</button></>}
                 {tool === "move" && sel && <button className="mw-tool del" onClick={deleteSel}><Trash2 size={15} /> {sel.v != null ? "Remove point" : sel.kind === "line" ? "Select a point to remove" : sel.kind === "mark" ? "Delete mark" : `Delete ${TOOL_LABEL[sel.kind as Tool].toLowerCase()}`}</button>}
