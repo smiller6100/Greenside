@@ -9,6 +9,7 @@
 // /tmp/qrtools copy). Build dist + worker_bundle first:
 //   npx vite build  &&  npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node a2f_a11y.mjs
+import { seedCourse } from "./worker/_seed.mjs";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 // STATS-CI: playwright (pinned devDependency) and ws resolve from greenside/node_modules on CI; the sandbox's
@@ -112,6 +113,7 @@ const SAMA = { id: SAM.accountId, secret: SAM.secret, name: "Sam Miller", userna
 const PARS = [4, 5, 4, 3, 4, 4, 5, 4, 4, 4, 5, 4, 3, 4, 4, 5, 4, 4];
 const card = PARS.map((par, i) => ({ num: i + 1, par, yards: par === 3 ? 170 : 380, si: i + 1 }));
 // everyday round (real GolfRound DO): Sam scoring p1, a few holes in.
+await seedCourse(mf, { name: "Pinecrest National GC", where: "Hartland, WI", lat: 43.06, lng: -88.1, holes: card }); // the course the admin screens open
 const made = await post("/api/round", null, { name: "Saturday Round", courseName: "Pinecrest National GC", lat: 43.06, lng: -88.1, teeName: "White", players: [{ id: "p1", name: "Sam Miller", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
 const RCODE = made.code;
 const roundInit = { [`gs:me:${RCODE}`]: "p1", [`gs:claimed:${RCODE}`]: "1", [`gs:creator:${RCODE}`]: "1", [`gs:admin:${RCODE}`]: made.adminToken };
