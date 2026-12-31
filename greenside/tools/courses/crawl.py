@@ -165,7 +165,7 @@ class Net:
         """The site wants to be left alone: for the rest of this run, and the next ones until then."""
         self.shut[host] = why; self.s.q("INSERT INTO host(host,state,why,next) VALUES(?,'shut',?,?) ON CONFLICT(host) DO UPDATE SET state='shut', why=excluded.why, next=excluded.next", host, why, now() + int(seconds)); raise Refused(why)
     def raw(self, url, head=None):
-        address(url); u = urlparse(url); host = u.hostname
+        address(url); u = urlparse(url); host = asked = u.hostname
         if self.hosts is not None and host not in self.hosts:
             also = host.removeprefix("www.") if host.startswith("www.") else "www." + host       # the same site under its other usual name
             if also not in self.hosts: raise Barred(host)
@@ -191,6 +191,7 @@ class Net:
                 self.had[host] = self.had.get(host, 0) + len(data); return code, hd, data, r.geturl()
         except urllib.error.HTTPError as e:
             code = e.code; body = b"" if code == 304 else (e.read(20000) or b""); hd = dict((k.lower(), v) for k, v in (e.headers or {}).items()); ra = hd.get("retry-after", "")
+            if asked != host and code in (301, 302, 303, 307, 308) and urlparse(urljoin(url, hd.get("location", ""))).hostname == asked: raise Barred(asked)      # it only answers under the name that may not be opened from here
             if code == 429 or (code == 503 and ra): self.shutting(host, f"the site asks to come back later ({code})", min(max(int(ra) if ra.isdigit() else 0, DAY), 30 * DAY))
             return code, hd, body, url
         except (urllib.error.URLError, OSError, ssl.SSLError, socket.timeout, http.client.HTTPException, ValueError) as e:
@@ -365,14 +366,15 @@ def render(net, url):
 
 def visit(store, net, c, use_render=False):
     """One course. Returns (state, why). Everything found is kept as it is found, so an interruption loses nothing."""
-    site = c["site"]
+    site = c["site"]; src = c.get("src") or site
     if not site: return "no-website", ""
     if not club_site(site): return "not-the-club", urlparse(site).hostname or site[:80]
     todo, seen, found, good, trouble, title = [(100, site, "", False)], set(), set(), "", [], ""
-    known = [(9.5, d["url"], d["words"] or "", d["kind"] == "image") for d in store.q("SELECT * FROM doc WHERE course=? AND source=? AND gone IS NULL", c["id"], site)]   # where its card was the last time: asked again, after the front door
-    pages = docs = 0
+    known = [(9.5, d["url"], d["words"] or "", d["kind"] == "image") for d in store.q("SELECT * FROM doc WHERE course=? AND source=? AND gone IS NULL", c["id"], src)]   # where its card was the last time: asked again, after the front door
+    pages = docs = 0; front_host = ""
     while todo and pages < PAGES and docs < DOCS:
         todo.sort(key=lambda x: -x[0]); score, url, said, pic = todo.pop(0)
+        if front_host and url.startswith("http://") and urlparse(url).hostname == front_host: url = "https" + url[4:]
         if url in seen: continue
         seen.add(url)
         if pages and not club_site(url): continue
@@ -381,6 +383,8 @@ def visit(store, net, c, use_render=False):
             if not pages: raise                      # the front door is closed
             trouble.append((type(e).__name__, str(e), url, score)); continue
         if kind == "gone":
+            root = urljoin(url, "/")
+            if not pages and root not in seen: todo.append((100, root, "", False)); continue        # a page that moved: the site's front door, which has to say itself that it is this club
             if not pages: raise Down("its address does not exist any more (404)")
             old = store.q("SELECT * FROM doc WHERE course=? AND url=? AND gone IS NULL", c["id"], url)
             if old: store.q("UPDATE doc SET gone=? WHERE course=? AND url=?", now(), c["id"], url)
@@ -388,8 +392,9 @@ def visit(store, net, c, use_render=False):
         if kind in ("pdf", "image"):
             if score < 9: continue
             if kind == "image" and len(store.body(sha)) < 15000: continue        # a button that says "scorecard"
-            docs += 1; found.add(url); record(store, c["id"], url, sha, kind, site, said); continue
+            docs += 1; found.add(url); record(store, c["id"], url, sha, kind, src, said); continue
         if kind != "html": continue
+        if not pages and final.startswith("https:"): front_host = urlparse(final).hostname
         pages += 1; html = store.body(sha).decode("utf-8", "replace"); soup = BeautifulSoup(html, "html.parser"); text = soup.get_text(" ", strip=True)
         if use_render and len(text) < 400 and len(html) > 2000:
             try: data = render(net, final)
@@ -407,7 +412,7 @@ def visit(store, net, c, use_render=False):
             if pages > 1: todo += [(x[0], *x[1:]) for x in links(*front)]
             todo += known
         name = " ".join((soup.title.get_text(" ") if soup.title else "").split())[:80]; said = " | ".join(x for x in (said, name) if x)
-        if has_card_table(soup): docs += 1; found.add(url); record(store, c["id"], url, sha, "html", site, said)
+        if has_card_table(soup): docs += 1; found.add(url); record(store, c["id"], url, sha, "html", src, said)
         if any(str(m.get("name") or "").lower() == "robots" and "nofollow" in str(m.get("content") or "").lower() for m in soup.find_all("meta")): continue
         for x in links(soup, final):
             same = urlparse(x[1]).hostname == urlparse(final).hostname
@@ -438,11 +443,14 @@ def one(store, net, c, use_render):
     t, best = c["tries"] or 0, None; c["place"] = json.loads(c.get("place") or "null")
     for x in json.loads(c.get("cands") or "null") or [{"url": c["site"], "from": c["said"]}]:
         c.update(site=x["url"], sure=x.get("from") in ("OpenStreetMap", "a person") and not c.get("twin"), proof="")
-        try: state, why = visit(store, net, c, use_render)
-        except Refused as e: state, why = "needs-permission", str(e)
-        except Barred as e: state, why = "not-allowed-here", str(e)
-        except Down as e: state, why = "unavailable", str(e)
-        except Exception as e: state, why = "unavailable", f"{type(e).__name__}: {str(e)[:120]}"
+        for site in dict.fromkeys(("https" + x["url"][4:] if x["url"].startswith("http://") and not LOCAL else x["url"], x["url"])):      # an old http address: the safe one first
+            c.update(site=site, src=x["url"])
+            try: state, why = visit(store, net, c, use_render)
+            except Refused as e: state, why = "needs-permission", str(e)
+            except Barred as e: state, why = "not-allowed-here", str(e)
+            except Down as e: state, why = "unavailable", str(e)
+            except Exception as e: state, why = "unavailable", f"{type(e).__name__}: {str(e)[:120]}"
+            if state != "unavailable": break
         if best is None or RANK.index(state) < RANK.index(best[0]): best = (state, why, x, c["proof"])
         if state not in ("unavailable", "not-confirmed", "not-the-club", "no-website", "not-allowed-here"): break
     state, why, x, proof = best; t = t + 1 if state == "unavailable" else 0; store.q("UPDATE course SET site=?, said=?, proof=? WHERE id=?", x["url"], x.get("from", ""), proof, c["id"])

@@ -1,0 +1,17 @@
+# The course data engine (tools/courses). Development machine and its own CI gate only; nothing here is part of the app or the Worker.
+# Tesseract 5 comes from the system. Exact versions: a reading has to be the same tomorrow.
+beautifulsoup4==4.15.0
+joblib==1.6.0
+numpy==2.6.0
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+osmium==4.4.0
+pdfplumber==0.11.11
+pillow==13.0.0
+playwright==1.66.1
+pypdfium2==5.16.1
+rapidocr-onnxruntime==1.2.3
+rasterio==1.5.2
+scikit-learn==1.10.0
+scipy==1.18.1
+shapely==2.2.0

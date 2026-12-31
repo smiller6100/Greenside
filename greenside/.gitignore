@@ -56,3 +56,4 @@ golf9_bundle.mjs
 # scratch project of worker/typecheck_baseline_test.mjs (removed when it ends)
 .typecheck-probe-*/
 .test-site-orig/
+__pycache__/

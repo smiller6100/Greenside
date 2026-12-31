@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """crawl.py against websites made up here, on this machine. No outside request. Run: python3 tools/courses/test_crawl.py (needs beautifulsoup4)"""
-import gzip, json, os, subprocess, sys, tempfile, threading, time
+import io, gzip, json, os, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE)); sys.dont_write_bytecode = True
@@ -60,6 +60,18 @@ with tempfile.TemporaryDirectory() as t:
     ok("/private/scorecard.pdf" not in paths("good"), "a closed folder is not opened"); ok("/f/card.pdf" in d[U("good", "/f/card.pdf")]["url"] and "card.pdf" in r["late"]["why"], "a card that is refused is not 'no card'"); ok(all(a[3] == crawl.AGENT for a in asked), "it says its name")
     x = [a[0] for a in asked if a[1] == IP["slow"]]; ok(len(x) == 3 and all(b - a > 0.95 for a, b in zip(x[1:], x[2:])), f"the distance the site asks for: {[round(b - a, 2) for a, b in zip(x, x[1:])]}")
     s, r = go(); ok(not asked, f"nothing is due: nothing is asked: {asked[:3]}")
+    # an address that moved, an old http address, and a site that answers only under a name that is shut
+    setup(); put("good", "/old/page"); W.pop((IP["good"], "/old/page")); s9 = crawl.Store(t / "w9"); net = crawl.Net(s9, set(IP.values()), 0.02); c0 = lambda name, u: {"id": "osm_x", "name": name, "site": u, "cands": None, "said": "OpenStreetMap", "tries": 0, "sure": True}
+    w = crawl.visit(s9, net, c0("Oak Hollow Golf Course", U("good", "/old/page"))); ok(w[0] == "collected", f"the page is gone, the club is not: its front door is asked: {w}"); w = crawl.visit(s9, net, c0("Cedar Ridge Golf Club", U("good", "/old/page"))); ok(w[0] == "not-confirmed", f"and the front door has to say itself whose it is: {w}")
+    tried, real, crawl.LOCAL = [], crawl.visit, False
+    def fake(st, n, c, r=False): tried.append(c["site"]); raise crawl.Down("silent") if c["site"].startswith("https") else crawl.Refused("no")
+    crawl.visit = fake; w = crawl.one(s, net, {**c0("X", "http://club.example/"), "cands": '[{"url": "http://club.example/", "from": "OpenStreetMap"}]'}, False); crawl.visit, crawl.LOCAL = real, True; ok(tried == ["https://club.example/", "http://club.example/"] and w[0] == "needs-permission", f"an old http address: the safe one first, then the one that was given: {tried, w}")
+    import urllib.error, email.message; hd = email.message.Message(); hd["Location"] = "https://www.club.example/robots.txt"
+    def back(req, timeout=0): raise urllib.error.HTTPError(req.full_url, 301, "moved", hd, io.BytesIO(b""))
+    n2 = crawl.Net(crawl.Store(t / "w10"), {"club.example"}, 0); n2.open = back
+    try: n2.rules("https://www.club.example/"); w = "answered"
+    except crawl.Barred as e: w = f"barred {e}"
+    ok(w == "barred www.club.example", f"only the name without www may be opened, and it sends back to the other: not allowed from here, not broken: {w}")
     s.q("UPDATE course SET next=0"); s.q("UPDATE host SET at=0"); s, r = go(); ok(sum(a[4] is not None for a in asked) >= 4 and s.q("SELECT count(*) n FROM doc WHERE was IS NOT NULL")[0]["n"] == 0, "asked again: only whether it changed")
     s.q("UPDATE course SET next=0"); put("good", "/f/card.pdf", kind="application/pdf", body=PDF + b" new"); put("slow", "/s.pdf", 404); W.pop((IP["slow"], "/s.pdf")); s, r = go(); x = s.q("SELECT * FROM doc WHERE url=?", U("good", "/f/card.pdf"))[0]; ok(x["was"] and s.body(x["was"]) == PDF and s.body(x["sha"]) == PDF + b" new", "a changed card: both are kept"); ok(r["slow"]["state"] == "unavailable" and r["slow"]["good"], f"a card that is gone is not 'no scorecard': {r['slow']['state']}")
     for i in range(3): s.q("UPDATE course SET next=0 WHERE id='osm_broken'"); s.q("UPDATE host SET at=0"); s, r = go("--only", "osm_broken")

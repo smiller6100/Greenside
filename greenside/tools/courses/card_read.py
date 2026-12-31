@@ -29,8 +29,8 @@ SKIP = re.compile(r"\b(attest|scorer|date|marker|player|initials|signature|time|
 
 
 class W:  # a word and its place
-    __slots__ = ("x0", "x1", "y0", "y1", "t")
-    def __init__(s, x0, x1, y0, y1, t): s.x0, s.x1, s.y0, s.y1, s.t = x0, x1, y0, y1, t
+    __slots__ = ("x0", "x1", "y0", "y1", "t", "cut")
+    def __init__(s, x0, x1, y0, y1, t, cut=False): s.x0, s.x1, s.y0, s.y1, s.t, s.cut = x0, x1, y0, y1, t, cut     # cut: a piece of a longer string, its place is an estimate
     @property
     def x(s): return (s.x0 + s.x1) / 2
     @property
@@ -38,6 +38,26 @@ class W:  # a word and its place
 
 
 # ---- the pages of a document, as words with places
+def cell_text(td):
+    """What a cell shows. <b>B</b>lack is one word; two paragraphs are two."""
+    out = []
+    for x in td.descendants:
+        if getattr(x, "name", None) in ("br", "p", "div", "li", "tr", "td", "table", "h1", "h2", "h3", "h4", "sup", "sub"): out.append(" ")
+        elif isinstance(x, str) and type(x).__name__ == "NavigableString": out.append(str(x))
+        if getattr(x, "name", None) is None and x.parent.name in ("p", "div", "li", "sup", "sub"): out.append(" ")
+    return re.sub(r"\s+", " ", "".join(out)).strip()
+
+
+def initials(ws):
+    """"B LACK": a large first letter and small capitals are one word."""
+    out = []
+    for w in ws:
+        i = next((i for i, a in enumerate(out) if re.fullmatch(r"[A-Z]", a.t) and not (w.t.islower() and a.t in "AI") and abs(a.y1 - w.y1) < 0.3 * (a.y1 - a.y0) and -0.15 * (a.y1 - a.y0) <= w.x0 - a.x1 < 0.3 * (a.y1 - a.y0)), None) if re.fullmatch(r"[A-Z]{2,}|[a-z]{2,}", w.t) else None
+        if i is None: out.append(w)
+        else: a = out[i]; out[i] = W(a.x0, w.x1, min(a.y0, w.y0), w.y1, a.t + w.t)       # the file may have other words between the two
+    return out
+
+
 def html_pages(data):
     from bs4 import BeautifulSoup
     out = []
@@ -51,7 +71,7 @@ def html_pages(data):
                 span, down = int(td.get("colspan") or 1) if str(td.get("colspan") or 1).isdigit() else 1, int(td.get("rowspan") or 1) if str(td.get("rowspan") or 1).isdigit() else 1
                 for i in range(span):
                     for j in range(1, min(down, 30)): carry[(r + j, c + i)] = True
-                s = td.get_text(" ", strip=True)
+                s = cell_text(td)
                 if s: ws.append(W(c * 100 + 10, (c + span) * 100 - 10, r * 100 + 10, r * 100 + 90, s))
                 c += span
         if ws: out.append(ws)
@@ -63,7 +83,7 @@ def pdf_pages(data):
     out = []
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         for p in pdf.pages[:6]:
-            out.append([W(w["x0"], w["x1"], w["top"], w["bottom"], w["text"]) for w in p.extract_words(x_tolerance=1.5, y_tolerance=2, keep_blank_chars=False)])
+            out.append(initials([W(w["x0"], w["x1"], w["top"], w["bottom"], w["text"]) for w in p.extract_words(x_tolerance=1.5, y_tolerance=2, keep_blank_chars=False)]))
     return out
 
 
@@ -89,7 +109,7 @@ def level(im):
     k = max(1.0, min(4.0, 3000 / im.width)); g = cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2GRAY); g = cv2.resize(g, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC) if k != 1 else g; H, w = g.shape; rule = np.zeros_like(g)
     for x in (g, 255 - g):
         e = cv2.adaptiveThreshold(x, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 31, 8)
-        rule |= cv2.dilate(cv2.morphologyEx(e, cv2.MORPH_OPEN, np.ones((1, max(9, w // 22)), np.uint8)), np.ones((3, 1), np.uint8)); rule |= cv2.dilate(cv2.morphologyEx(e, cv2.MORPH_OPEN, np.ones((max(9, H // 16), 1), np.uint8)), np.ones((1, 3), np.uint8))
+        rule |= cv2.dilate(cv2.morphologyEx(e, cv2.MORPH_OPEN, np.ones((1, max(9, w // 22)), np.uint8)), np.ones((3, 1), np.uint8)); rule |= cv2.dilate(cv2.morphologyEx(e, cv2.MORPH_OPEN, np.ones((max(9, H // 9), 1), np.uint8)), np.ones((1, 3), np.uint8))
     bg = cv2.medianBlur(cv2.medianBlur(g, max(5, H // 45 | 1)), 51); f = g.astype(int); bg = bg.astype(int)
     n = np.where(bg < 128, 255 - np.clip((f - bg) * 255 // np.maximum(1, 255 - bg), 0, 255), np.clip(f * 255 // np.maximum(1, bg), 0, 255)).astype(np.uint8); n[rule > 0] = 255
     return Image.fromarray(n), k
@@ -112,7 +132,7 @@ def ocr_boxes(im, k, boxes):
     from PIL import Image
     pitch, tall = 300, 72; strip = Image.new("L", (pitch * len(boxes) + 60, tall + 60), 255)
     for i, b in enumerate(boxes):
-        x0, y0, x1, y1 = (v * k for v in b); c = im.crop((max(0, int(x0)), max(0, int(y0)), min(im.width, int(x1)), min(im.height, int(y1))))
+        x0, y0, x1, y1 = (v * k for v in b); x0, y0 = max(0, int(x0)), max(0, int(y0)); c = im.crop((x0, y0, max(x0, min(im.width, int(x1))), max(y0, min(im.height, int(y1)))))
         if c.width > 5 and c.height > 5: q = min(tall / c.height, (pitch - 90) / c.width); strip.paste(c.resize((max(4, int(c.width * q)), max(4, int(c.height * q))), 3), (30 + i * pitch, 30))
     got = defaultdict(list)
     for l in tess(strip, "--psm", "7", "-c", "tessedit_char_whitelist=0123456789", "tsv").splitlines()[1:]:
@@ -139,7 +159,7 @@ def split_glued(ws):
     out = []
     for w in ws:
         p = w.t.split()
-        if len(p) > 1 and all(NUM.match(x) for x in p): d = (w.x1 - w.x0) / len(p); out += [W(w.x0 + i * d, w.x0 + (i + 1) * d, w.y0, w.y1, x) for i, x in enumerate(p)]
+        if len(p) > 1 and all(NUM.match(x) for x in p): d = (w.x1 - w.x0) / len(p); out += [W(w.x0 + i * d, w.x0 + (i + 1) * d, w.y0, w.y1, x, True) for i, x in enumerate(p)]
         else: out.append(w)
     return out
 
@@ -370,34 +390,46 @@ def ratings(text):
 
 
 def read_doc(data, kind, name="", sha=""):
-    """One document: its rows with their methods, and its ratings."""
-    a = b = None; pics = []; txt = ""
-    if kind == "html": pa = html_pages(data); a = read_pages(pa); from bs4 import BeautifulSoup; txt = BeautifulSoup(data, "html.parser").get_text(" ")
-    if kind == "pdf":
-        pa = pdf_pages(data); a = read_pages(pa); txt = " ".join(" ".join(w.t for l in lines(p) for w in l["w"]) for p in pa)
-        if not a[0] and sum(len(p) for p in pa) > 40: a = None
-    if kind in ("pdf", "image"):
-        pics = pictures(data, kind); best = None; turned = [0] if a and a[0] else [0, 90, 270]
-        for turn in turned:
-            ims = [level(p.rotate(turn, expand=True) if turn else p) for p in pics]; got = [ocr_page(*i) for i in ims]
-            # whichever reading saw more of a header's numbers has it for both
-            hs = [max((all_heads(lines(split_glued(g[k]))) for k in range(2)), key=lambda h: sum(x["read"] for x in h)) for g in got]
-            for k in range(2):
-                pages = [g[k] for g in got]; r = read_pages(pages, None if a and a[0] else (lambda n, ims=ims: (lambda boxes: ocr_boxes(*ims[n], boxes))), hs)
-                full = sum(sum(x is not None for x in q["values"]) for q in r[0])
-                if best is None or full > best[0]: best = (full, r, " ".join(" ".join(w.t for l in lines(p) for w in l["w"]) for p in pages))
-            if best[0] >= 40: break
-        b = best[1]; txt = txt or best[2]
-    main, second = (a, b) if a and a[0] else (b, None); rows = []
-    if main is None: return {"rows": [], "unplaced": [], "ratings": ratings(txt), "methods": []}
-    for r in main[0]:
-        r = r if second is not None else mend(r); o = None
-        if second:                                      # the row of the other reading that is most like this one
-            c = [(sum(str(x) == str(y) for x, y in zip(r["values"], q["values"])), q) for q in second[0] if q["kind"] == r["kind"] and q["holes"] == r["holes"]]; c = max(c, key=lambda z: z[0], default=None); o = c[1]["values"] if c and c[0] >= len(r["values"]) * 0.5 else None
-        sure, why = judge(r, o)
-        rows.append({"kind": r["kind"], "label": r["label"], "holes": r["holes"], "values": r["values"], **{k: total(r, k) for k in ("out", "in", "tot")}, "sure": sure, **({"why": why} if why else {}), "extra": r["extra"],
-                     "from": {"document": name, "sha256": sha, "page": r["page"], "at": r["at"], "methods": (["text"] if main is a and a else ["ocr"]) + (["ocr"] if o else []) + (["one-engine-twice"] if main is b else [])}})
-    return {"rows": rows, "unplaced": [{"label": r["label"], "values": r["values"], "page": r["page"]} for r in main[1]], "ratings": ratings(txt), "methods": ["text+ocr"] if second else ["text"] if main is a else ["ocr"]}
+    """One document: its rows box by box, and its ratings."""
+    import card_grid as G
+    rows, rates, engines, words_ = [], [], set(), set(); note = lambda ws: words_.update(x for w in ws for x in re.findall(r"[a-z]{4,}", w.t.lower()))
+    if kind == "html":
+        for n, ws in enumerate(html_pages(data)):
+            for w in (ws, standing(ws)):
+                if not w: continue
+                hs = G.grid_of({"A": w})
+                if hs: got = G.read_grid({"A": w}, lambda b: {}, hs, n + 1); rows += got; engines.add("A")
+                if hs and got: break
+        from bs4 import BeautifulSoup
+        ws = [W(0, 1, i, i + 1, l) for i, l in enumerate(BeautifulSoup(data, "html.parser").get_text("\n", strip=True).split("\n"))]; note(ws); rates += G.rates({"A": ws}, [])
+    else:
+        text = pdf_pages(data) if kind == "pdf" else []
+        for n, im in enumerate(pictures(data, kind)):
+            a = text[n] if n < len(text) else []; got = []; hs = []; note(a)
+            for w, turned in ((a, False), (a and standing(a), True)):         # the document's own words, checked by reading the same boxes in the picture
+                if not w or got: continue
+                hs = G.grid_of({"A": w}); k = im.width / page_width(data, n) if hs else 1; flip = (lambda b: (b[1], b[0], b[3], b[2])) if turned else (lambda b: b)
+                if hs: got = G.read_grid({"A": w}, lambda bs: {"R": G.rapid_boxes(im, [tuple(v * k for v in flip(b)) for b in bs])}, hs, n + 1); engines |= {"A", "R"}
+            if got: rows += got; rates += G.rates({"A": a}, [r for r in got]); continue
+            best = None
+            if max(im.size) > 3000: im = im.resize((round(im.width * 3000 / max(im.size)), round(im.height * 3000 / max(im.size))), 3)
+            for turn in (0, 90, 270):                   # which way up: the second engine alone, quickly
+                p = G.upright(im.rotate(turn, expand=True) if turn else im); r = G.rapid_page(p); hs = G.grid_of({"R": r}); note(r); seen = sum(len(h["col"]) for h in hs); many = sum(len(re.findall(r"(?<!\d)\d{3}(?!\d)", w.t)) for w in r)
+                if best is None or (seen, many) > best[0]: best = ((seen, many), p, r)
+                if seen >= 9 or turn == 0 and len(r) < 8: break
+            (seen, many), p, r = best
+            if seen < 9 and many < 12: rates += G.rates({"R": r}, []); engines.add("R"); continue        # a cover, a drawing, the local rules: no card on this page
+            flat, k = level(p); words = {"R": r}; words["T11"], words["T6"] = ocr_page(flat, k); hs = []
+            engines |= {"T", "R"}
+            ask = lambda bs: {"T": ocr_boxes(flat, k, bs), "R": G.rapid_boxes(p, bs)}
+            if hs := G.grid_of(words, ask): got = G.read_grid(words, ask, hs, n + 1); rows += got
+            rates += G.rates(words, got)
+    return {"raw": rows, "rates": rates, "engines": sorted(engines), "words": sorted(words_)}
+
+
+def page_width(data, n):
+    import pypdfium2 as pdfium
+    return pdfium.PdfDocument(data)[n].get_width()
 
 
 def against_map(rows, holes):
@@ -422,40 +454,102 @@ def whose(text, own, others):
 
 
 def disagree(a, b):
-    """What two documents of one club say differently. Only rows that are sure on both sides count: a bad picture is not another card."""
-    out = []; sure = lambda d, k: [r for r in d["rows"] if r["kind"] == k and r["sure"] in ("agreed", "adds-up") and None not in r["values"]]
-    for k, much in (("par", 1), ("yards", 4)):
-        for y in sure(b, k):
-            m = [x for x in sure(a, k) if x["holes"] == y["holes"]]
-            if not m: continue
-            n, x = min(((sum(p != q for p, q in zip(x["values"], y["values"])), x) for x in m), key=lambda z: z[0]); half = len(y["values"]) // 2
-            if n < much: continue
-            if half == 9 and any(z["values"][9:] + z["values"][:9] == y["values"] for z in m): out.append(f"{k}: the two nines are the other way round"); break
-            if k == "par" or n <= half: out.append(f"{k} \"{y['label']}\": " + ", ".join(f"hole {h} {p} and {q}" for h, p, q in list(zip(x["holes"], x["values"], y["values"])) if p != q))
-    return list(dict.fromkeys(out))
+    """What two readings of cards of one club say differently at the same address (tee or golfers, hole). Only values both are certain of count."""
+    at = lambda rows: {(r["kind"], (r.get("tee") or "").lower() if r["kind"] == "yards" else r["who"], h): v for r in rows for h, v, s in zip(r["holes"], r["values"], r["sure"]) if s == "high" and (r["kind"] != "yards" or r["tee"])}; x, y = at(a), at(b); both = [k for k in x if k in y]; return both, [f"{k[0]} {k[1]} hole {k[2]}: {x[k]} and {y[k]}" for k in both if x[k] != y[k]]
 
 
-def one_course(docs, holes=None, own="", others=()):
-    """docs: [(bytes, kind, name, sha[, {words, dated}])]. The document with the most confirmed rows is the card, the newest first among those read about as
-    well; the others are compared with it, and what they say differently is for a person. A document of another course of the same site is never read."""
-    not_ours = [(d[2], o) for d in docs if len(d) > 4 and (o := whose(f"{d[2]} {d[4].get('words') or ''}", own, others))]; docs = [d for d in docs if d[2] not in {u for u, _ in not_ours}]; dated = {d[2]: d[4].get("dated") for d in docs if len(d) > 4}; docs = [d[:4] for d in docs]
+NOT_NAME = set("scorecard score card scorecards front back inside outside image images scaled final copy page print printable updated update version download golf course club file files side grid screenshot".split())
+def called(url):
+    """What a file is called besides "scorecard" and a date: a club with several courses names its files after them."""
+    return " ".join(w for w in re.findall(r"[a-z]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", urlparse(url).path.rsplit("/", 1)[-1].rsplit(".", 1)[0]).lower()) if len(w) > 2 and w not in NOT_NAME)
+
+
+def largest(docs, what):
+    """A site keeps one picture in several sizes: the largest is read. what(doc) -> (address, kind, bytes)."""
+    out = {}
+    for d in docs:
+        u, k, n = what(d); key = re.sub(r"-\d{2,4}x\d{2,4}(?=\.\w+$)|-scaled(?=\.\w+$)", "", urlparse(u)._replace(query="").geturl())
+        if key not in out or k == "image" and n > what(out[key])[2]: out[key] = d
+    return list(out.values())
+
+
+def played_twice(rows):
+    """Nine holes whose card numbers them 1 to 18: every yardage of 10 to 18 is that of 1 to 9 again. It is a course of nine holes; a box that was doubtful the
+    first time and certain the second is certain. The stroke indexes of the second round belong to no hole of their own and are kept in the row's notes."""
+    y = [r for r in rows if r["kind"] == "yards"]
+    if not y or any(len(r["holes"]) != 18 or r["values"][:9] != r["values"][9:] or None in r["values"] for r in y): return rows
+    out = []
+    for r in rows:
+        if len(r["holes"]) != 18: out.append(r); continue
+        v, s, why = list(r["values"][:9]), list(r["sure"][:9]), {h: w for h, w in r["why"].items() if int(h) < 10}; again = r["values"][9:]
+        if r["kind"] != "handicap":
+            for i in range(9):
+                if s[i] != "high" and r["sure"][9 + i] == "high" and v[i] in (None, again[i]): v[i] = again[i]; s[i] = "high"; why.pop(str(i + 1), None)
+        note = [f"the second time round: {' '.join(x or '?' for x in again)}"] if r["kind"] == "handicap" else []; out.append({**r, "holes": r["holes"][:9], "values": v, "sure": s, "why": why, "in": None, "tot": r.get("out"), "out": None, "totSure": ["tot"] if "out" in r["totSure"] else [], "notes": r["notes"] + note, "twice": True})
+    return out
+
+
+def one_course(docs, holes=None, own="", others=(), read=read_doc):
+    """docs: [(bytes, kind, name, sha[, {words, dated}])] -> the course's card as a proposal. The document with most certain values is the card, the newest first
+    among those read about as well; a front and a back in two files are one card; the others are compared with it. What is not certain about the document as a
+    whole (whose card it is, which of the club's courses) makes every value of it "low"."""
+    import card_grid as G
+    not_ours = [(d[2], o) for d in docs if len(d) > 4 and (o := whose(f"{d[2]} {d[4].get('words') or ''}", own, others))]; docs = [d for d in docs if d[2] not in {u for u, _ in not_ours}]; about = {d[2]: d[4] if len(d) > 4 else {} for d in docs}; dated = {u: m.get("dated") for u, m in about.items()}
     got = []
-    for data, kind, name, sha in docs:
-        try: got.append((name, read_doc(data, kind, name, sha)))
-        except Exception as e: got.append((name, {"rows": [], "unplaced": [], "ratings": [], "methods": [], "error": f"{type(e).__name__}: {str(e)[:160]}"}))
-    weight = lambda d: sum({"agreed": 3, "adds-up": 2, "one-method": 1}.get(r["sure"], 0) * len(r["values"]) for r in d["rows"]); got.sort(key=lambda x: -weight(x[1])); top = weight(got[0][1]) if got else 0; got.sort(key=lambda x: (weight(x[1]) < top * 0.7, -(dated.get(x[0]) or 0) if weight(x[1]) >= top * 0.7 else 0, -weight(x[1]))); name, d = got[0] if got else ("", {"rows": [], "ratings": []}); rows = d["rows"]
-    k = lambda t: [r for r in rows if r["kind"] == t]; todo = []
+    for data, kind, name, sha, *_ in largest(docs, lambda d: (d[2], d[1], len(d[0]))):
+        try: r = read(data, kind, name, sha)
+        except Exception as e: r = {"raw": [], "rates": [], "engines": [], "words": [], "error": f"{type(e).__name__}: {str(e)[:160]}"}
+        got.append({"name": name, "sha": sha, **r, "rows": G.decide(r["raw"])})
+    mine = words_of(own); high = lambda d: sum(s == "high" for r in d["rows"] for s in r["sure"]); size = lambda d: 3 * high(d) + sum(v is not None for r in d["rows"] for v in r["values"]); halves = lambda d: {r["holes"][0] for r in d["rows"]} | ({10} if any(len(r["holes"]) == 18 for r in d["rows"]) else set())
+    fronts, backs = [[d for d in got if halves(d) == {h} and high(d) > 8] for h in (1, 10)]
+    for f in fronts:                                    # out and in, each in its own file
+        b = next((b for b in backs if called(b["name"]) and set(called(b["name"]).split()) - {"out"} <= set(called(f["name"]).split()) | {"in"}), backs[0] if len(fronts) == len(backs) == 1 else None)
+        if not b: continue
+        raw = f["raw"] + [{**r, "page": r["page"] + 50} for r in b["raw"]]; rows = G.decide(raw)
+        if sum(len(r["holes"]) == 18 for r in rows) > 2: got = [d for d in got if d is not f and d is not b] + [{**f, "raw": raw, "rows": rows, "rates": f["rates"] + b["rates"], "words": f["words"] + b["words"], "also": b["name"]}]
+    got.sort(key=lambda d: -size(d)); top = size(got[0]) if got else 0; got.sort(key=lambda d: (size(d) < top * 0.7, -(dated.get(d["name"]) or 0) if size(d) >= top * 0.7 else 0, -size(d))); d = got[0] if got else {"name": "", "rows": [], "rates": [], "sha": "", "words": []}; todo, doubt = [], []
+    # is it this course's card, and which of its courses?
+    glue = lambda s: re.sub(r"[^a-z]", "", s.lower()); short = "".join(w for w in re.findall(r"[a-z]{3,}", own.lower()) if w in mine)       # "Browndeerscorecard.jpg"
+    said = len(short) >= 7 and short in glue(urlparse(d["name"]).path.rsplit("/", 1)[-1]) or bool(mine & (words_of(re.sub(r"([a-z])([A-Z])", r"\1 \2", d["name"]) + f" {about.get(d['name'], {}).get('words') or ''}") | set(d["words"])))
+    if others and mine and not said: doubt.append("the club's site has several courses and nothing says whose card this is")
+    cards = [d]; others_ = {}; file = lambda x: set(called(x["name"]).split()); elsewhere = lambda x: others and mine & file(d) and file(x) and not mine & file(x)       # a site of several courses: "Grant-26.png" is not a card of Dretzka's
+    not_ours = [*not_ours, *((x["name"], "another course of the site, by the file's name") for x in got[1:] if elsewhere(x))]; got = [d, *(x for x in got[1:] if not elsewhere(x))] if got else got
+    for x in got[1:]:
+        both, diff = disagree(d["rows"], x["rows"])
+        if len(both) >= 18 and len(diff) > 0.5 * len(both): cards.append(x)
+        elif diff: others_[x["name"]] = diff
+    names = [called(x["name"]) for x in cards]
+    if len(cards) > 1:
+        if len(set(names)) == len(names) and all(names):
+            for x, n in zip(cards, names):
+                for r in x["rows"]: r["layout"] = n.title()
+            todo.append("the club has " + str(len(cards)) + " cards with other holes: " + ", ".join(n.title() for n in names) + "; the names come from the files")
+        else: cards = [d]; doubt.append("the club has another card with other holes, and nothing says which course is which")
+    fronts = {(r["page"], r["block"]) for r in d["rows"] if r["holes"][0] == 1 and r["kind"] == "yards"}
+    if len(fronts) > 1: doubt.append(f"{len(fronts)} sets of holes 1 to {'18' if any(len(r['holes']) == 18 for r in d['rows']) else '9'} on one card: which course or nine each is has to be said")
+    for x in cards: x["rows"] = G.addressed(played_twice(x["rows"]))
+    rows = [{**r, "from": {"document": x["name"], "sha256": x["sha"], "page": r["page"], "at": r["at"]}} for x in cards for r in x["rows"]]
+    if doubt:
+        for r in rows: r["why"] = {str(h): r["why"].get(str(h)) or "whose card it is" for h in r["holes"]}; r["sure"] = ["low"] * len(r["sure"]); r["totSure"] = []
+    rate = G.agreed([q for x in ([d] if len(cards) > 1 else got) for q in x["rates"]])
+    if doubt or len(cards) > 1:
+        for q in rate: q["sure"] = "low"
+    k = lambda t: [r for r in rows if r["kind"] == t]; todo = doubt + todo
     if not k("yards"): todo.append("no yardage row could be read")
     if not k("par"): todo.append("no par row could be read")
     if not k("handicap"): todo.append("no stroke index row could be read")
-    todo += [f"{r['kind']} \"{r['label']}\": {json.dumps(r.get('why') or r['sure'])}" for r in rows if r["sure"] in ("conflict", "one-method")]
-    if not d.get("ratings"): todo.append("no rating was found")
+    for r in rows:
+        low = [h for h, s in zip(r["holes"], r["sure"]) if s != "high"]
+        if r["kind"] == "yards" and not (r["tee"] and r["teeSure"]): todo.append(f"which tee is this? \"{r['label'][:40]}\": {' '.join(v or '?' for v in r['values'][:4])} ...")
+        if r["kind"] != "yards" and r["who"] == "unsaid": todo.append(f"{r['kind']} \"{r['label'][:30]}\": the card does not say for whom")
+        if low and not doubt: todo.append(f"{r['kind']} \"{(r.get('tee') or r['label'])[:30]}\": hole{'s' if len(low) > 1 else ''} {', '.join(map(str, low[:18]))}: {'; '.join(r['notes']) or next(iter(r['why'].values()))}")
+    if not rate: todo.append("no rating was found")
     if holes and rows and max(max(r["holes"]) for r in rows) < max(h["num"] for h in holes): todo.append(f"the map has {len(holes)} holes, {max(len(r['holes']) for r in rows)} were read")
-    m = against_map(rows, holes) if holes and rows else None; best = max((p for p in (m or {}).get("par", []) if p["of"] >= 5), key=lambda p: p["same"] / p["of"], default=None)
+    m = against_map(d["rows"], holes) if holes and rows else None; best = max((p for p in (m or {}).get("par", []) if p["of"] >= 5), key=lambda p: p["same"] / p["of"], default=None)
     if best and best["same"] < best["of"] * 0.75: todo.append(f"is this the card of this course? The map's par is another at {best['of'] - best['same']} of {best['of']} holes ({', '.join(best['differ'][:6])})")
-    day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(dated[n])) if dated.get(n) else "no date"; other = {n: disagree(d, x) for n, x in got[1:]}
-    todo += [f"another card of the club's ({day(n)}, this one {day(name)}) says otherwise: {'; '.join(w)[:400]}" for n, w in other.items() if w]
-    return {**({"error": d["error"]} if d.get("error") else {}), "status": "nothing-read" if not rows else "review" if todo else "ready-for-review", "document": name, **({"dated": day(name)} if dated.get(name) else {}), "rows": rows, "ratings": d.get("ratings", []), "todo": todo, **({"map": m} if m else {}), "others": [{"document": n, "rows": len(x["rows"]), **({"differs": other[n]} if other[n] else {}), **({"error": x["error"]} if "error" in x else {})} for n, x in got[1:]] + [{"document": u, "of": o} for u, o in not_ours]}
+    day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(dated[n])) if dated.get(n) else "no date"
+    todo += [f"another card of the club's ({day(n)}, this one {day(d['name'])}) says otherwise: {'; '.join(w[:8])}" for n, w in others_.items()]
+    return {**({"error": d["error"]} if d.get("error") else {}), "status": "nothing-read" if not rows else "review" if todo else "ready-for-review", "document": d["name"], **({"also": d["also"]} if d.get("also") else {}), **({"dated": day(d["name"])} if dated.get(d["name"]) else {}), "rows": rows, "ratings": rate, "todo": todo, **({"map": m} if m else {}), "others": [{"document": x["name"], "rows": len(x["rows"]), **({"differs": others_[x["name"]][:20]} if x["name"] in others_ else {}), **({"error": x["error"]} if "error" in x else {})} for x in got if x not in cards] + [{"document": u, "of": o} for u, o in not_ours]}
 
 
 def kind_file(p, data): return "pdf" if data[:4] == b"%PDF" else "html" if b"<" in data[:200] and (b"<html" in data[:4000].lower() or b"<table" in data.lower()) else "image"
@@ -466,7 +560,7 @@ def main():
     if o.files:
         docs = [(d := p.read_bytes(), kind_file(p, d), p.name, hashlib.sha256(d).hexdigest()) for p in o.files]; r = one_course(docs); s = json.dumps(r, ensure_ascii=False, indent=1)
         print(s) if not o.out else o.out.write_text(s); return 0
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import ProcessPoolExecutor
     maps = {}
     if o.maps:
         for l in gzip.open(o.maps, "rt"):
@@ -480,16 +574,24 @@ def main():
     used = defaultdict(set)
     for c, l in by.items():
         for d in l: used[d[1]].add(c)
-    def go(c):
-        f = o.out / f"{c}.json"; mark = hashlib.sha1((Path(__file__).read_text() + json.dumps([by[c], near.get(c), sorted({x for d in by[c] for x in used[d[1]]})])).encode()).hexdigest()[:12]
-        if f.exists() and json.loads(f.read_text()).get("mark") == mark: return c, "same"          # the same documents, the same reader
-        r = one_course([((o.crawl / "docs" / s).read_bytes(), k, u, s, {"words": w, "dated": t}) for u, s, k, w, t in by[c]], maps.get(c), names.get(c, ""), near.get(c, []))
+    tool = hashlib.sha1((Path(__file__).read_text() + (Path(__file__).parent / "card_grid.py").read_text()).encode()).hexdigest()[:12]; keep = o.out / "read"; keep.mkdir(exist_ok=True); todo = [c for c in by if not only or c in only]
+    want = {d[1]: (str(o.crawl / "docs" / d[1]), d[2], str(keep / f"{d[1][:24]}.{tool}.json")) for c in todo for d in largest(by[c], lambda d: (d[0], d[2], (o.crawl / "docs" / d[1]).stat().st_size))}; want = {s: w for s, w in want.items() if not Path(w[2]).exists()}; size = lambda w: Path(w[0]).stat().st_size
+    with ProcessPoolExecutor(o.jobs) as ex:                # one document, one reading, whichever course asks for it
+        for n, (s, sec, err) in enumerate(ex.map(read_file, sorted(want.values(), key=size, reverse=True)), 1): print(f"  {n}/{len(want)} {s} {sec:.0f} s {err}", flush=True)
+    def read(data, kind, name, sha): return json.loads((keep / f"{sha[:24]}.{tool}.json").read_text())
+    for c in todo:
+        r = one_course([((o.crawl / "docs" / s).read_bytes(), k, u, s, {"words": w, "dated": t}) for u, s, k, w, t in by[c]], maps.get(c), names.get(c, ""), near.get(c, []), read)
         also = sorted({names.get(x, x) for u, h, *_ in by[c] if u == r.get("document") for x in used[h] if x != c})
         if also: r["todo"].append("the same document was found for " + ", ".join(also) + ": whose card is it?"); r["status"] = "review" if r["status"] != "nothing-read" else r["status"]
-        f.write_text(json.dumps({"id": c, "mark": mark, **r}, ensure_ascii=False)); return c, r["status"]
-    with ThreadPoolExecutor(o.jobs) as ex:
-        for c, s in ex.map(go, [c for c in by if not only or c in only]): print(c, s, flush=True)
+        (o.out / f"{c}.json").write_text(json.dumps({"id": c, "reader": tool, **r}, ensure_ascii=False)); print(c, r["status"], names.get(c, ""), f"{sum(x == 'high' for q in r['rows'] for x in q['sure'])} certain of {sum(len(q['values']) for q in r['rows'])}", flush=True)
     return 0
+
+
+def read_file(job):
+    path, kind, out = job; t = time.time(); data = Path(path).read_bytes()
+    try: r = read_doc(data, kind); err = ""
+    except Exception as e: r = {"raw": [], "rates": [], "engines": [], "words": [], "error": f"{type(e).__name__}: {str(e)[:160]}"}; err = r["error"]
+    Path(out).write_text(json.dumps(r, ensure_ascii=False)); return Path(path).name[:12], time.time() - t, err
 
 
 if __name__ == "__main__": sys.exit(main())

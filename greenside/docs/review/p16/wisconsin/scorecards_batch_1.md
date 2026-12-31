@@ -161,7 +161,7 @@ Source: https://www.mascoutingolf.com/golf-course/golf-course (club site, PDF of
 | Green | 300 | 312 | 298 | 144 | 408 | 141 | 322 | 260 | 450 | 2635 | - | Red+White 67.4/119; White+Blue 67.1/117; Blue+Red 66.7/114 |
 | Red | 300 | 283 | 298 | 94 | 408 | 124 | 315 | 215 | 430 | 2467 | - | Red+White 65.6/113; White+Blue 65.2/111 |
 
-- The Red tee's rating for Blue and Red together cannot be read on the club's card.
+- The Red tee's rating for Blue and Red together cannot be read on the club's card. OpenStreetMap now names its three loops Red, White and Blue; all 27 pars and 25 of 27 handicaps on them are the card's. Assign each nine to its loop under Map.
 
 ## 10. Majestic Oaks at Lake Lawn Resort, Delavan
 Source: https://www.lakelawnresort.com/golf/map/ (club site, picture of the card). Card dated: 11/2024. OpenStreetMap: way 124510851.
@@ -174,6 +174,8 @@ Source: https://www.lakelawnresort.com/golf/map/ (club site, picture of the card
 | Blue | 376 | 165 | 502/613 | 212 | 535 | 348 | 533 | 303 | 291 | 433 | 335 | 190 | 267 | 226 | 414 | 376 | 164 | 463 | 6133 | 6133 | M or not labelled 70.9 / 130 |
 | White | 356 | 148 | 480 | 180 | 504 | 338 | 516 | 289 | 275 | 412 | 305 | 173 | 260 | 203 | 402 | 366 | 145 | 459 | 5811 | 5811 | M or not labelled 69.0 / 126; W 75.0 / 130 |
 | Red | 328 | 115 | 416 | 151 | 435 | 295 | 427 | 271 | 246 | 338 | 277 | 138 | 220 | 171 | 331 | 324 | 97 | 395 | 4975 | 4975 | M or not labelled 65.1 / 118; W 70.4 / 122 |
+
+- The map keeps an earlier numbering. By par and length the card's 1 to 5 are the map's 10 to 14 and its 10 to 14 are the map's 1 to 5; the others keep their number. Hole 9 is drawn 358 yards (card 291) and hole 18 403 (card 463): look at those two before renumbering.
 
 ## 11. Bridges Golf Course, Madison
 Source: https://www.golfthebridges.com/aboutus/course-info-scorecard/ (club site, picture of the card). Card dated: 2016. OpenStreetMap: way 23825608.
