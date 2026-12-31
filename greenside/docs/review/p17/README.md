@@ -3,6 +3,85 @@
 On the development branch only. **Not live, and nothing was imported:** no course, map or scorecard was written to production. Deployment and the first import are two separate decisions of the owner.
 How to run the tools, licences, times and sizes: `tools/courses/README.md`. The first import, card by card: `docs/review/p16/wisconsin/README.md`. Sources and rights: `docs/COURSE_DATA_SOURCES.md`. Phase 1 stands below as it was reported; where a number differs, phase 2 is today's.
 
+# Phase 3: courses built by GS2, and the database for four states
+
+On the development branch only. **Not live, nothing imported.** Every number says what it rests on: *real* = clubs' own documents and real map ground; *simulated* = made-up scorecards on real ground; *automated* = tests in Chromium on this machine. No iPhone was used, and
+**no scorecard has been verified by a person yet.** "Read twice" means two separate AI readings of the club's own document, the second without seeing the first.
+
+## Where each state stands (real; nothing is published)
+
+| | Wisconsin | Michigan | Illinois | Minnesota |
+|---|---|---|---|---|
+| Courses discovered | 489 | 841 | 620 | 469 |
+| Map: every hole drawn / some / none | 163 / 134 / 192 | 319 / 188 / 329 | 232 / 165 / 220 | 157 / 189 / 122 |
+| **Clubs' documents collected, courses** | **159** | **234** | **162** | **123** |
+| Opened, no scorecard published there | 139 | 248 | 194 | 130 |
+| Site did not answer / refuses automatic reading | 67 / 50 | 93 / 107 | 83 / 68 | 76 / 66 |
+| No website known / not certain that it is the club's | 50 / 24 | 108 / 50 | 77 / 35 | 53 / 20 |
+| **Scorecards prepared by hand, facilities** | **157** | **21** | **22** | **21** |
+| ... read twice and equal | 144 | 19 | 20 | 19 |
+| ... opened in the running app: every hole with distances / scoring only (courses and layouts) | 83 / 57 | 20 / 1 | 19 / 1 | 16 / 0 |
+| **Can be published together: with distances** | **72** | 14 | 15 | 15 |
+| **Can be published together: scoring, no distances yet** | **47** | 0 | 0 | 0 |
+| A person has to decide something | 38 | 7 | 7 | 6 |
+| Prepared by software alone, a person compares every value | 0 | 21 | 17 | 17 |
+| Verified by a person / published | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+
+A few courses (4 in Michigan, 3 in Illinois, 1 in Minnesota) have several layouts drawn and are in none of the three map counts. "Did not answer" and "refuses" are kept apart from "no scorecard".
+
+**What may be published together** (`tools/courses/order.py`, `go` in the prepared files, "Publish the first / next N" in Statewide Imports): read twice and equal, no question open, every hole opened in the app, and the map measures *every* hole as the card prints it; or, without
+distances, the first three. Everything else is opened one by one. The first eight are group 1: Odana Hills, Two Oaks North, Monona, Mee-Kwon Park, The Glen, Washington County, Mascoutin and Majestic Oaks (the last two are scored without distances). **Recommended next: group 2**, twenty Wisconsin courses with distances.
+With the owner's authorization Wisconsin would pass 100 published courses: 119 facilities stand ready.
+
+## How right are the scorecards (real)
+
+- Second blind reading, about 1,400 rows of nine holes: **one wrong value found** (Cinder Ridge 18, a misprint the first reader had silently put right; the club's 16 is stored now) and three boxes nobody can read. 1,698 ratings and slopes: none contradicted, 81 could not be confirmed.
+- Software against the prepared cards, Wisconsin: 17,792 values, 14,407 read the same, 0 differ, the rest not read. That the comparison can fail was tested with 113 planted errors.
+- **Software on cards it had never seen, third set: 1,067 of 1,070 certain values right, 99.7%** (goal 99%; first set 80.0%, second 95.1%). Hole by hole 963 of 963. Precision of everything it gave 88.1%, completeness 58.2%.
+- **Whose card is it?** A document needs a sign of its own (name, street, phone) or yardages that follow the holes mapped there, and must not fit a neighbour better: 42 of 43 told right by the ground, the other left open. Several documents on clubs' own pages were another course's card and were refused
+  (Currie Park's page holds Grant's card, Washington Park's holds Johnson Park's).
+
+## Build Course: which hole is which
+
+`src/lib/courseSolver.ts` places all holes of a scorecard at once on the greens and tees of the ground: length by tee, par, the walk to the next tee, no green twice, no holes across each other. Free, on the device, about 4 seconds. No course has code of its own.
+
+| Level | Measured on | Right | Called sure | Of those right |
+|---|---|---|---|---|
+| **A.** Whole map and card | 150 prepared courses, real cards | on 140 the map measures every hole as the card prints it | | |
+| **B.** About four of ten holes missing | 88 courses, 4 states, 632 holes, real cards | **97.9%** | 67.4% | **426 of 426** |
+| **C.** Greens and tees drawn, no hole | 119 courses, 2,079 holes, real cards | **92.4%** | 41.0% | **853 of 853** |
+| **C, half the fairways missing as well** | the same 119 | **73.4%** (53.0% before today's correction) | 1.7% | 36 of 36 |
+| **D.** Aerial photograph and card only | 12 unseen courses, 216 holes, made-up cards | 81.5% | 22.7% | 49 of 49 |
+| **D**, real unmapped courses, real cards | 22 courses in Wisconsin, 360 holes, seven looked at by eye | from about 14 of 18 holes to almost none | 9 holes | not measurable |
+
+- A hole that is not sure waits for a person, with the reason and the next best place beside it. The server refuses to publish it before that. Anything placed from a photograph is never sure.
+- Three courses gave answers that were "sure" and against the map: Majestic Oaks, Bristol Oaks and Muskego Lakes. There the *map* numbers the holes another way than the club's card. GS2 shows no distances for them until a person decides.
+- **Found today: half-drawn fairways led the solver astray** (0 of 18 on one course). When a card fits badly with the fairways and much better without them they are left out, and nothing is called sure; and a hole is called sure only where the whole card fits closely. (Both limits were set on these same courses: the next states are the test of them.) Test D3 in `worker/course_build_test.mjs`.
+- **Mascoutin:** the 27 yardages alone put all 27 holes on their own loop and number, and all three published pairs are combinations of these three nines. It is still scored without distances: the map numbers the holes 1 to 9 three times without naming the nines, and a person has to say which is Red, White and Blue.
+- **Courses finished without OpenStreetMap holes: 0.** The method proposes; no person has accepted such a course yet. Time saved against drawing by hand has not been measured with a person.
+
+## For the administrator and the golfer (automated)
+
+- **Search, open, Build Course, check the few that are marked, Publish**, all in the Course Workspace. Each hole shows why it was put there; "Other place" shows the alternative; one hole can be built again alone; what a person placed is never moved; Undo takes back a whole build. Sand, water and fairways come with the holes. Heights from tee to green are shown on request, for comparison, and change nothing a golfer sees.
+- **A golfer finds a course by any of its words, in any order** ("mee kwon", "prairie glacier"). Until today a name of more than 50 characters broke the search, and in the club's staff list as well.
+- Ladies' par or stroke indexes that stand alone on a card are no longer given to the men's tees, and tees whose card has no row for them are said to be without.
+- The preview of a prepared state was cut at 80 facilities without saying so. It is whole now, and more than 1,000 is refused.
+
+## Security (automated; each failed before its correction)
+
+- **Removing a member of staff is confirmed by the course catalog** before the club says it is done. A slow, failed, interrupted or repeated removal ends without rights, never with them.
+- **An approved claim belongs to the course record,** not to a name: a course that is merged, renamed or shares its name gives nobody rights to another one.
+- Golfers cannot verify, publish or change shared course data.
+
+## Reaching the clubs' websites
+
+The network of this work environment was opened by the owner, and all four states were read from here: `robots.txt` first, one request at a time, two seconds apart, a refusal ends the visit. Each club's state is kept in `tools/courses/state/crawl_memory.json.gz` (addresses, dates and fingerprints, no documents), so another machine goes on
+where this one stopped (`crawl.py --save / --load`). **GitHub Actions was not chosen:** the repository and its logs are public and the documents are the clubs'. Cost: none. About 700 collected documents, most of them in Michigan, Illinois and Minnesota, are not read yet; that work can be taken up at any time.
+
+## What is not proven
+
+A person's comparison with the clubs' cards; Build Course used by an administrator on a real course, and the time it saves; anything on an iPhone; distances against a walked measurement; heights against a survey.
+
 # Phase 2: expansion and reliability
 
 ## Readiness by state

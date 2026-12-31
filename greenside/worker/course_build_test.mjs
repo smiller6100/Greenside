@@ -16,13 +16,14 @@ const cardOf = (t) => [...t].sort((a, b) => a[0] - b[0]).map(([num, h]) => { con
 const osm = (n) => { const f = JSON.parse(readFileSync(join(ROOT, `worker/fixtures/osm/${n}.json`), "utf8")), e = f.elements || f, c = e.find((x) => x.tags?.leisure === "golf_course"), p = c && (c.geometry || c.members?.find((m) => m.geometry)?.geometry); return { e, at: p ? { lat: p.reduce((s, q) => s + q.lat, 0) / p.length, lng: p.reduce((s, q) => s + q.lon, 0) / p.length } : null }; };
 const GE = JSON.parse(gunzipSync(readFileSync(join(ROOT, "worker/fixtures/shapes/glen_erin.json.gz"))));
 
+// (how many are called sure is what is left after a stricter rule of when to be sure: 34; that every one of them is right has no floor)
 // the floor is what was measured when this was written (138 of 171), a little under it: among them are a resort in the hills, a 27- and a 45-hole club
 console.log("A. every hole hidden");
 { const T = { n: 0, right: 0, sure: 0, sr: 0, c: 0 }, said = [];
   const names = ["marquette_gc", "legend_brandybrook", "legend_bristlecone", "legend_merrill_hills", "wanaki", "timber_ridge_east_lansing", "same_name_timber_ridge_minocqua_wi", "glen_abbey_ca", "lincoln_park_9", "moor_downs_9", "eichenried_de", "golf_national_fr", "el_prat_es", "rancho_park_us", "royal_melbourne_au"];
   for (const n of ["glen_erin", ...names]) { const s = n === "glen_erin" ? { e: GE.elements, at: { lat: GE.lat, lng: GE.lng } } : osm(n); if (!s.at) continue; const x = load(s.e, s.at); if (!x || x.g.tees.length < x.t.size) continue;
     const r = solveCourse({ ...x.g, lines: [], card: cardOf(x.t) }), good = (h) => h.green === x.t.get(h.num).green; T.c++; T.n += x.t.size; const ri = r.holes.filter(good).length, su = r.holes.filter((h) => h.sure); T.right += ri; T.sure += su.length; T.sr += su.filter(good).length; said.push(`${n} ${ri}/${x.t.size}, fit ${r.fit}, sure ${su.length}${su.filter((h) => !good(h)).map((h) => ` WRONG ${h.num} by ${h.margin}`)}`); }
-  ok(T.c >= 5, `${T.c} recorded courses are drawn whole (${said.join(", ")})`); ok(T.right / T.n >= 0.78, `${T.right} of ${T.n} holes on their own green`); ok(T.sure >= T.n * 0.2 && T.sr === T.sure, `all ${T.sr} of the ${T.sure} it is sure of are right`); }
+  ok(T.c >= 5, `${T.c} recorded courses are drawn whole (${said.join(", ")})`); ok(T.right / T.n >= 0.78, `${T.right} of ${T.n} holes on their own green`); ok(T.sure >= T.n * 0.18 && T.sr === T.sure, `all ${T.sr} of the ${T.sure} it is sure of are right`); }
 
 const G = load(GE.elements, { lat: GE.lat, lng: GE.lng }), CARD = cardOf(G.t), hole = (n, x = {}) => ({ ref: n, tee: G.t.get(n).tee, greenC: G.t.get(n).c, line: G.t.get(n).line, ...x });
 const blind = { ...G.g, lines: [] }, away = (p) => yd(p.greenC, G.t.get(p.ref).c);

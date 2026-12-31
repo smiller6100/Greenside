@@ -4,8 +4,25 @@ Nothing was published, imported or sent; the app and its distances are unchanged
 
 | | Answer |
 |---|---|
-| Mapping from free aerial photographs | **Not good enough to propose holes.** Fairways, sand and most water are found with few false ones. Greens and tee boxes are not, and without them there are no holes. Leave it out of the product |
+| Mapping from free aerial photographs | First method (below): not good enough. **Second method (a small image network, phase 3): greens are found, holes are not numbered reliably.** Used only as proposals in Build Course, never called sure |
 | Heights from the USGS 1-metre model | **Good enough.** Two flights seven years apart agree within one yard on all 36 holes compared. Worth building, shown to an administrator first |
+
+## Phase 3: an image network, and the scorecard to number the holes
+
+`tools/courses/aerial_net.py` (a small network of our own, trained here from nothing: 51 Wisconsin courses drawn whole, 54 minutes, no graphics card, no cost), then `courseSolver.ts` with the scorecard. The photographs are NAIP (public domain); the shapes it learned from are OpenStreetMap's.
+
+| Courses it had not seen, drawn for certain (12 courses, 216 holes) | |
+|---|---|
+| Greens found | **96.0%** (first method: 12%), about 2 candidates for each true one, centre off by 1.7 yd in the middle, 4 yd at 90% |
+| Tee boxes found | **86.4%** (first method: 19%), but some ten candidates for each true one |
+| Holes on their own green, with a made-up card | 176 of 216, **81.5%** |
+| Called sure | 49, all right |
+
+**Then the real case:** 22 Wisconsin courses OpenStreetMap has (almost) nothing of, with the clubs' own cards. Where a few greens are drawn, 102 of 106 were found. Seven courses were looked at by eye: New Berlin Hills about 14 of 18 holes believable, Hawthorne Hills about 11, Cole Acres about 4 of 9, West Bend Lakes, Pine Crest and Northwood fewer than half.
+Only 9 of 360 holes reached the lead that counts as sure. A lower lead was tried and refused: with it one hole in ten would be wrong.
+
+**Decision.** The greens and tees are offered in Build Course where the map has fewer greens than the card has holes (`aerial_ground.py`, `src/courses/ground/wi.json`, 20 courses, no pictures). Every hole made of them says "Its green is from the aerial photograph of 2022" and waits for a person, on the server too.
+**Building a course from the photograph and the card alone is not good enough and is not pursued further.** What would help is a second source for the order of the holes: a club's own course map, looked at by the administrator, or one round with GPS.
 
 ## Pilot 1. Proposals from NAIP photographs
 
@@ -47,7 +64,7 @@ format drops source and score, and publishing marks every hole as changed by a p
 
 **Time, size, cost.** A photograph is 6 to 17 MB (14 courses: 131 MB) and took 12 to 89 seconds. Reading a course took 90 to 245 seconds and the training about 35 minutes, on two cores of a busy machine: upper limits. Money: none.
 
-**Recommendation.** Do not offer it to administrators. If mapping help is wanted, decide between (a) fairways, sand and water only, accepted one by one, on courses that have hole lines, and (b) an image network trained on the 163 whole Wisconsin maps, which needs
+**Recommendation then** (for this first method; see phase 3 above). Do not offer it to administrators. If mapping help is wanted, decide between (a) fairways, sand and water only, accepted one by one, on courses that have hole lines, and (b) an image network trained on the 163 whole Wisconsin maps, which needs
 a machine with a graphics card. Neither was tested.
 
 ## Pilot 2. Heights from the USGS 1-metre model

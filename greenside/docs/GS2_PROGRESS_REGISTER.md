@@ -23,7 +23,10 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 - **Starting a round** no longer asks for a photo of the course's card. A missing card is one task for GS2. History still takes a golfer's own finished scorecard.
 - **Phase 2 (2026-12-31).** Websites known for 2,115 of 2,419 courses in four states (1,346 before). The reader's certain values on cards it had never seen: 80.0%, then 95.1% right (goal 99%, not reached; every wrong one was another course's card). So software
   only starts an unfinished scorecard; a person compares and saves it. Nine courses assembled that way. Access is read again inside the write. The data engine has its own CI gate. Pilots, offline: heights good enough, greens from photographs not.
-- Not started: heights in the app, the USGA's vendor programme.
+- **Phase 3 (2026-12-31).** The four states' club websites were read (678 courses with documents). Prepared by hand: Wisconsin 157 facilities, Michigan 21, Illinois 22, Minnesota 21; 202 of the 221 read twice and equal by two separate AI readings, none by a person yet. **163 can be published together** (Wisconsin 119:
+  72 with distances, 47 for scoring), in groups, the first eight first. Software on unseen cards: 99.7% of its certain values right. **Build Course** places all holes of a scorecard on the map's greens and tees and leaves the doubtful ones to a person; greens from aerial photographs only as proposals. Heights for comparison
+  in the map workspace. Removing staff is confirmed by the catalog; a claim belongs to the course record. Course search finds any of a course's words.
+- Not done: a person's comparison of the cards; heights for golfers; the USGA's vendor programme; about 700 collected documents still to read.
 - Report: `docs/review/p17/README.md`. No migration, key, cost or new service. **Rollback: `87bffc1`.**
 
 ## Before that: `9d89e81` (Phase B, second part, below). Before it: `340eaa9` (first part), `38b5b68` (Phase A), then `fab7f60` (2026-12-28): Package 15 plus one privacy fix, owner authorized

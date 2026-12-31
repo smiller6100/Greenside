@@ -7623,7 +7623,7 @@ html { overscroll-behavior-y:contain; } /* no browser reload under the app's own
   .cda.cda-map .mw-side { flex-basis: 320px; }
 }
 .mw-canvas > .mw-fill { position: absolute; left: 10px; right: 64px; top: 10px; z-index: 7; width: fit-content; max-width: 620px; padding: 6px 6px 6px 14px; font-size: 13.5px; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); } .mw-fill .cda-icon { width: 44px; } .mw-fill .ghostbtn { min-height: 44px; padding: 0 10px; }
-@media (max-width: 599px) { .mw-canvas > .mw-fill { flex-wrap: wrap; gap: 2px 6px; padding: 10px 6px 4px 12px; } .mw-canvas > .mw-fill > span { flex: 1 1 100%; } .mw-canvas > .mw-fill > .ghostbtn { margin-left: auto; } }
+@media (max-width: 599px) { .mw-canvas > .mw-fill { flex-wrap: wrap; gap: 2px 6px; padding: 10px 6px 4px 12px; } .mw-canvas > .mw-fill > span { flex: 1 1 100%; } .mw-canvas > .mw-fill:has(> .cda-icon) > span { flex-basis: calc(100% - 54px); } .mw-canvas > .mw-fill > .cda-icon { order: 1; align-self: flex-start; margin-top: -6px; } .mw-canvas > .mw-fill > button:not(.cda-icon) { order: 2; } .mw-canvas > .mw-fill > .ghostbtn { margin-left: auto; } }
 @media (max-width: 374px) { .mw-canvas > .mw-fill { left: 6px; right: 60px; padding: 8px 4px 4px 10px; gap: 2px 4px; } .mw-canvas > .mw-fill > button:not(.cda-icon) { padding: 0 8px; font-size: 14px; } .mw-canvas > .mw-fill > .cda-icon { width: 44px; padding: 0; } }
 .mor-head { margin: 0; padding: 8px 14px 10px; font-size: 13px; font-weight: 600; color: var(--mut); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 @media (min-width: 600px) { .mor-head { display: none; } }

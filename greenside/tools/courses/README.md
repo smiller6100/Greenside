@@ -18,8 +18,12 @@ adds and publishes in Course Data Admin, Statewide Imports. No state, club or co
 | 8 | `state_list.py` | 2, 3, 4, 5, 6 | `src/courses/osm/<state>.json`, the list the app loads, with each course's step |
 | 9 | `sheet.ts` | 7 | `docs/review/p16/wisconsin/scorecards_batch_*.md`, to read beside the real card |
 | 10 | `prove.mjs` | 1 and 6 or 7 | every hole of every prepared course opened in the real app on this machine |
+| 11 | `solve.ts`, `compare.py` | 1 and 7 | which hole of the map is which hole of the card, how often that is right, and `fits` in 7 (`--mark`); every value of 5 beside 7 |
+| 12 | `order.py` | 10 and 7 | `go` in 7: what can be published together, and in which order |
+| 13 | `aerial.py`, `aerial_net.py`, `aerial_ground.py` | public aerial photographs, 1 | greens and tees of courses the map does not have, as places to look at in Build Course (`src/courses/ground/`) |
+| | `card_identity.py` | part of 5 | whose card a document is: its own signs, or yardages that follow the holes mapped there, against every neighbour |
 | | `card_accuracy.py` | 5 and checked cards | how often the reader is right: precision, completeness and false certainty, by field |
-| | `elevation.py`, `aerial.py` | public heights and aerial pictures | two offline experiments, `docs/review/p17/aerial_and_elevation.md` |
+| | `elevation.py` | public heights | an offline experiment, `docs/review/p17/aerial_and_elevation.md` |
 
     python3 -m venv env && env/bin/pip install -r tools/courses/requirements.txt      # and Tesseract 5 from the system
     env/bin/python tools/courses/osm_extract.py region.osm.pbf work --area US-WI --source <address of the file>
@@ -31,6 +35,7 @@ adds and publishes in Course Data Admin, Statewide Imports. No state, club or co
     node --experimental-strip-types tools/courses/assemble.ts work/us-wi cards src/courses/auto/wi.json --checked src/courses/wi.json --places sites.json
     env/bin/python tools/courses/state_list.py work/us-wi src/courses/osm/wi.json --crawl crawl --sites sites.json --cards cards --auto src/courses/auto/wi.json
     npm run build && node tools/courses/prove.mjs work/us-wi src/courses/wi.json --out proof
+    python3 -I tools/courses/order.py src/courses/wi.json proof/proof.ndjson
 
 Another state, province or country: the same lines with its ISO 3166-2 code (`--area CA-ON`), or `--whole NAME` for a country's own file. To offer it in the app it also needs its line in
 `STATES` in `worker/stateSurvey.ts`. Each step goes on where it stopped and does again only what changed. Tests: `PY=env/bin/python bash tools/courses/run_tests.sh`, the same as the "Data engine" check on GitHub, which runs when something under `tools/courses` changes and takes no part in a release of the app.
@@ -68,5 +73,7 @@ as `needs-permission`; nobody works around it. Listings and card databases are n
 | Requests to map servers | 0 |
 | Work files for four states | reduced region 0.24 GB, the rest under 0.1 GB. Not in the repository |
 | In the app | 0.6 MB for four state lists, about 100 KB compressed, loaded only when an administrator opens that state |
-| Wisconsin clubs' sites | 53 sites, 639 requests |
+| Clubs' sites, four states | 2,107 known sites, 678 courses with documents. The crawl goes on where it stopped, on any machine: `crawl.py --load tools/courses/state/crawl_memory.json.gz` (addresses, dates, fingerprints; no documents) |
 | Cost | none |
+
+The photograph network needs PyTorch and rasterio besides `requirements.txt`; it is not part of the tests on GitHub (what is made of its answer is: `test_aerial_ground.py`).

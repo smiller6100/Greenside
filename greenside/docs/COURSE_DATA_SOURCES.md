@@ -29,7 +29,7 @@ So for any published course it can be listed what came from OpenStreetMap, what 
 | | Used for | Terms |
 |---|---|---|
 | Overture Maps places | Which website belongs to a course (`discover.py`) | CDLA-Permissive-2.0, parts Apache-2.0 and CC0: use and passing on allowed, keep the licence text with a copy. GS2 stores only the address of the site |
-| NAIP aerial pictures (USDA), through the USGS service | Pilot: proposing shapes, offline | United States government work, public domain; credit "USDA NAIP" |
+| NAIP aerial pictures (USDA), through the USGS service | Greens and tees of courses the map does not have, as proposals an administrator accepts one by one (`src/courses/ground/*.json`, positions only, no pictures). The network that finds them learned from OpenStreetMap shapes: question 7 | United States government work, public domain; credit "USDA NAIP" |
 | 3DEP heights (USGS) | Climb between tee and green, asked for one hole at a time in the administrator's map workspace and shown for comparison only; not stored, and no golfer sees it | Public domain; credit "U.S. Geological Survey" asked for |
 | Course diagrams, hole drawings, hole photographs and hole descriptions on a club's site | Looked at by a person, beside the map, to settle which hole is which. Not copied, not traced, not stored | The club's (or its designer's) copyright. What a picture *shows* (hole 4 plays north, past the pond) is a fact; the drawing is not. Tracing one into a map needs the club's written agreement |
 | A club's own documents while they are being read | Kept only on the machine that reads them; the repository and the public build logs get none of them. `crawl.py --save` writes down addresses, dates and fingerprints, not documents | Copyright of the club |
@@ -71,3 +71,4 @@ Each needs the owner's signature and possibly a fee.
 4. Is a first batch of single, chosen courses acceptable before 1 and 2 are answered? They raise the same question at a smaller scale; golfers already open OpenStreetMap courses in the live app today.
 5. Outside the United States: rights in databases, before any crawling there.
 6. Whether to apply for the USGA programme or write to the state associations.
+7. GS2 trained a small image network on Wisconsin shapes from OpenStreetMap. Does what it finds on public photographs carry the ODbL? Until that is answered, treat a map made from it as OpenStreetMap-derived (class A).
