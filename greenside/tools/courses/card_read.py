@@ -16,8 +16,9 @@ Every row carries: kind, label, values, printed out/in/total, `from` (document, 
   agreed      A and B read the same digits                adds-up     one method, and the printed totals (or 1-18, each once) confirm it
   one-method  read once, nothing to check it with         conflict    A and B differ, or the sum is not the printed total: a person looks
 """
-import argparse, gzip, hashlib, io, json, math, re, sqlite3, statistics as st, subprocess, sys, tempfile, time
+import argparse, gzip, hashlib, inspect, io, json, math, re, sqlite3, statistics as st, subprocess, sys, tempfile, time
 from collections import Counter, defaultdict
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urlparse
@@ -392,7 +393,7 @@ def ratings(text):
 def read_doc(data, kind, name="", sha=""):
     """One document: its rows box by box, and its ratings."""
     import card_grid as G
-    rows, rates, engines, words_ = [], [], set(), set(); note = lambda ws: words_.update(x for w in ws for x in re.findall(r"[a-z]{4,}", w.t.lower()))
+    rows, rates, engines, words_ = [], [], set(), set(); plain = []; note = lambda ws: plain.append(" ".join(w.t for w in ws)) or words_.update(x for w in ws for x in re.findall(r"[a-z]{4,}", w.t.lower()))
     if kind == "html":
         for n, ws in enumerate(html_pages(data)):
             for w in (ws, standing(ws)):
@@ -424,7 +425,7 @@ def read_doc(data, kind, name="", sha=""):
             ask = lambda bs: {"T": ocr_boxes(flat, k, bs), "R": G.rapid_boxes(p, bs)}
             if hs := G.grid_of(words, ask): got = G.read_grid(words, ask, hs, n + 1); rows += got
             rates += G.rates(words, got)
-    return {"raw": rows, "rates": rates, "engines": sorted(engines), "words": sorted(words_)}
+    return {"raw": rows, "rates": rates, "engines": sorted(engines), "words": sorted(words_), "text": " ".join(plain)[:6000]}
 
 
 def page_width(data, n):
@@ -510,28 +511,38 @@ def played_twice(rows):
     return out
 
 
-def one_course(docs, holes=None, own="", others=(), read=read_doc, shared=None):
+def one_course(docs, holes=None, own="", others=(), read=read_doc, shared=None, who=None):
     """docs: [(bytes, kind, name, sha[, {words, dated}])] -> the course's card as a proposal. The document with most certain values is the card, the newest first
     among those read about as well; a front and a back in two files are one card; the others are compared with it. What is not certain about the document as a
     whole (whose card it is, which of the club's courses) makes every value of it "low"."""
-    import card_grid as G
+    import card_grid as G, card_identity as I
+    who = who or {}; maps = who.get("maps") or {}      # who: {id, maps: {id: {hole: yards}}, place, site, proof}: what is known about whose card a card is
     not_ours = [(d[2], o) for d in docs if len(d) > 4 and (o := whose(f"{d[2]} {d[4].get('words') or ''}", own, others))]; docs = [d for d in docs if d[2] not in {u for u, _ in not_ours}]; about = {d[2]: d[4] if len(d) > 4 else {} for d in docs}; dated = {u: m.get("dated") for u, m in about.items()}
     got = []
     for data, kind, name, sha, *_ in largest(docs, lambda d: (d[2], d[1], len(d[0]))):
         try: r = read(data, kind, name, sha)
         except Exception as e: r = {"raw": [], "rates": [], "engines": [], "words": [], "error": f"{type(e).__name__}: {str(e)[:160]}"}
         got.append({"name": name, "sha": sha, **r, "rows": G.decide(r["raw"])})
+    ground = lambda x: I.ground([[intv(dict(zip(r["holes"], r["values"])).get(h)) for h in range(1, (18 if max(r["holes"]) > 9 else 9) + 1)] for r in x["rows"] if r["kind"] == "yards"], who.get("id"), maps) if maps and x["rows"] else None
+    for x in got: x["ground"] = ground(x)
+    theirs = [x for x in got if (x["ground"] or {}).get("says") == "another"]      # its yardages are another course's holes
+    if len(theirs) < len(got): not_ours += [(x["name"], f"another course ({x['ground']['is']}), by its yardages") for x in theirs]; got = [x for x in got if x not in theirs]
     mine = words_of(own); high = lambda d: sum(s == "high" for r in d["rows"] for s in r["sure"]); size = lambda d: 3 * high(d) + sum(v is not None for r in d["rows"] for v in r["values"]); halves = lambda d: {r["holes"][0] for r in d["rows"]} | ({10} if any(len(r["holes"]) == 18 for r in d["rows"]) else set())
     fronts, backs = [[d for d in got if halves(d) == {h} and high(d) > 8] for h in (1, 10)]
     for f in fronts:                                    # out and in, each in its own file
         b = next((b for b in backs if called(b["name"]) and set(called(b["name"]).split()) - {"out"} <= set(called(f["name"]).split()) | {"in"}), backs[0] if len(fronts) == len(backs) == 1 else None)
         if not b: continue
         raw = f["raw"] + [{**r, "page": r["page"] + 50} for r in b["raw"]]; rows = G.decide(raw)
-        if sum(len(r["holes"]) == 18 for r in rows) > 2: got = [d for d in got if d is not f and d is not b] + [{**f, "raw": raw, "rows": rows, "rates": f["rates"] + b["rates"], "words": f["words"] + b["words"], "also": b["name"]}]
-    of_us = lambda d: bool(mine & set(called(d["name"]).split())) or joined(own, urlparse(d["name"]).path.rsplit("/", 1)[-1]); ours = [d for d in got if others and of_us(d) and size(d) > 0]; got.sort(key=lambda d: -size(d)); top = size((ours or got)[0]) if got else 0; got.sort(key=lambda d: (bool(ours) and d not in ours, size(d) < top * 0.7, -(dated.get(d["name"]) or 0) if size(d) >= top * 0.7 else 0, -size(d))); d = got[0] if got else {"name": "", "rows": [], "rates": [], "sha": "", "words": []}; todo, doubt = [], []
+        if sum(len(r["holes"]) == 18 for r in rows) > 2: got = [d for d in got if d is not f and d is not b] + [{**f, "raw": raw, "rows": rows, "rates": f["rates"] + b["rates"], "words": f["words"] + b["words"], "text": f.get("text", "") + " " + b.get("text", ""), "also": b["name"]}]; got[-1]["ground"] = ground(got[-1])
+    of_us = lambda d: bool(mine & set(called(d["name"]).split())) or joined(own, urlparse(d["name"]).path.rsplit("/", 1)[-1]); home = [d for d in got if (d["ground"] or {}).get("says") == "this"]; ours = home or [d for d in got if others and of_us(d) and size(d) > 0]; got.sort(key=lambda d: -size(d)); top = size((ours or got)[0]) if got else 0; got.sort(key=lambda d: (bool(ours) and d not in ours, size(d) < top * 0.7, -(dated.get(d["name"]) or 0) if size(d) >= top * 0.7 else 0, -size(d))); d = got[0] if got else {"name": "", "rows": [], "rates": [], "sha": "", "words": [], "ground": None}; todo, doubt = [], []
     # is it this course's card, and which of its courses?
     said = says(d, own, others, about.get(d["name"], {}).get("words") or "")
-    if others and not said: doubt.append("the club's site has several courses and nothing says whose card this is")
+    fits = (d.get("ground") or {}).get("says") == "this"; also = shared(d["name"]) if shared else []           # also: courses the crawler found this very document for
+    card_says = bool(mine and (mine <= set(d["words"]) or joined(own, d.get("text", ""))) and not (others and set().union(*(words_of(o) for o in others)) - mine & set(d["words"]))) if d["rows"] else False
+    file_says = True if others and says(d, own, others, about.get(d["name"], {}).get("words") or "") and (mine & words_of(called(d["name"]) + " " + (about.get(d["name"], {}).get("words") or "")) or joined(own, urlparse(d["name"]).path)) else False if others and not said and whose(f"{called(d['name'])}", own, others) else None
+    identity = I.verdict(card_says, I.printed(d.get("text", ""), who.get("place"), who.get("site")), file_says, bool(others), d.get("ground"), also, who.get("proof") or "")
+    if who and d["rows"] and identity["state"] != "proved": doubt.append("whose card is this? " + ("; ".join(identity["against"]) or (f"only this says that it is this course's: {identity['for'][0]}" if identity["for"] else "nothing but the website says that it is this course's")))
+    if others and not said and not fits: doubt.append("the club's site has several courses and nothing says whose card this is")
     cards = [d]; others_ = {}; file = lambda x: set(called(x["name"]).split()); elsewhere = lambda x: others and of_us(d) and file(x) and not of_us(x)       # a site of several courses: "Grant-26.png" is not a card of Dretzka's
     not_ours = [*not_ours, *((x["name"], "another course of the site, by the file's name") for x in got[1:] if elsewhere(x))]; got = [d, *(x for x in got[1:] if not elsewhere(x))] if got else got
     for x in got[1:]:
@@ -540,9 +551,8 @@ def one_course(docs, holes=None, own="", others=(), read=read_doc, shared=None):
         elif diff: others_[x["name"]] = diff
     m = against_map(d["rows"], holes) if holes and d["rows"] else None; best = max((p for p in (m or {}).get("par", []) if p["of"] >= 5), key=lambda p: p["same"] / p["of"], default=None)
     unlike = f"is this the card of this course? The map's par is another at {best['of'] - best['same']} of {best['of']} holes ({', '.join(best['differ'][:6])})" if best and best["same"] < best["of"] * 0.75 else ""
-    if unlike and others: doubt.append(unlike)
-    also = shared(d["name"]) if shared else []           # courses the crawler found this very document for
-    if also and not said: doubt.append("the same document was found for " + ", ".join(also) + ": whose card is it?")
+    if unlike and others and not fits: doubt.append(unlike)
+    if also and not said and not fits: doubt.append("the same document was found for " + ", ".join(also) + ": whose card is it?")
     names = [called(x["name"]) for x in cards]
     if len(cards) > 1:
         if others and not all(of_us(x) for x in cards): cards = [d]; doubt.append("the club's site has cards of several courses, and not every one says whose it is")
@@ -576,38 +586,48 @@ def one_course(docs, holes=None, own="", others=(), read=read_doc, shared=None):
     if unlike and unlike not in todo: todo.append(unlike)
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(dated[n])) if dated.get(n) else "no date"
     todo += [f"another card of the club's ({day(n)}, this one {day(d['name'])}) says otherwise: {'; '.join(w[:8])}" for n, w in others_.items()]
-    return {**({"error": d["error"]} if d.get("error") else {}), "status": "nothing-read" if not rows else "review" if todo else "ready-for-review", "document": d["name"], **({"also": d["also"]} if d.get("also") else {}), **({"dated": day(d["name"])} if dated.get(d["name"]) else {}), "rows": rows, "ratings": rate, "todo": todo, **({"map": m} if m else {}), "others": [{"document": x["name"], "rows": len(x["rows"]), **({"differs": others_[x["name"]][:20]} if x["name"] in others_ else {}), **({"error": x["error"]} if "error" in x else {})} for x in got if x not in cards] + [{"document": u, "of": o} for u, o in not_ours]}
+    return {**({"error": d["error"]} if d.get("error") else {}), "status": "nothing-read" if not rows else "review" if todo else "ready-for-review", "document": d["name"], "identity": identity, **({"also": d["also"]} if d.get("also") else {}), **({"dated": day(d["name"])} if dated.get(d["name"]) else {}), "rows": rows, "ratings": rate, "todo": todo, **({"map": m} if m else {}), "others": [{"document": x["name"], "rows": len(x["rows"]), **({"differs": others_[x["name"]][:20]} if x["name"] in others_ else {}), **({"error": x["error"]} if "error" in x else {})} for x in got if x not in cards] + [{"document": u, "of": o} for u, o in not_ours]}
+
+
+def when(m):
+    """The day a server says a file was changed. Not every server writes it the way it should."""
+    for f in (parsedate_to_datetime, lambda x: datetime.fromisoformat(x.replace("Z", "+00:00"))):
+        try: return int(f(m).timestamp())
+        except (ValueError, TypeError, AttributeError, OverflowError): pass
+    return None
 
 
 def kind_file(p, data): return "pdf" if data[:4] == b"%PDF" else "html" if b"<" in data[:200] and (b"<html" in data[:4000].lower() or b"<table" in data.lower()) else "image"
 
 
 def main():
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("files", nargs="*", type=Path); a.add_argument("--crawl", type=Path); a.add_argument("--maps", type=Path, help="maps.ndjson.gz of osm_read.mjs --maps"); a.add_argument("--out", type=Path); a.add_argument("--only", default=""); a.add_argument("--jobs", type=int, default=3); o = a.parse_args()
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("files", nargs="*", type=Path); a.add_argument("--crawl", type=Path); a.add_argument("--maps", type=Path, action="append", default=[], help="maps.ndjson.gz of osm_read.mjs --maps; give every state's: a card is compared with all of them"); a.add_argument("--out", type=Path); a.add_argument("--only", default=""); a.add_argument("--jobs", type=int, default=3); o = a.parse_args()
     if o.files:
         docs = [(d := p.read_bytes(), kind_file(p, d), p.name, hashlib.sha256(d).hexdigest()) for p in o.files]; r = one_course(docs); s = json.dumps(r, ensure_ascii=False, indent=1)
         print(s) if not o.out else o.out.write_text(s); return 0
     from concurrent.futures import ProcessPoolExecutor
-    maps = {}
-    if o.maps:
-        for l in gzip.open(o.maps, "rt"):
-            if l.strip(): m = json.loads(l); maps[m["id"]] = [{"num": int(h.get("ref") or h.get("num") or 0), "par": h.get("par"), "yards": h.get("teeToGreenYds")} for h in m["map"]["holes"]]
+    import card_identity as I
+    maps, ground = {}, {}
+    for f in o.maps:
+        for l in gzip.open(f, "rt"):
+            if l.strip(): m = json.loads(l); ground.update({m["id"]: g} if (g := I.drawn(m["map"])) else {}); maps[m["id"]] = [{"num": int(h.get("ref") or h.get("num") or 0), "par": h.get("par"), "yards": h.get("teeToGreenYds")} for h in m["map"]["holes"]]
     db = sqlite3.connect(o.crawl / "crawl.sqlite"); by = defaultdict(list); o.out.mkdir(parents=True, exist_ok=True); only = set(filter(None, o.only.split(",")))
-    when = lambda m: (lambda t: int(t.timestamp()) if t else None)(parsedate_to_datetime(m)) if m else None; host = lambda u: urlparse(u or "").netloc.lower().removeprefix("www.")
+    host = lambda u: urlparse(u or "").netloc.lower().removeprefix("www.")
     for c, u, s, k, w, m in db.execute("SELECT course,doc.url,doc.sha,doc.kind,words,modified FROM doc LEFT JOIN page USING(url) WHERE gone IS NULL ORDER BY course,doc.url"): by[c].append((u, s, k, w, when(m)))
     sites = defaultdict(list); names = {}
-    for c, n, u in db.execute("SELECT id,name,site FROM course"): names[c] = n or ""; sites[host(u)].append(c)
+    told = {}
+    for c, n, u, p, w in db.execute("SELECT id,name,site,place,proof FROM course"): names[c] = n or ""; sites[host(u)].append(c); told[c] = {"id": c, "maps": ground, "place": json.loads(p) if p else {}, "site": u or "", "proof": w or ""}
     near = {c: [names[x] for x in g if x != c] for h, g in sites.items() if h for c in g}
     used = defaultdict(set)
     for c, l in by.items():
         for d in l: used[d[1]].add(c)
-    tool = hashlib.sha1((Path(__file__).read_text() + (Path(__file__).parent / "card_grid.py").read_text()).encode()).hexdigest()[:12]; keep = o.out / "read"; keep.mkdir(exist_ok=True); todo = [c for c in by if not only or c in only]
+    tool = hashlib.sha1((inspect.getsource(read_doc) + "".join(inspect.getsource(f) for f in (html_pages, pdf_pages, pictures, ocr_page, ocr_boxes, level)) + (Path(__file__).parent / "card_grid.py").read_text()).encode()).hexdigest()[:12]; keep = o.out / "read"; keep.mkdir(exist_ok=True); todo = [c for c in by if not only or c in only]
     want = {d[1]: (str(o.crawl / "docs" / d[1]), d[2], str(keep / f"{d[1][:24]}.{tool}.json")) for c in todo for d in largest(by[c], lambda d: (d[0], d[2], (o.crawl / "docs" / d[1]).stat().st_size))}; want = {s: w for s, w in want.items() if not Path(w[2]).exists()}; size = lambda w: Path(w[0]).stat().st_size
     with ProcessPoolExecutor(o.jobs) as ex:                # one document, one reading, whichever course asks for it
         for n, (s, sec, err) in enumerate(ex.map(read_file, sorted(want.values(), key=size, reverse=True)), 1): print(f"  {n}/{len(want)} {s} {sec:.0f} s {err}", flush=True)
     def read(data, kind, name, sha): return json.loads((keep / f"{sha[:24]}.{tool}.json").read_text())
     for c in todo:
-        r = one_course([((o.crawl / "docs" / s).read_bytes(), k, u, s, {"words": w, "dated": t}) for u, s, k, w, t in by[c]], maps.get(c), names.get(c, ""), near.get(c, []), read, lambda doc: sorted({names.get(x, x) for u, h, *_ in by[c] if u == doc for x in used[h] if x != c}))
+        r = one_course([((o.crawl / "docs" / s).read_bytes(), k, u, s, {"words": w, "dated": t}) for u, s, k, w, t in by[c]], maps.get(c), names.get(c, ""), near.get(c, []), read, lambda doc: sorted({names.get(x, x) for u, h, *_ in by[c] if u == doc for x in used[h] if x != c}), told.get(c))
         (o.out / f"{c}.json").write_text(json.dumps({"id": c, "reader": tool, **r}, ensure_ascii=False)); print(c, r["status"], names.get(c, ""), f"{sum(x == 'high' for q in r['rows'] for x in q['sure'])} certain of {sum(len(q['values']) for q in r['rows'])}", flush=True)
     return 0
 
