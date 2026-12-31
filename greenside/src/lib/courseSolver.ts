@@ -13,11 +13,11 @@
 import { geoYards, type LL } from "./holeAssoc.ts";
 
 export type SolveShape = { id: string; c: LL; ring?: LL[] };
-export type SolveHole = { num: number; par?: number | null; /** printed yards, one per tee, any order */ yards: number[] };
+export type SolveHole = { num: number; par?: number | null; /** printed yards, one per tee, any order */ yards: number[]; /** the number it has on the ground, where that is another: hole 12 of three nines in a row is that nine's 3 */ ref?: number };
 export type SolveLine = { id: string; ref: number | null; line: LL[] };
 export type SolveInput = { greens: SolveShape[]; tees: SolveShape[]; fairways?: LL[][]; lines?: SolveLine[]; /** the clubhouse, when the map has it: nines start and end near it */ house?: LL | null; card: SolveHole[];
-  /** the hole where a new nine starts (a walk by the clubhouse, not a short one): 10 unless said */ turn?: number };
-export type SolvedHole = { num: number; green: string | null; tee: string | null; line: LL[]; /** yards along the proposed line, from that tee */ yards: number | null; printed: number | null;
+  /** the hole where a new nine starts (a walk by the clubhouse, not a short one): 10 unless said; several for a club of three or four nines */ turn?: number | number[] };
+export type SolvedHole = { num: number; ref?: number; green: string | null; tee: string | null; line: LL[]; /** yards along the proposed line, from that tee */ yards: number | null; printed: number | null;
   walk: number | null; margin: number; sure: boolean; anchor: "agrees" | "differs" | null; why: string[]; other: { green: string | null; tee: string | null; line: LL[]; yards: number | null } | null };
 export type Solved = { ok: boolean; reason?: string; cost: number; /** mean cost of a hole: how well this card fits this ground at all */ fit: number; holes: SolvedHole[]; sure: number; unusedGreens: string[] };
 
@@ -87,19 +87,19 @@ function candidates(gd: Ground, h: SolveHole): Cand[] {
     for (const a of at) {
       let miss = 0; for (const y of ys) { let m = 1; for (const b of at) { const dx = gd.T[a.t], ex = gd.T[b.t]; if (dist(dx, ex) > 160) continue; const u = Math.abs(ang(gd.G[g], dx) - ang(gd.G[g], ex)), off = Math.min(u, 2 * Math.PI - u) * Math.min(dist(dx, gd.G[g]), 200); if (off > 45) continue; const r = Math.abs(b.way.len - y); m = Math.min(m, (r / 22) ** 2); } miss += m; }
       let cost = a.cost + (miss / ys.length) * 2.2 + gd.over[a.t * n + g] * SOLVE.OVER, anchor = -1;
-      if (line) { const same = line.t < 0 || dist(gd.T[line.t], gd.T[a.t]) < 130; if (same) { anchor = li; cost -= SOLVE.LINE; } else cost += SOLVE.LINE; if (line.ref != null) cost += line.ref === h.num ? -SOLVE.REF : same ? SOLVE.REF : 0; }
+      if (line) { const same = line.t < 0 || dist(gd.T[line.t], gd.T[a.t]) < 130; if (same) { anchor = li; cost -= SOLVE.LINE; } else cost += SOLVE.LINE; if (line.ref != null) cost += line.ref === (h.ref ?? h.num) ? -SOLVE.REF : same ? SOLVE.REF : 0; }
       out.push({ t: a.t, g, cost, way: a.way, yd: a.yd, anchor });
     }
     // a line whose tee is not drawn: the line's own start is the tee
-    if (line && line.t < 0) { let b: any = null; for (const y of ys) { const c = wayCost({ len: line.len, off: 0, via: null }, y, h.par); if (!b || c < b.c) b = { c, y }; } if (b.c < SOLVE.CAP) out.push({ t: -1 - li, g, cost: b.c + 1 - SOLVE.LINE + (line.ref == null ? 0 : line.ref === h.num ? -SOLVE.REF : SOLVE.REF), way: { len: line.len, off: 0, via: null }, yd: b.y, anchor: li }); }
+    if (line && line.t < 0) { let b: any = null; for (const y of ys) { const c = wayCost({ len: line.len, off: 0, via: null }, y, h.par); if (!b || c < b.c) b = { c, y }; } if (b.c < SOLVE.CAP) out.push({ t: -1 - li, g, cost: b.c + 1 - SOLVE.LINE + (line.ref == null ? 0 : line.ref === (h.ref ?? h.num) ? -SOLVE.REF : SOLVE.REF), way: { len: line.len, off: 0, via: null }, yd: b.y, anchor: li }); }
   }
   // the two or three best tees of a green are enough: the walk decides between them
   const per = new Map<number, number>(); out.sort((a, b) => a.cost - b.cost);
   return out.filter((c) => { const k = per.get(c.g) || 0; per.set(c.g, k + 1); return k < 6; }).slice(0, SOLVE.CANDS);
 }
 /** The first tee, the turn and the last green lie near the clubhouse, on most courses: a far one costs a little, never more. */
-function byHouse(gd: Ground, list: Cand[], house: LL | null | undefined, i: number, N: number, turn: number): Cand[] {
-  const tee = i === 0 || (N > 9 && i + 1 === turn), green = i === N - 1 || (N > 9 && i + 2 === turn); if (!house || (!tee && !green)) return list; const h = gd.xy(house), far = (p: P) => Math.min(2, Math.max(0, dist(p, h) - 180) / 160) * SOLVE.HOUSE;
+function byHouse(gd: Ground, list: Cand[], house: LL | null | undefined, i: number, N: number, turn: Set<number>): Cand[] {
+  const tee = i === 0 || (N > 9 && turn.has(i + 1)), green = i === N - 1 || (N > 9 && turn.has(i + 2)); if (!house || (!tee && !green)) return list; const h = gd.xy(house), far = (p: P) => Math.min(2, Math.max(0, dist(p, h) - 180) / 160) * SOLVE.HOUSE;
   return list.map((c) => ({ ...c, cost: c.cost + (tee ? far(teeAt(gd, c.t)) : 0) + (green ? far(gd.G[c.g]) : 0) })).sort((a, b) => a.cost - b.cost);
 }
 const ang = (a: P, b: P) => Math.atan2(b[1] - a[1], b[0] - a[0]);
@@ -121,12 +121,12 @@ type Step = { n: number; c: Float64Array; a: Int32Array; b: Int32Array; d: Int32
 const step = (n: number): Step => ({ n, c: new Float64Array(n), a: new Int32Array(n), b: new Int32Array(n), d: new Int32Array(n), g: new Int16Array(n), from: new Int32Array(n), cand: new Int16Array(n), first: new Int32Array(n) });
 const NONE = -9999;
 /** The cheapest whole round. `ban`: hole index -> a green it may not have. `fix`: hole index -> the only green it may have. */
-function round(gd: Ground, cands: Cand[][], clash: Clash, turn: number, width: number, ban?: Map<number, number>, fix?: Map<number, number>, shy?: { list: (Cand | null)[]; by: number }): { c: number; list: (Cand | null)[] } | null {
+function round(gd: Ground, cands: Cand[][], clash: Clash, turn: Set<number>, width: number, ban?: Map<number, number>, fix?: Map<number, number>, shy?: { list: (Cand | null)[]; by: number }): { c: number; list: (Cand | null)[] } | null {
   const N = cands.length, nT = gd.T.length + gd.L.length, W = new Float32Array(gd.G.length * nT).fill(-1), steps: Step[] = [], lists: Cand[][] = [];
   const walk = (g: number, t: number) => { const k = g * nT + t + gd.L.length; let v = W[k]; if (v < 0) W[k] = v = interp(SOLVE.WALK, dist(gd.G[g], teeAt(gd, t))); return v; };
   let s = step(1); s.g[0] = -1; s.first[0] = NONE; s.cand[0] = -1;
   for (let i = 0; i < N; i++) {
-    const b = ban?.get(i), f = fix?.get(i), list = cands[i].filter((c) => (b == null || c.g !== b) && (f == null || c.g === f)).map((c) => (shy && shy.list[i]?.g === c.g ? { ...c, cost: c.cost + shy.by } : c)), M = list.length, soft = i + 1 === turn ? SOLVE.WALK_TURN : 1; lists.push(list);
+    const b = ban?.get(i), f = fix?.get(i), list = cands[i].filter((c) => (b == null || c.g !== b) && (f == null || c.g === f)).map((c) => (shy && shy.list[i]?.g === c.g ? { ...c, cost: c.cost + shy.by } : c)), M = list.length, soft = turn.has(i + 1) ? SOLVE.WALK_TURN : 1; lists.push(list);
     const cost: number[] = [], who: number[] = []; // who = state * (M + 1) + candidate; M = this hole is not on the map
     for (let k = 0; k < s.n; k++) { const base = s.c[k], g = s.g[k], ua = s.a[k], ub = s.b[k], ud = s.d[k], pt = i ? steps[i - 1] && s.cand[k] >= 0 ? lists[i - 1][s.cand[k]].t : NONE : NONE;
       for (let q = 0; q < M; q++) { const c = list[q], w = c.g; if (((w < 32 ? ua >>> w : w < 64 ? ub >>> (w - 32) : ud >>> (w - 64)) & 1) !== 0) continue; cost.push(base + c.cost + (g < 0 ? 0 : walk(g, c.t) * soft) + (pt === c.t ? SOLVE.TEE_TWICE : 0)); who.push(k * (M + 1) + q); }
@@ -155,7 +155,7 @@ export function* solving(x: SolveInput, ready?: Ground, opt?: Opt): Generator<vo
   if (N < 9 || x.card.some((h) => !h.yards.some((y) => y > 40))) return none("The scorecard has no distance for every hole.");
   if (x.greens.length > 96) return none("Too many greens for one course: choose its ground first.");
   if (x.greens.length < N / 2) return none("Too few greens are on the map.");
-  const gd = ready || prepareGround(x), turn = x.turn ?? 10, cands = x.card.map((h, i) => byHouse(gd, candidates(gd, h), x.house, i, N, turn)), clash = clashes(gd, cands);
+  const gd = ready || prepareGround(x), turn = new Set([x.turn ?? 10].flat()), cands = x.card.map((h, i) => byHouse(gd, candidates(gd, h), x.house, i, N, turn)), clash = clashes(gd, cands);
   const fix = new Map<number, number>(); if (opt?.fix) x.card.forEach((h, i) => { const g = x.greens.findIndex((q) => q.id === opt.fix![h.num]); if (g >= 0) fix.set(i, g); });
   let best: { c: number; list: (Cand | null)[] } | null = round(gd, cands, clash, turn, SOLVE.BEAM, undefined, fix); yield; if (!best) return none("No round on this ground fits the scorecard.");
   // The same again with one hole's green forbidden, for each hole. Every round found this way speaks about every hole, not only the one it was asked for: a
@@ -169,9 +169,9 @@ export function* solving(x: SolveInput, ready?: Ground, opt?: Opt): Generator<vo
   const holes = got.map((c, i): SolvedHole => {
     const h = x.card[i], fixed = fix.has(i); let margin = 0, other: SolvedHole["other"] = null;
     if (c && fixed) margin = 99; else if (c && !opt?.quick) { let alt: typeof best | null = null; for (const r of all) if (r.list[i]?.g !== c.g && (!alt || r.c < alt.c)) alt = r; const a = alt ? alt.list[i] : null; margin = alt ? Math.round((alt.c - best!.c) * 10) / 10 : 99; if (a) other = { green: G(a), tee: Tn(a), line: path(a), yards: Math.round(a.way.len) }; }
-    const p = i ? got[i - 1] : null, walk = c && p ? Math.round(dist(gd.G[p.g], teeAt(gd, c.t))) : null, line = c && c.anchor >= 0 ? gd.L[c.anchor] : null, anchor = line && line.ref != null ? (line.ref === h.num ? "agrees" : "differs") : null;
+    const p = i ? got[i - 1] : null, walk = c && p ? Math.round(dist(gd.G[p.g], teeAt(gd, c.t))) : null, line = c && c.anchor >= 0 ? gd.L[c.anchor] : null, anchor = line && line.ref != null ? (line.ref === (h.ref ?? h.num) ? "agrees" : "differs") : null;
     const why = !c ? ["No green and tee on the map fit this hole."] : [`${Math.round(c.way.len)} yards on the map, ${c.yd} on the scorecard${c.way.via ? ", with a bend" : ""}`, ...(walk != null ? [`${walk} yards from green ${x.card[i - 1].num}`] : []), ...(anchor === "agrees" ? [`the map calls it ${h.num}`] : anchor === "differs" ? [`the map calls it ${line!.ref}`] : [])];
-    return { num: h.num, green: G(c), tee: Tn(c), line: path(c), yards: c ? Math.round(c.way.len) : null, printed: c ? c.yd : null, walk, margin, sure: false, anchor, why, other };
+    return { num: h.num, ...(h.ref ? { ref: h.ref } : {}), green: G(c), tee: Tn(c), line: path(c), yards: c ? Math.round(c.way.len) : null, printed: c ? c.yd : null, walk, margin, sure: false, anchor, why, other };
   });
   const placed = holes.filter((h) => h.green).length, fit = best.c / N; for (const h of holes) h.sure = !!h.green && h.margin >= MARGIN_SURE && fit <= FIT_SURE && placed >= N * 0.75;
   return { ok: true, cost: Math.round(best.c * 10) / 10, fit: Math.round(fit * 100) / 100, holes, sure: holes.filter((h) => h.sure).length, unusedGreens: x.greens.filter((g) => !holes.some((h) => h.green === g.id)).map((g) => g.id) };

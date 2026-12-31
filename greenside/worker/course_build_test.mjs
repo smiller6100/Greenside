@@ -27,6 +27,14 @@ console.log("A. every hole hidden");
 const G = load(GE.elements, { lat: GE.lat, lng: GE.lng }), CARD = cardOf(G.t), hole = (n, x = {}) => ({ ref: n, tee: G.t.get(n).tee, greenC: G.t.get(n).c, line: G.t.get(n).line, ...x });
 const blind = { ...G.g, lines: [] }, away = (p) => yd(p.greenC, G.t.get(p.ref).c);
 
+console.log("A2. three nines of one club");
+{ // Glen Erin's eighteen as Red and White, and the Lincoln Park nine beside them as Blue; every nine is numbered 1 to 9 on the ground, as such clubs do it
+  const l = osm("lincoln_park_9"), B = load(l.e, l.at), dx = [G.g.greens[0].c[0] - B.g.greens[0].c[0] + 0.012, G.g.greens[0].c[1] - B.g.greens[0].c[1]], mv = (p) => [p[0] + dx[0], p[1] + dx[1]], sh = (a) => a.map((q) => ({ ...q, id: `b${q.id}`, c: mv(q.c), ...(q.ring ? { ring: q.ring.map(mv) } : {}) }));
+  const nine = (n) => ((n - 1) % 9) + 1, card = [...CARD.map((h) => ({ ...h, ref: nine(h.num) })), ...cardOf(B.t).map((h) => ({ ...h, num: h.num + 18, ref: h.num }))], g = { greens: [...G.g.greens, ...sh(B.g.greens)], tees: [...G.g.tees, ...sh(B.g.tees)], fairways: [...G.g.fairways, ...B.g.fairways.map((f) => f.map(mv))], house: null };
+  const lines = [...G.g.lines.map((q) => ({ ...q, ref: nine(q.ref) })), ...B.g.lines.map((q) => ({ ...q, id: `b${q.id}`, line: q.line.map(mv) }))], want = (n) => (n <= 18 ? G.t.get(n).green : `b${B.t.get(n - 18).green}`), r = solveCourse({ ...g, lines, card, turn: [10, 19] });
+  ok(r.ok && r.holes.length === 27 && r.holes.every((h) => h.green === want(h.num) && h.anchor === "agrees"), `27 holes, three of every number, each on its own nine (${r.holes.filter((h) => h.green === want(h.num)).length})`);
+  const u = solveCourse({ ...g, lines: lines.map((q) => ({ ...q, ref: null })), card, turn: [10, 19] }), sure = u.holes.filter((h) => h.sure); ok(sure.length >= 15 && sure.every((h) => h.green === want(h.num)), `without any number on the ground, the yardages alone put ${u.holes.filter((h) => h.green === want(h.num)).length} of 27 on their line; the ${sure.length} it is sure of are right`); }
+
 console.log("B. some holes drawn");
 { const have = [1, 2, 5, 9, 12, 17].map((n) => hole(n)), r = placeHoles(blind, have, CARD); ok(r.placed.length === 12 && !r.placed.some((p) => have.some((h) => h.ref === p.ref)), "only the holes that are not there are proposed"); ok(r.placed.every((p) => away(p) < 30), `the twelve are on their own greens (${r.placed.filter((p) => away(p) < 30).length})`);
   ok(!r.placed.some((p) => have.some((h) => yd(p.greenC, h.greenC) < 20)), "no green of a hole that is there is given to another"); ok(r.placed.every((p) => p.prop.why.some((w) => /yards/.test(w)) && p.line.length > 1), "each says why it is there");

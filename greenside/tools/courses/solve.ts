@@ -8,7 +8,11 @@
 //   node --experimental-strip-types tools/courses/solve.ts <area> <cards.json> --out folder
 //        a proposal for every course with a card, one file each
 //
-// The cards are a prepared list (src/courses/<state>.json, src/courses/auto/<state>.json), of courses with one layout.
+//   node --experimental-strip-types tools/courses/solve.ts <area> <cards.json> --check [--part 1/3]
+//        does the map number its holes as the card does? The map's numbers are taken away and the card's yardages alone say which line is which hole.
+//        "agrees", or the holes that lie elsewhere (nines the other way round, a newer card, two numbers exchanged), or "cannot tell"
+//
+// The cards are a prepared list (src/courses/<state>.json, src/courses/auto/<state>.json), of courses with one layout; --check takes a club of several nines as well.
 import { gunzipSync } from "node:zlib"; import { mkdirSync, readFileSync, writeFileSync } from "node:fs"; import { join } from "node:path";
 import { prepareGround, solveCourse, type SolveHole, type SolveInput, type SolveLine, type SolveShape } from "../../src/lib/courseSolver.ts";
 import { geoYards, type LL } from "../../src/lib/holeAssoc.ts";
@@ -39,6 +43,11 @@ export function readCards(list: any[]): Record<string, { holes: SolveHole[] }> {
     o[`osm_${c.id}`] = { holes: Array.from({ length: n }, (_, i) => ({ num: i + 1, par: par[i] || null, yards: T.map((t: number[]) => t[i]).filter((y: number) => y > 0) })) }; }
   return o;
 }
+/** Every hole of a club in one row: one layout, or its nines after each other (Red 1-9, White 1-9, Blue 1-9), each with its number on the ground. */
+export function wholeCard(c: any): SolveHole[] | null {
+  const parts = (c.layouts || []).map((l: any) => { const T = (l.tees || []).map((t: any) => String(t.yards || "").split(" ").map(Number)).filter((t: number[]) => t.length === 9 || t.length === 18), par = (l.lines || []).find((x: any) => x.kind === "par" && x.values)?.values.split(" ").map(Number) || [], n = T.length ? Math.max(...T.map((t: number[]) => t.length)) : 0; return Array.from({ length: n }, (_, i) => ({ ref: i + 1, par: par[i] || null, yards: T.map((t: number[]) => t[i]).filter((y: number) => y > 0) })); });
+  if (!parts.length || (parts.length > 1 && parts.some((p: any[]) => p.length !== 9)) || parts.some((p: any[]) => !p.length || p.some((h) => !h.yards.length))) return null; return parts.flat().map((h: any, i: number) => ({ num: i + 1, ...h }));
+}
 const rng = (s: number) => () => { s |= 0; s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 /** SIMULATED: a card for a drawn course. Each tee box near the start of a line prints its length along the line, off by what cards are off. */
 export function madeUpCard(d: Drawn, truth: NonNullable<ReturnType<typeof truthOf>>, R: () => number): SolveHole[] {
@@ -64,6 +73,14 @@ if (process.argv[1] && process.argv[1].endsWith("solve.ts")) {
     const pc = (p: number, q: number) => (q ? `${((100 * p) / q).toFixed(1)}%` : "-"); ms.sort((p, q) => p - q);
     console.log(JSON.stringify({ card: cards ? "the club's own" : "SIMULATED", hidden: hide === "some" ? "about four of ten holes" : "every hole line", courses: T.courses, "whole course right": `${T.whole} (${pc(T.whole, T.courses)})`, holes: T.holes, "hole right": pc(T.right, T.holes), "called sure": pc(T.sure, T.holes), "sure and right": pc(T.sureRight, T.sure), "sure and wrong": T.sure - T.sureRight, "whole course sure": T.wholeSure, "of them right": T.wholeSureRight, secondsMedian: (ms[ms.length >> 1] / 1000).toFixed(1), secondsMost: (ms[ms.length - 1] / 1000).toFixed(1) }, null, 1));
     if (opt("--rows")) writeFileSync(opt("--rows"), JSON.stringify(rows));
+  } else if (a.includes("--check")) {
+    const [pk, pn] = opt("--part", "1/1").split("/").map(Number), list = (JSON.parse(readFileSync(cardFile, "utf8")) as any[]).filter((c, i) => i % pn === pk - 1 && (!ids || ids.has(`osm_${c.id}`))), out: any[] = [];
+    for (const c of list) { const d = all.find((q) => q.id === `osm_${c.id}`), card = d && wholeCard(c); if (!d || !card) continue; const N = card.length, numbered = d.lines.filter((l) => l.ref != null); if (numbered.length < N) continue;
+      const x: SolveInput = { greens: d.greens, tees: d.tees, fairways: d.fairways, lines: d.lines.map((l) => ({ ...l, ref: null })), house: d.house, card, turn: Array.from({ length: Math.ceil(N / 9) - 1 }, (_, i) => 10 + 9 * i) }, gd = prepareGround(x), r = solveCourse(x, gd), at = new Map(d.lines.map((l, i) => [gd.L[i].g >= 0 ? d.greens[gd.L[i].g].id : "", l.ref]));
+      const say = r.holes.map((h) => ({ num: h.ref ?? h.num, nine: N > 18 ? Math.ceil(h.num / 9) : 0, map: h.green ? at.get(h.green) ?? null : null, margin: h.margin, sure: h.sure, yards: h.yards, printed: h.printed })), good = say.filter((h) => h.map === h.num), other = say.filter((h) => h.map != null && h.map !== h.num && h.sure);
+      const verdict = !r.ok || r.fit > 3 ? "cannot tell" : other.length ? "differs" : good.length === N ? "agrees" : good.length >= N * 0.8 ? "agrees, not on every hole" : "cannot tell"; out.push({ id: d.id, name: c.name, holes: N, verdict, same: good.length, sure: good.filter((h) => h.sure).length, fit: r.fit, other: other.map((h) => [h.num, h.map, h.margin]) });
+      console.log(`${verdict.padEnd(26)} ${String(good.length).padStart(2)}/${N} fit ${r.fit.toFixed(1).padStart(5)}  ${d.id} ${c.name}${other.length ? `: ${other.map((h) => `the card's ${h.num} is the map's ${h.map}`).join(", ")}` : ""}`); }
+    if (opt("--out")) writeFileSync(opt("--out"), JSON.stringify(out));
   } else {
     const out = opt("--out", "solved"); mkdirSync(out, { recursive: true }); let n = 0;
     for (const d of all) { const c = cards?.[d.id]; if (!c || (ids && !ids.has(d.id))) continue; const x: SolveInput = { greens: d.greens, tees: d.tees, fairways: d.fairways, lines: d.lines, house: d.house, card: c.holes }, r = solveCourse(x); n++; writeFileSync(join(out, `${d.id}.json`), JSON.stringify({ id: d.id, name: d.name, ...r })); console.log(`${d.id} ${d.name}: ${r.ok ? `${r.holes.filter((h) => h.green).length}/${r.holes.length} placed, ${r.sure} sure, fit ${r.fit}` : r.reason}`); }
