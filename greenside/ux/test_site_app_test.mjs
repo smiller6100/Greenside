@@ -22,6 +22,7 @@ const guard = setTimeout(() => { if (!done) { console.log("  FAIL: out of time")
 try {
   ok(await tool("stamp", SHA) && await tool("accounts", A.base, F("owner")), "1: marked, published, the two sign-ins made");
   await A.makeOwner({ id: readFileSync(F("owner"), "utf8") });
+  for (const r of [V, W]) await A.seed({ name: r.courseName, where: r.courseWhere, lat: r.lat, lng: r.lng, holes: r.course, tees: r.tees, defaultTee: r.teeName }); // added by hand, as the seeding tool asks
   ok(await tool("seed", A.base, F("links")) && await tool("stamp", SHA, F("links")), "1: courses, rounds and events made; the page is marked again with its links");
   const L = J(F("links")), all = said.join("\n");
   ok(!all.includes(PW) && !all.includes(readFileSync(F("owner"), "utf8")) && !Object.values(L).some((x) => typeof x === "string" && x.length > 12 && all.includes(x)), "1: neither the password, the account id nor any link is printed (the build log is public)");

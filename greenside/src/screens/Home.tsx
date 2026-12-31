@@ -357,6 +357,8 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   const catDef = catOpts.length ? (defaultCategory(selTee) || "") : "";
   const catOf = (v: string | null | undefined) => (catOpts.length ? (v != null && catOpts.some((o) => o.value === v) ? v : catDef) : "");
 
+  /** The scorecard, where a missing par is entered: it lies above the button that needed it. */
+  const toCard = () => setTimeout(() => document.querySelector(".gs2home .cardgrid")?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
   function onCreatePress() {
     setErr("");
     // The signed-in golfer (or the guest's own entry) is always in the roster, so a solo round is valid with
@@ -367,8 +369,8 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     // P11-A — a card's unknown par stays unknown (never assumed 4). Scoring needs it, so name the holes and open the card.
     { const part = course.length === 18 && !ninesRaw?.length && playNine !== "18" ? (playNine === "front" ? course.slice(0, 9) : course.slice(9)) : course, miss = (part || []).filter((h: any) => !(Number(h.par) >= 3 && Number(h.par) <= 6)).map((h: any) => h.num);
       const two = part.find((h: any) => miss.includes(h.num) && h.alt?.par?.length > 1) as any;
-      if (two && miss.length === 1) { setEditing(true); setErr(`Hole ${two.num} is printed par ${two.alt.par.join(" or ")}. Choose the one you are playing below to start.`); return; }
-      if (course?.length && miss.length) { setEditing(true); setErr(`The scorecard has no par for hole${miss.length > 1 ? "s" : ""} ${miss.join(", ")}. Enter it below to start.`); return; } }
+      if (two && miss.length === 1) { setEditing(true); setErr(`Hole ${two.num} is printed par ${two.alt.par.join(" or ")}. Choose the one you are playing to start.`); toCard(); return; }
+      if (course?.length && miss.length) { setEditing(true); setErr(miss.length === part.length ? "Enter the par of each hole you play to start." : `Enter the par of hole${miss.length > 1 ? "s" : ""} ${miss.join(", ")} to start.`); toCard(); return; } }
     pendingPayload.current = null;
     if (last.code) { setConfirmNew(true); return; }
     doCreate();

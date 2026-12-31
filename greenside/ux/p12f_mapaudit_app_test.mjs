@@ -12,6 +12,7 @@
 //   6. Not in the catalog: a course golfers typed (two rounds, created through the same API call the app makes) is one
 //      row with its count; "Open record" opens that course.
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/p12f_mapaudit_app_test.mjs
+import { seedCourse } from "../worker/_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
@@ -67,7 +68,8 @@ async function run(W, Hh, PORT, dark) {
   ok((await tasks(MISS.id)).length === 0 && (await tasks(VER.id)).length === 0, `${tag}: before the check nothing is outstanding for the two defective maps (no golfer has met them)`);
   // two rounds at a course the catalog does not hold: the request the app makes when a golfer types a course and starts
   const H9 = Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: 350 }));
-  for (const nm of ["Typed Meadows Golf Course", "typed meadows golf course"]) await mf.dispatchFetch(`${base}/api/round`, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.9" }, body: JSON.stringify({ name: "r", courseName: nm, courseWhere: "Nowhere, WI", course: H9, players: [{ id: "p1", name: "A", hcp: 0 }], lat: 44.5, lng: -89.5 }) });
+  const typed = (nm) => mf.dispatchFetch(`${base}/api/round`, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.9" }, body: JSON.stringify({ name: "r", courseName: nm, courseWhere: "Nowhere, WI", course: H9, players: [{ id: "p1", name: "A", hcp: 0 }], lat: 44.5, lng: -89.5 }) });
+  for (const nm of ["Typed Meadows Golf Course", "typed meadows golf course"]) await typed(nm);
   await until(async () => ((await adm("/api/admin/courses/mapcenter")).missing || []).some((m) => m.n === 2));
 
   // ---- 2. the administrator
@@ -124,8 +126,20 @@ async function run(W, Hh, PORT, dark) {
   ok(mr.length === 1 && /^Typed Meadows Golf Course/.test(mr[0]) && /Nowhere, WI · played 2 times · last /.test(mr[0]), `${tag}: two rounds at one typed course are one row with its count (${mr.join(" | ")})`);
   { const f = await fit(); ok(f.over <= 0 && f.small.length === 0, `${tag}: no sideways scroll, every control at least 44px (${f.over}; ${f.small.join(", ")})`); }
   await shot("p12f_not_in_catalog");
-  await ap.locator('[data-testid="mc-missing"] li button').click(); await ap.locator(".cws-name h1").waitFor({ timeout: 8000 });
-  ok(/^#\/admin\/course\/c_/.test(await ap.evaluate(() => location.hash)) && /typed meadows golf course/i.test(await ap.locator(".cws-name h1").textContent()), `${tag}: Open record opens the golfer-entered record of that course`);
+  // no shared record exists (a golfer's round never makes one): the row leads to the search, with the name already in it
+  await ap.locator('[data-testid="mc-missing"] li button', { hasText: "Find course" }).click(); await ap.locator('[data-testid="cda-find"]').waitFor({ timeout: 8000 });
+  ok((await ap.evaluate(() => location.hash)).match(/^#\/admin\/?$/) !== null && /^typed meadows golf course$/i.test(await ap.locator('[data-testid="cda-find"] input').first().inputValue()), `${tag}: Find course opens the search for that course (${await ap.evaluate(() => location.hash)})`);
+  // a record a golfer once made is still there from before: the row opens it
+  await seedCourse(mf, { name: "Typed Meadows Golf Course", where: "Nowhere, WI", holes: H9, lat: 44.5, lng: -89.5 }); await typed("Typed Meadows Golf Course");
+  await until(async () => ((await adm("/api/admin/courses/mapcenter")).missing || []).some((m) => m.n === 3 && m.cid));
+  // another list is chosen while the first is still on its way: its late answer does not empty the one on screen
+  let held = 0; const late = async (r) => { if (held++) return r.continue(); const a = await r.fetch(); await new Promise((x) => setTimeout(x, 1200)); await r.fulfill({ response: a }).catch(() => {}); };
+  await ctx.route(/\/api\/admin\/courses\/mapcenter\?status=active$/, late);
+  await ap.evaluate(() => { location.hash = "#/admin/mapping"; }); await ap.locator(".cda-filters button", { hasText: "Not in GS2" }).click();
+  await until(() => held >= 2); await ap.waitForTimeout(1600);
+  ok(held >= 2 && await ap.locator('[data-testid="mc-missing"] li').count() === 1, `${tag}: a list chosen while another was loading stays on screen (${held} requests)`); await ctx.unroute(/\/api\/admin\/courses\/mapcenter\?status=active$/, late);
+  await ap.locator('[data-testid="mc-missing"] li button', { hasText: "Open record" }).click(); await ap.locator(".cws-name h1", { hasText: /typed meadows/i }).waitFor({ timeout: 8000 }).catch(() => {});
+  ok(/^#\/admin\/course\/c_/.test(await ap.evaluate(() => location.hash)) && /typed meadows golf course/i.test(await ap.locator(".cws-name h1").textContent()), `${tag}: Open record opens the golfer-entered record of that course (${await ap.evaluate(() => location.hash)}, ${await ap.locator(".cws-name h1").textContent()})`);
   ok(dialogs.length === 0 && net.attempts().length === 0, `${tag}: no native dialog; the production site was never contacted (${net.attempts().length})`);
   await ctx.close(); await new Promise((r) => server.close(r)); await mf.dispose();
 }

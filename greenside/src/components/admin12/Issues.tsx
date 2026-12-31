@@ -1,7 +1,7 @@
 // Package 16 — Issues (platform owners): what golfers and staff reported, and the app's own repeated errors. One row per
 // issue however many people report it. A map or scorecard issue at a known course is worked on in the Mapping Center: it is
 // listed here in that task's state, with the way to it, and has no second set of actions. Read when opened or pulled down.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRefresh } from "../../lib/refresh";
 import { askText } from "../ui/ask9";
@@ -20,9 +20,11 @@ const where = (i: any) => [i.kind === "fault" ? "App error" : catLabel(i.cat), i
 export default function Issues({ adminKey, go, id, cards }: { adminKey: string; go: (to: string) => void; id?: string; cards: number | null }) {
   const [view, setView] = useState<string>("open"), [d, setD] = useState<any>(null), [one, setOne] = useState<any>(null), [msg, setMsg] = useState(""), [pics, setPics] = useState<Record<string, string>>({});
   const H = { "x-admin-key": adminKey, "content-type": "application/json" };
+  const turn = useRef(0); // the last list asked for is the one shown
   const load = async () => {
-    try { const r = await fetch(id ? `/api/admin/issues/one?id=${encodeURIComponent(id)}` : `/api/admin/issues?view=${view}`, { headers: H, cache: "no-store" }), j: any = await r.json(); if (!j.ok) { setMsg(r.status === 403 ? "Shown to platform owners." : j.error === "not-found" ? "This issue is no longer kept." : "The issues could not be loaded."); return false; } setMsg(""); if (id) setOne(j); else setD(j); return true; }
-    catch { setMsg("The issues could not be loaded. Check the connection."); return false; }
+    const n = ++turn.current;
+    try { const r = await fetch(id ? `/api/admin/issues/one?id=${encodeURIComponent(id)}` : `/api/admin/issues?view=${view}`, { headers: H, cache: "no-store" }), j: any = await r.json(); if (n !== turn.current) return; if (!j.ok) { setMsg(r.status === 403 ? "Shown to platform owners." : j.error === "not-found" ? "This issue is no longer kept." : "The issues could not be loaded."); return false; } setMsg(""); if (id) setOne(j); else setD(j); return true; }
+    catch { if (n !== turn.current) return; setMsg("The issues could not be loaded. Check the connection."); return false; }
   };
   useEffect(() => { setOne(null); void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [view, id]);
   useEffect(() => () => { Object.values(pics).forEach((u) => URL.revokeObjectURL(u)); }, [pics]);

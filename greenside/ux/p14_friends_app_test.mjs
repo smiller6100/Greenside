@@ -4,6 +4,7 @@
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/p14_friends_app_test.mjs
 import { startApp, chromium, shotDir, until } from "./wsg_harness.mjs";
 import { join } from "node:path";
+import { seedCourse } from "../worker/_seed.mjs";
 import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 console.log("P14: friends, schedule, notifications (running app)");
@@ -47,7 +48,8 @@ const A2 = await device(ANA); await A2.go("#/"); await A2.pg.waitForTimeout(800)
 
 // ---- C, E. plan a round, name it, answer it, start it ----
 await A.go("#/friends"); await A.q(T("fr-plan")).click(); await A.q(T("pl-form")).waitFor(); ok((await A.q(T("pl-name-in")).getAttribute("placeholder")) === "Golf", "E: the name is optional and starts as Golf"); await A.shot("plan_new_390");
-const made = await api("/api/play", ANA, { date: iso(), time: "23:40", course: { id: "c_hollow", name: "Pine Hollow Golf Course" }, people: [{ name: "Benedict Ross", friend: BEN.id }] }), ID = made.plan.id;
+const HOLLOW = await seedCourse(app.mf, { name: "Pine Hollow Golf Course", where: "Hartland, WI", holes: holes.map((h) => ({ ...h, yards: 350 })) });
+const made = await api("/api/play", ANA, { date: iso(), time: "23:40", course: { id: HOLLOW.id, name: "Pine Hollow Golf Course" }, people: [{ name: "Benedict Ross", friend: BEN.id }] }), ID = made.plan.id;
 const inv = await api("/api/invite", ANA, { to: "#/play/" + ID, key: "k".repeat(24) }); await api(`/api/invite/${inv.token}/send`, ANA, { friends: [BEN.id] });
 await B.go("#/"); await B.q(T("bell")).click(); await B.q('[data-notice="invite"]').waitFor(); await B.layout("bell invite"); await B.shot("bell_invite_390"); await B.q('[data-notice="invite"] button', { hasText: "I'm in" }).click(); await B.q('[data-notice="invite"]').waitFor({ state: "detached" }); ok((await api("/api/play/" + ID, BEN)).plan.people.some((p) => p.name === "Benedict Ross" && p.reply === "in"), "D: I'm in, straight from the bell");
 await A.go("#/play/" + ID); await A.q(T("pl-rename")).click(); await A.q(T("m9-ask-text")).locator("input").fill("Sunday Skins"); await A.q(T("m9-ask-text")).locator('button[type="submit"]').click(); ok(await until(async () => /Sunday Skins/.test(await A.q(".pl-title").innerText())), "E: renamed in one step"); { const p = (await api("/api/play/" + ID, BEN)).plan; ok(p.title === "Sunday Skins" && !p.people.some((x) => x.old), "E: every answer stands"); } await A.layout("plan"); await A.shot("plan_390");

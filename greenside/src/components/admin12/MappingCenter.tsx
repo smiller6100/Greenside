@@ -15,7 +15,7 @@
 //     scorecard on record. It reads only: it files tasks here and never changes a stored map.
 import PinReview from "./PinReview";
 import { useRefresh } from "../../lib/refresh"; // [P15-REFRESH]
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RefreshCw, ChevronRight, ChevronDown, AlertTriangle, MapPinned, UserCheck, Play, Check, X, RotateCcw, ScanSearch, ClipboardCheck } from "lucide-react";
 import { askConfirm } from "../ui/ask9";
 import { measureHole } from "../../lib/holeAssoc";
@@ -77,10 +77,11 @@ export default function MappingCenter({ adminKey, go, list, onChanged }: { admin
   const [facts, setFacts] = useState<Record<string, any>>({}); // mapview per course|layout (scorecard + saved map)
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const turn = useRef(0); // the last list asked for is the one shown: a slower answer to an earlier one is dropped
   const load = async (v = view) => {
-    setErr("");
-    try { const j: any = await (await fetch(`/api/admin/courses/mapcenter?status=${encodeURIComponent(LOCAL.has(v) ? "active" : v)}`, { headers: H })).json(); if (j.ok) setD({ view: v, data: j }); else setErr("Couldn't load the list."); }
-    catch { setErr("Couldn't load the list. Check the connection."); }
+    const n = ++turn.current; setErr("");
+    try { const j: any = await (await fetch(`/api/admin/courses/mapcenter?status=${encodeURIComponent(LOCAL.has(v) ? "active" : v)}`, { headers: H })).json(); if (n !== turn.current) return; if (j.ok) setD({ view: v, data: j }); else setErr("Couldn't load the list."); }
+    catch { if (n === turn.current) setErr("Couldn't load the list. Check the connection."); }
   };
   useEffect(() => { setD(null); setOpen(null); void load(view); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [view, adminKey]);
   useRefresh(() => load(view));
@@ -196,7 +197,7 @@ export default function MappingCenter({ adminKey, go, list, onChanged }: { admin
               {(d.missing || []).map((m: any, i: number) => (
                 <li key={i} data-missing={m.name}>
                   <div><b>{m.name}</b><span>{[m.where, m.n ? `played ${m.n} time${m.n === 1 ? "" : "s"}${m.days > 1 ? ` on ${m.days} days` : ""}` : "opened, not played yet", `last ${when(m.lastAt)}`, m.located ? "" : "no location known"].filter(Boolean).join(" · ")}</span>{m.why && <span>{m.why}</span>}</div>
-                  {m.cid ? <button className="ghostbtn" onClick={() => go(`course/${m.cid}`)} aria-label={`Open the record of ${m.name}`}>Open record</button> : <button className="ghostbtn" onClick={() => { try { sessionStorage.setItem("gs2_find_course", m.name); } catch { /* */ } go("find"); }} aria-label={`Find ${m.name}`}>Find course</button>}
+                  {m.cid ? <button className="ghostbtn" onClick={() => go(`course/${m.cid}`)} aria-label={`Open the record of ${m.name}`}>Open record</button> : <button className="ghostbtn" onClick={() => { try { sessionStorage.setItem("gs2_find_course", m.name); } catch { /* */ } go(""); }} aria-label={`Find ${m.name}`}>Find course</button>}
                 </li>))}
             </ul>)}
           {(c?.missingCourses || 0) > (d.missing || []).length && <p className="hint left">Showing the {(d.missing || []).length} most played of {c.missingCourses}.</p>}

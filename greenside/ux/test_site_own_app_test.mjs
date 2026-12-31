@@ -19,6 +19,7 @@ const guard = setTimeout(() => { if (!done) { console.log("  FAIL: out of time")
 try {
   const OWN = { TEST_SITE_PASSWORD: ONCE, TEST_SITE_OWN_ACCOUNT: "1" };
   ok(await tool({}, "stamp", "0123456789") && await tool(OWN, "accounts", A.base, F("owner")), "1: published, the setup sign-ins made");
+  for (const r of [V, W]) await A.seed({ name: r.courseName, where: r.courseWhere, lat: r.lat, lng: r.lng, holes: r.course, tees: r.tees, defaultTee: r.teeName }); // added by hand, as the seeding tool asks
   ok(await tool(OWN, "seed", A.base, F("links")) && await tool({}, "stamp", "0123456789", F("links")), "1: practice data made without a password from the owner"); ok(!J(F("links")).tv, "1: the test club is left for the practice sign-in to come: its first account owns it for good");
   const L = J(F("links")); ok(L.own === true && ![ONCE, ...setupNames(ONCE), readFileSync(F("owner"), "utf8")].some((x) => said.join().includes(x)), "1: neither the one-time password nor its sign-ins are printed");
   for (const k of ["", ONCE, PW]) ok((await A.api("/api/admin/check", null, k ? { password: k } : {}).catch(() => ({ ok: false }))).ok !== true, "1: Course Data Admin refuses everybody");
