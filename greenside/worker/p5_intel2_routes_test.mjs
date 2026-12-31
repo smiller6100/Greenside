@@ -7,6 +7,7 @@
 // Build + run from greenside/:
 //   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node worker/p5_intel2_routes_test.mjs
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare";
 import { createHash, createHmac } from "node:crypto";
 // [INTEL-NAV] shared projections reach staff under a per-club alias, never their code (the code opens the event).
@@ -43,6 +44,7 @@ const course = PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 }));
 const board = async (a = A) => J(await get(`/api/org/${org}/board`, a));
 
 // ---------------- everyday round shared by its host ----------------
+await seedCourse(mf, { name: "Riverside", lat: 43.07, lng: -89.4, holes: course });
 const rr = await J(await post("/api/round", null, { name: "Sam's Saturday", courseName: "Riverside", lat: 43.07, lng: -89.4, course, players: [{ id: "pS", name: "Sam Smith", hcp: 8 }, { id: "pT", name: "Tia Toms", hcp: 14 }] }));
 const RC = rr.code, HOST = rr.adminToken;
 ok(RC && HOST, "everyday round created");

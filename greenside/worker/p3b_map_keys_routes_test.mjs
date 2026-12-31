@@ -7,6 +7,7 @@
 //   * Course QA tee association: auto proposal with confidence, confirm/assign/clear (admin only), the confirmed
 //     box reaches the golfer's hole map, nothing is computed from yardage.
 // Run: node worker/p3b_map_keys_routes_test.mjs  (needs worker_bundle.mjs)
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { join } from "node:path";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
@@ -133,7 +134,7 @@ const SI = Array.from({ length: 18 }, (_, i) => i + 1);
 const BLACK = Array(18).fill(380); BLACK[7] = 410;
 const WHITE = Array(18).fill(330); WHITE[7] = 343;
 const mkTee = (name, ys) => ({ name, holes: ys.map((y, i) => ({ num: i + 1, par: PAR[i], si: SI[i], yards: y })) });
-await api("/api/round", { name: "R", courseName: "Fixture Legends", courseWhere: "Testville, WI", lat: L[0], lng: L[1], course: mkTee("White", WHITE).holes, tees: [mkTee("Black", BLACK), mkTee("White", WHITE)], teeName: "White", players: [{ name: "Pat" }], formats: { gross: true } });
+await seedCourse(mf, { name: "Fixture Legends", where: "Testville, WI", lat: L[0], lng: L[1], defaultTee: "White", holes: mkTee("White", WHITE).holes, tees: [mkTee("Black", BLACK), mkTee("White", WHITE)] });
 const cid = ((await api("/api/courses/search?q=fixture legends")).body.courses || [])[0]?.id;
 ok(!!cid, "fixture course banked");
 // Saved map (legacy key, as maps were saved before WS-G): hole 8 line ≈409, White box ≈343; other holes line only

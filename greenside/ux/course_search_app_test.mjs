@@ -60,7 +60,7 @@ for (const [w, h, mode] of [[320, 568, "apex"], [1280, 800, "coastal"]]) { const
   cards = 200; await look(pg).click(); const row = sheet.locator(".ag-row", { hasText: "Glen Erin Golf Club" }); await row.waitFor(); await fits(pg, `3: ${w} found`); await shot(pg, `sheet_found_${w}`); await row.click(); await sheet.locator(".cp-picked-nm", { hasText: "Glen Erin" }).waitFor();
   ok(await sheet.locator(".ag-done").isEnabled(), `3: ${w}: a past round can be entered on it`); await ctx.close(); }
 { const { ctx, pg } = await open(390, 844, "coastal", "#/cup"); await pg.locator("button", { hasText: "Create a new Cup" }).click(); await pg.locator(".wsb-row", { hasText: /Choose course/ }).click(); const sheet = pg.locator(".cp-sheet"); await sheet.locator("input").fill("glen erin"); await look(pg).click(); await sheet.locator(".ag-row", { hasText: "Glen Erin" }).click();
-  await sheet.locator(".cp-qa.err").waitFor(); ok(/without tees or yardages/.test(await sheet.locator(".cp-qa.err").innerText()) && await sheet.locator(".ag-done").isDisabled(), "3: a match is not played on a card read off the map: it asks for the scorecard"); await fits(pg, "3: match"); await shot(pg, "match_390"); await ctx.close();
+  await sheet.locator(".cp-qa.err").waitFor(); ok(/does not have this course.s scorecard yet/.test(await sheet.locator(".cp-qa.err").innerText()) && await sheet.locator(".ag-done").isDisabled(), "3: a match is not played on a card read off the map: it asks for the scorecard"); await fits(pg, "3: match"); await shot(pg, "match_390"); await ctx.close();
  }
 
 // ---- 2b. the course without its card, in every size; what a golfer types stays in that round

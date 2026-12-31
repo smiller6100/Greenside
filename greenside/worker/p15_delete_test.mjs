@@ -10,6 +10,7 @@
 //   G  a step that fails half way is finished by deleting again, and no list keeps an entry nobody can remove
 //   H  staff access never makes its holder a golfer (league, Cup route, Cup socket, roster) and personal play is unchanged
 // Build + run from greenside/: npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node worker/p15_delete_test.mjs
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,6 +40,7 @@ const ownDel = (kind, code, a, confirm = true, more = {}) => post(`/api/comp/${k
 const comps = async (org, a) => (await get(`/api/org/${org}/competitions`, a)).competitions || [];
 const view = (org, a) => get(`/api/org/${org}/get`, a);
 const HOLES = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: 380 }));
+await seedCourse(mf, { name: "Lakeside GC", lat: 43.1, lng: -88.1, holes: HOLES });
 const COURSE = { name: "Lakeside GC", id: "", lat: 43.1, lng: -88.1, holes: HOLES };
 const SEASON = { name: "2026", start: "2026-04-01", end: "2027-03-30", format: "net" };
 const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);

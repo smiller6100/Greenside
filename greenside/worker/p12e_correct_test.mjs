@@ -117,7 +117,7 @@ s.close();
 eq([CC.protectedReason({ outing: true }, null), CC.protectedReason({ tournament: { id: "t" } }, null), CC.protectedReason({ tourParent: "X" }, null), CC.protectedReason({ orgId: "o1" }, null), CC.protectedReason({}, "lg:1"),
   CC.protectedReason({ roundType: "league" }, null), CC.protectedReason({ cup: "C" }, null), CC.protectedReason({ owner: { kind: "facility" } }, null), CC.protectedReason({ retired: true }, null), CC.protectedReason({ roundType: "casual" }, null), CC.protectedReason({}, null)],
   ["competition", "competition", "competition", "competition", "competition", "competition", "competition", "competition", "retired", null, null], "E1 outing / tournament / later round / organisation / league / Ryder Cup / facility: protected; everyday: not");
-const O = await mkRound({ outing: true, roundType: "outing", courseSource: "custom", courseId: null });
+const O = await mkRound({ outing: true, roundType: "outing", customCard: { reason: "Own scorecard" }, courseId: null });
 ok(typeof O.code === "string", `E2 an outing round exists (${O.s} ${JSON.stringify(O).slice(0, 200)})`);
 const eo = await post(`/api/round/${O.code}/card-correction`, A, { tee: "Red", token: O.adminToken });
 ok(eo.s === 409 && eo.error === "protected" && eo.reason === "competition", `E3 an outing's card is refused even to its creator with the coordinator token (${eo.s} ${eo.error})`);

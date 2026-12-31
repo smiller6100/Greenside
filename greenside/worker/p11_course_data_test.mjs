@@ -6,6 +6,7 @@
 //   4. Pure checks: alias keys, distinct courses at one facility stay distinct, sanitizer rules.
 //   5. ChatGPT P11 review A-E: provider conversion, search de-duplication, alias evidence, coordinates, sanitizer.
 // Run: node worker/p11_course_data_test.mjs  (needs worker_bundle.mjs, card_sanitize_bundle.mjs, course_alias_bundle.mjs, provider_cards_bundle.mjs)
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
@@ -138,10 +139,13 @@ const api = async (p, b) => { const r = await mf.dispatchFetch(base + p, { metho
 for (const id of ["t5qtw9te", "skd3626a", "12345"]) { const r = await api(`/api/courses/${id}`); ok(r.status === 503, `provider id ${id} is routed to the provider (got ${r.status})`); }
 ok((await api("/api/courses/bad.id")).status === 404, "malformed id still 404");
 
-// 2. a round banks the misread scan exactly as production did; reads come back repaired.
+// 2. the misread scan as production holds it (golfers' rounds put such records there before course authority); reads come back repaired.
 const LAT = 43.0066, LNG = -88.3545;
 const r1 = await api("/api/round", { name: "Sat", courseName: "The Legends of Brandybrook", courseWhere: "Wales WI", lat: LAT, lng: LNG,
   course: SCAN.holes, tees: SCAN.tees, teeName: "Handicap", players: [{ name: "Sam" }], formats: { gross: true } });
+ok(!((await api("/api/courses/search?q=brandybrook")).body.courses || []).some((c) => c.saved), "a golfer's round puts no course on the shared list");
+const old = (name, where, holes, tees, more) => seedCourse(mf, { name, where, holes, tees, ...more }), one = [SCAN.tees[0]], oneHoles = SCAN.tees[0].holes || SCAN.holes;
+await old("The Legends of Brandybrook", "Wales WI", SCAN.holes, SCAN.tees, { lat: LAT, lng: LNG, defaultTee: "Handicap" });
 ok(r1.status === 200, `round created (${r1.status})`);
 let s = await api("/api/courses/search?q=brandybrook");
 const cid = (s.body.courses || []).find((c) => c.saved)?.id;
@@ -154,8 +158,7 @@ ok(g.body.needsReview === true && g.body.verified === false && (g.body.cardIssue
 ok(typeof s.body.courses[0].confidence === "number" && s.body.courses[0].confidence < 0.5, `search carries card confidence (${s.body.courses[0].confidence})`);
 
 // 3. the alias spelling resolves to the same record (no duplicate listing).
-await api("/api/round", { name: "Sun", courseName: "The Legend At Brandybrook", courseWhere: "Wales, WI", lat: LAT, lng: LNG,
-  course: SCAN.tees[0].holes || SCAN.holes, tees: [SCAN.tees[0]], teeName: "Elders", players: [{ name: "Ann" }], formats: { gross: true } });
+await old("The Legend At Brandybrook", "Wales, WI", oneHoles, one, { lat: LAT, lng: LNG, defaultTee: "Elders" });
 s = await api("/api/courses/search?q=brandybrook");
 const saved = (s.body.courses || []).filter((c) => c.saved);
 const recIds = () => new Set((s.body.courses || []).flatMap((c) => [c, ...(c.aliases || [])]).map((c) => c.id).filter((x) => String(x).startsWith("c_")));
@@ -164,14 +167,13 @@ ok(recIds().size === 2, `alias spelling from a round is its own record (${[...re
 // ...but search shows ONE listing for the same place (display only; the other kept as an alias).
 ok(saved.length === 1 && (saved[0].aliases || []).length === 1, `search shows one Brandybrook listing (${saved.map((c) => c.id + ":" + c.name)})`);
 // A genuinely different course at a different town is still its own record.
-await api("/api/round", { name: "Mon", courseName: "Brandybrook Links", courseWhere: "Elsewhere, MN", lat: 45.1, lng: -93.2,
-  course: SCAN.holes, tees: [SCAN.tees[0]], teeName: "Elders", players: [{ name: "Bo" }], formats: { gross: true } });
+await old("Brandybrook Links", "Elsewhere, MN", SCAN.holes, one, { lat: 45.1, lng: -93.2, defaultTee: "Elders" });
 s = await api("/api/courses/search?q=brandybrook");
 ok((s.body.courses || []).filter((c) => c.saved).length === 2 && recIds().size === 3, "a different course (other town) is neither merged nor hidden");
 
 // C/D. an alias spelling WITHOUT its own coordinates is not associated, even when a geocoder finds the alias's location
 // from the name (circular evidence) -> its own, recoverable record.
-await api("/api/round", { name: "Tue", courseName: "Legends Brandybrook", courseWhere: "", course: SCAN.tees[0].holes || SCAN.holes, tees: [SCAN.tees[0]], teeName: "Elders", players: [{ name: "Cy" }], formats: { gross: true } });
+await old("Legends Brandybrook", "", oneHoles, one, { lat: 43.0068, lng: -88.3543, coordsFromName: true, defaultTee: "Elders" });
 const all = await (await mf.getDurableObjectNamespace("COURSE_CATALOG")).get((await mf.getDurableObjectNamespace("COURSE_CATALOG")).idFromName("catalog"));
 s = await api("/api/courses/search?q=brandybrook");
 { const all = (s.body.courses || []).flatMap((c) => [c, ...(c.aliases || [])]);
@@ -180,15 +182,14 @@ s = await api("/api/courses/search?q=brandybrook");
   ok(tue && Math.abs(tue.lat - 43.0068) < 1e-6 && tue.coordSrc === "geocode", `scenario check: the name-only listing got name-geocoded coordinates, stored AS geocode (${tue?.lat}, ${tue?.coordSrc})`); }
 ok(recIds().size === 4, `a name-only alias (no town, name-geocoded coords) is NOT merged into the Wales record (${[...recIds()]})`);
 // D. a later save with null coordinates never erases the stored location.
-await api("/api/round", { name: "Wed", courseName: "The Legends of Brandybrook", courseWhere: "Wales WI", lat: null, lng: null, course: SCAN.tees[0].holes || SCAN.holes, tees: [SCAN.tees[0]], teeName: "Elders", players: [{ name: "Di" }], formats: { gross: true } });
+await api("/api/round", { name: "Wed", courseName: "The Legends of Brandybrook", courseWhere: "Wales WI", lat: null, lng: null, course: oneHoles, tees: one, teeName: "Elders", players: [{ name: "Di" }], formats: { gross: true } });
+await old("The Legends of Brandybrook", "Wales WI", oneHoles, one, { lat: null, lng: null, defaultTee: "Elders" });
 const g2 = await api(`/api/courses/${cid}`);
 ok(Math.abs(g2.body.lat - LAT) < 1e-6 && Math.abs(g2.body.lng - LNG) < 1e-6, `null coordinates do not erase the location (${g2.body.lat},${g2.body.lng})`);
-// A. a round whose stroke index was ESTIMATED banks it as unknown (never as card data).
+// A. a round whose stroke index was ESTIMATED reaches the shared list not at all.
 { const hs = SCAN.tees[0].holes ? SCAN.tees[0].holes.map((h, i) => ({ num: i + 1, par: SCAN.holes[i].par, yards: h.yards ?? 300, si: 18 - i })) : [];
   await api("/api/round", { name: "Thu", courseName: "Estimate Hollow", courseWhere: "Nowhere, WI", lat: 44.5, lng: -89.5, course: hs, tees: [{ name: "Blue", holes: hs }], teeName: "Blue", siEstimated: true, players: [{ name: "Ed" }], formats: { gross: true } });
-  const id = ((await api("/api/courses/search?q=estimate%20hollow")).body.courses || []).find((c) => c.saved)?.id;
-  const c = id ? (await api(`/api/courses/${id}`)).body : {};
-  ok(id && (c.holes || []).length === 18 && c.holes.every((h) => h.si === 0) && (c.tees || [])[0]?.holes.every((h) => h.si === 0), "an estimated stroke index is banked as unknown"); }
+  ok(!((await api("/api/courses/search?q=estimate%20hollow")).body.courses || []).some((c) => c.saved), "an estimated stroke index never becomes shared card data"); }
 await mf.dispose();
 
 // ---- 6. provider responses through the real route (stubbed upstream; no network, no credentials) ----

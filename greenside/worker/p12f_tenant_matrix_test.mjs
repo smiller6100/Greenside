@@ -44,7 +44,7 @@ const send = async (method, p, a, body, h = {}) => {
 const acct = async (n) => { const d = (await send("POST", "/api/account/create", null, { name: n })).j; return { id: d.accountId, secret: d.secret, name: n }; };
 
 // ---------------------------------------------------------------- 1. enumerate the route patterns from the source
-const SRC = ["worker/index.ts", "worker/facilityRoutes.ts", "worker/tournamentRoutes.ts", "worker/tourShareRoutes.ts", "worker/spectRoutes.ts", "worker/tourT6Routes.ts", "worker/tourLive.ts", "worker/registration.ts", "worker/storeRelease.ts", "worker/compDelete.ts"];
+const SRC = ["worker/index.ts", "worker/facilityRoutes.ts", "worker/tournamentRoutes.ts", "worker/tourShareRoutes.ts", "worker/spectRoutes.ts", "worker/tourT6Routes.ts", "worker/tourLive.ts", "worker/registration.ts", "worker/storeRelease.ts", "worker/compDelete.ts", "worker/courseAccess.ts"];
 const found = new Map(); // pattern source -> [files]
 for (const f of SRC) {
   let txt = ""; try { txt = readFileSync(process.cwd() + "/" + f, "utf8"); } catch { continue; }
@@ -85,6 +85,7 @@ const COVER = {
   [`^${E("/api/org/")}${ORG}${E("/pace-links")}$`]: ["pace-links"],
   [`^${E("/api/org/")}${ORG}${E("/reports")}$`]: ["reports"],
   [`^${E("/api/org/")}${ORG}${E("/intel")}$`]: ["intel"],
+  [`^${E("/api/org/")}([A-Za-z0-9_-]{1,64})${E("/course-data")}(?:${E("/")}([A-Za-z0-9_-]{1,64}))?(?:${E("/")}(correct|carddraft|scan))?$`]: ["course-data", "course-data-one", "course-data-correct", "course-data-draft", "course-data-scan"],
   [`^${E("/api/org/")}${ORG}${E("/outing/")}${CODE}$`]: ["outing-view"],
   [`^${E("/api/org/")}${ORG}${E("/outing/")}${CODE}${E("/detail")}$`]: ["outing-detail"],
   [`^${E("/api/org/")}${ORG}${E("/outing/")}${CODE}${E("/schedule")}$`]: ["outing-schedule"],
@@ -172,6 +173,9 @@ const ROWS = [
   { id: "pace-links", m: "POST", p: (o) => `/api/org/${o}/pace-links`, body: { action: "remove", code: "S0123456789" } },
   { id: "reports", m: "GET", p: (o) => `/api/org/${o}/reports` },
   { id: "intel", m: "GET", p: (o) => `/api/org/${o}/intel` },
+  // A club's own course: everything a club with a linked course can do is in course_access_test; here, that another club's people never get in.
+  { id: "course-data", m: "GET", p: (o) => `/api/org/${o}/course-data` },
+  ...[["one", "GET", ""], ["correct", "POST", "/correct"], ["draft", "POST", "/carddraft"], ["scan", "POST", "/scan"]].map(([id, m, end]) => ({ id: "course-data-" + id, m, p: (o) => `/api/org/${o}/course-data/c_other${end}`, body: m === "POST" ? { holes: [{ num: 1, par: 5 }] } : undefined, ownerSkip: "no course is linked to Alpha, so its own owner is refused as well; the owner path is in course_access_test" })),
   { id: "outing-view", m: "GET", p: (o, c) => `/api/org/${o}/outing/${c.o}`, swap: true },
   { id: "outing-detail", m: "GET", p: (o, c) => `/api/org/${o}/outing/${c.o}/detail`, swap: true },
   { id: "outing-schedule", m: "POST", p: (o, c) => `/api/org/${o}/outing/${c.o}/schedule`, body: { startsAt: Date.now() + 3600000, tz: "America/Chicago" }, swap: true },

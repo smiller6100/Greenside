@@ -8,6 +8,7 @@
 //      par/SI/rating/slope intact; evidence required; a card with row-label tees or missing par is refused; the full
 //      previous card is kept in the correction log; a round recorded BEFORE the correction keeps its own snapshot.
 // Run: node worker/p11_corpus_test.mjs (needs worker_bundle.mjs, card_sanitize_bundle.mjs)
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { join } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
@@ -93,6 +94,7 @@ const api = async (p, b, h = {}) => { const r = await mf.dispatchFetch(base + p,
 const adm = (p, b) => api(p, b, { "x-admin-key": "K" });
 // The defective record exactly as production has it, plus a round recorded on it.
 const r0 = await api("/api/round", { name: "Sat", courseName: "The Legends of Brandybrook", courseWhere: "Wales WI", lat: 43.0066, lng: -88.3545, course: SCAN.holes, tees: SCAN.tees, teeName: "Handicap", players: [{ name: "Sam" }], formats: { gross: true } });
+await seedCourse(mf, { name: "The Legends of Brandybrook", where: "Wales WI", lat: 43.0066, lng: -88.3545, holes: SCAN.holes, tees: SCAN.tees, defaultTee: "Handicap" });
 const code = r0.body.code;
 const id = ((await api("/api/courses/search?q=brandybrook")).body.courses || []).find((c) => c.saved)?.id;
 ok(!!id && !!code, "defective record and a round on it exist");
@@ -171,6 +173,7 @@ const C = (b) => adm("/api/admin/courses/correct", { id, ...b });
 // The validator refuses a card carrying the printed Green total (it disagrees with the holes) — no silent fix.
 { const bg = toCard(CARD("bergamont")); bg.tees.find((t) => t.name === "Green").total = 2839;
   const r = await api("/api/round", { name: "Seed", courseName: "Bergamont check", courseWhere: "Oregon, WI", course: bg.holes, players: [{ name: "S" }], formats: { gross: true } });
+  await seedCourse(mf, { name: "Bergamont check", where: "Oregon, WI", holes: bg.holes });
   const bid = ((await api("/api/courses/search?q=bergamont%20check")).body.courses || []).find((x) => x.saved)?.id;
   const rv = await adm("/api/admin/courses/correct", { id: bid, baseVersion: 1, reason: "Official card", evidence: "Bergamont_Scorecards_2025.pdf", replace: bg });
   ok(r.status === 200 && rv.body.error === "replacement-invalid" && rv.body.issues.some((i) => i.code === "total-mismatch" && i.tee === "Green"), "the card's own printed Green total is refused by validation (it disagrees with the holes)");
@@ -182,6 +185,7 @@ const C = (b) => adm("/api/admin/courses/correct", { id, ...b });
 // ---- 4. every official card through the real correction route (full validation, per-tee rows kept) ----
 for (const { f, c } of cards.filter(({ c }) => !/Brandybrook/.test(c.course))) {
   const r0 = await api("/api/round", { name: "Seed", courseName: c.course, courseWhere: c.where, lat: null, lng: null, course: toCard(c).holes.map((h) => ({ ...h, si: 0 })), players: [{ name: "S" }], formats: { gross: true } });
+  await seedCourse(mf, { name: c.course, where: c.where, holes: toCard(c).holes.map((h) => ({ ...h, si: 0 })) });
   const cid = ((await api(`/api/courses/search?q=${encodeURIComponent(c.course.split(" ").pop())}`)).body.courses || []).find((x) => x.saved && x.name === c.course)?.id;
   const card4 = toCard(c);
   const rr4 = cid ? await adm("/api/admin/courses/correct", { id: cid, baseVersion: (await api(`/api/courses/${cid}`)).body.version, reason: "Official card", evidence: c._source.slice(0, 200), replace: card4, verify: true }) : { body: {} };

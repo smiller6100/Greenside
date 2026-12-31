@@ -222,9 +222,11 @@ async function run() {
     await c.waitFor((m) => m.type === "state" && (lastState(c.inbox)?.players || []).length === 2);
     const set = op({ kind: "teamScore", player: "", hole: 1, value: 5, group: "1", scorer: "A", seq: 1, basis: 0 });
     c.send({ type: "op", op: set }); await c.waitFor((m) => m.opId === set.opId && m.type === "opAck" && m.applied);
+    await c.waitFor(() => lastState(c.inbox)?.teamScores?.["1"]?.[1] === 5, 800); // the state follows the acknowledgement (broadcasts are gathered)
     ok(lastState(c.inbox)?.teamScores?.["1"]?.[1] === 5, "2A: a team score is recorded");
     const clr = op({ kind: "teamScore", player: "", hole: 1, value: null, group: "1", scorer: "A", seq: 2, basis: 1 });
     c.send({ type: "op", op: clr }); await c.waitFor((m) => m.opId === clr.opId && m.type === "opAck" && m.applied);
+    await c.waitFor(() => lastState(c.inbox)?.teamScores?.["1"]?.[1] == null, 800);
     const tv = lastState(c.inbox)?.teamScores?.["1"]?.[1];
     ok(tv == null, `2A: a team CLEAR removes the cell entirely (got ${tv}) — never silently records par`);
     c.close();

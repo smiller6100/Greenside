@@ -81,7 +81,7 @@ export async function courseGate(env: any, cfg: any, opts: { requireCourse?: boo
     return { error: "course-identity-required", message: "Pick the course from the course search, or confirm this is your own scorecard." };
   }
   // A course on the map that nobody has scanned: its par and stroke index are not a scorecard, whoever confirms them.
-  const FROM_MAP = { error: "course-card-from-map", message: "This course came from the map, without tees or yardages. Scan its scorecard before using it for an event. Everyday rounds can still use it." };
+  const FROM_MAP = { error: "course-card-from-map", message: "GS2 does not have this course's scorecard yet, so it can't be used for an event. Everyday rounds can still use it." };
   const noYards = !holes.every((h: any) => Number(h?.yards) > 0);
   const onMap = /^osm_/.test(String(cfg.courseId || "")); if (onMap && noYards) return FROM_MAP;
   const cat = env?.COURSE_CATALOG;

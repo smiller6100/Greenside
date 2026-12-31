@@ -69,6 +69,8 @@ console.log("A. round upserts and the authoritative record");
   const other = await until(async () => { const x = await cat(`courseident?name=${encodeURIComponent("Kasumi Auth 東コース")}&lat=${P.lat}&lng=${P.lng}`); return x && x.ok ? x : null; }, 4000);
   const after = await cat(`courseident?cid=${C.id}&lat=${P.lat}&lng=${P.lng}`);
   ok(r.status === 200 && after.name === "Kasumi Auth 西コース" && after.auth === true && (!other || other.cid !== C.id), `a round naming the EAST course does not rename the WEST course's record or resolve to it ("${after.name}")`);
+  const chk = async (name) => cat("compcheck", { name, where: "Kawagoe, Saitama" });
+  ok((await chk("Kasumi Auth 西コース")).found === true && (await chk("Kasumi Auth 東コース")).found === false, "nor may an event on the EAST course be checked against the WEST course's card");
   const W2 = await cat("upsert", { name: "Kasumigaseki CC 西コース", where: "Kawagoe, Saitama", ...KAS, holes: pars18 }), E2 = await cat("upsert", { name: "Kasumigaseki CC 東コース", where: "Kawagoe, Saitama", ...KAS, holes: pars18 });
   ok(W2.id && E2.id && W2.id !== E2.id, "two courses whose names differ only in non-Latin words are two catalog records"); }
 

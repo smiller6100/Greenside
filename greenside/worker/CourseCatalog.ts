@@ -1349,7 +1349,7 @@ export class CourseCatalog implements DurableObject {
         if (!sc || !Number.isFinite(lat) || !Number.isFinite(lng)) return Response.json({ ok: false, reason: "no-name" });
         const d = 0.02;
         const near = (sql.exec("SELECT id,name,lat,lng,holes,provenance,verified,COALESCE(sandbox,0) AS sandbox FROM courses WHERE merged_into IS NULL AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?", lat - d, lat + d, lng - d * 1.5, lng + d * 1.5).toArray() as any[])
-          .filter((r) => haversineM(lat, lng, Number(r.lat), Number(r.lng)) <= 1500 && mapScope(String(r.name || "")) === sc);
+          .filter((r) => haversineM(lat, lng, Number(r.lat), Number(r.lng)) <= 1500 && mapScope(String(r.name || "")) === sc && CourseCatalog.nameResidue(r.name) === CourseCatalog.nameResidue(byName)); // East and West written in another script are two courses
         if (near.length !== 1) return Response.json({ ok: false, reason: near.length ? "ambiguous-name" : "no-match" });
         let holes: any[] = []; try { holes = JSON.parse(near[0].holes || "[]"); } catch { /* */ }
         if (holes.some((h: any) => h && h.nine)) return Response.json({ ok: false, reason: "nines-unknown" });
@@ -2361,7 +2361,7 @@ export class CourseCatalog implements DurableObject {
         // alias (kept by merges), each resolved through merges. More than one survivor = ambiguous (pick by id).
         const key = (String(b.name) + "|" + String(b.where || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
         const ids = new Set<string>();
-        for (const x of sql.exec("SELECT id FROM courses WHERE key = ? OR substr(key, 1, ?) = ?", key, key.length + 1, `${key}~`).toArray() as any[]) ids.add(this.resolveId(x.id));
+        for (const x of sql.exec("SELECT id, name FROM courses WHERE key = ? OR substr(key, 1, ?) = ?", key, key.length + 1, `${key}~`).toArray() as any[]) if (CourseCatalog.nameResidue(x.name) === CourseCatalog.nameResidue(b.name)) ids.add(this.resolveId(x.id)); // the key drops other scripts: East is not West
         const al = String(b.name).trim().toLowerCase();
         if (al.length >= 3) for (const x of sql.exec("SELECT id, aliases, where_txt FROM courses WHERE lower(COALESCE(aliases,'')) LIKE ? AND merged_into IS NULL LIMIT 20", `%${al.replace(/[%_]/g, "")}%`).toArray() as any[]) {
           let list: string[] = []; try { list = JSON.parse(x.aliases || "[]"); } catch { /* */ }

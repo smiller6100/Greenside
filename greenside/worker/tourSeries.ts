@@ -15,7 +15,8 @@ export async function duplicateSource(env: Env, from: string, orgId: string, org
   const st: any = await (await grStub(env, from).fetch("https://do/")).json().catch(() => null);
   // Only an event of THIS club in the SAME env (a test event never seeds a production one), never a child round.
   if (!st || !st.tournament || st.tourParent || String(st.orgId || "") !== orgId || String(st.env || "prod") !== orgEnv) return { ok: false, error: "forbidden", status: 403 };
-  const v: any = await (await post(env, from, "view", {})).json().catch(() => null);
+  // The whole configuration: the public view leaves out that an event is played on its own scorecard, and its copy was then refused. The caller runs this club's events.
+  const v: any = await (await post(env, from, "view", { staff: true })).json().catch(() => null);
   if (!v || !v.ok || !v.cfg) return { ok: false, error: "bad-source", status: 400 };
   const o = overrides && typeof overrides === "object" ? overrides : {};
   const cfg = cleanConfig(duplicateConfig(cleanConfig(v.cfg, DEFAULT_CONFIG), o.startsAt != null ? Number(o.startsAt) : null, o.name), DEFAULT_CONFIG);

@@ -7,6 +7,7 @@
 //   3 a stale device posting after re-consent with an old generation: a real GPS fix under a withdrawn sharing
 //     generation, and a replayed scoring op from the earlier period, never recreate withdrawn observations
 // Run (from greenside/, after building worker_bundle.mjs): node worker/lgcid_consent_routes_test.mjs
+import { seedCourse } from "./_seed.mjs";
 import mfpkg from "miniflare";
 import { createHash, createHmac } from "node:crypto";
 // [INTEL-NAV] shared projections reach staff under a per-club alias, never their code (the code opens the event).
@@ -60,6 +61,7 @@ const progress = async (code) => J(await GR.get(GR.idFromName(code)).fetch("http
 const clubHas = (b, code) => ["ranger", "seen", "tv"].some((k) => Object.keys(b[k] || {}).some((x) => x.startsWith(code + ":") || x.startsWith(AL(org, code) + ":")));
 const share = (code, tok, on = true) => J(post(`/api/round/${code}/pace-share`, null, { orgId: org, token: tok, ...(on ? {} : { on: false }) }));
 
+await seedCourse(mf, { name: "Lakeside", lat: 44.1, lng: -88.2, holes: course });
 const rr = await J(await post("/api/round", null, { name: "Weekend", courseName: "Lakeside", lat: 44.1, lng: -88.2, course, players: [{ id: "pS", name: "Sam Smith", hcp: 8, group: "1" }, { id: "pT", name: "Tia Tan", hcp: 9, group: "2" }] }));
 const RC = rr.code, HOST = rr.adminToken;
 const host = await sock(`/api/round/${RC}/connect`, { pid: "pS", token: HOST });
@@ -127,6 +129,7 @@ ok(dup && (dup.dup || dup.type === "opConflict") && !(await progress(RC)).groups
 await share(RC, HOST, false);
 // b) GPS: a real position fix under a withdrawn sharing generation, sent after the golfer shared again
 const oc = (await J(await post(`/api/org/${org}/outing`, A, { name: "Member Outing", courseName: "Lakeside", lat: 44.1, lng: -88.2, course, players: [] }))).code;
+ok(typeof oc === "string", "the outing exists");
 await post(`/api/org/${org}/outing/${oc}/schedule`, A, { startsAt: Date.now() - 30 * 60000, tz: "America/Chicago" });
 const amy = await sock(`/api/round/${oc}/connect`, null, { id: "pAmy", name: "Amy Lee", group: "1" });
 amy.ws.send(JSON.stringify({ type: "shareStart", id: "pAmy", op: "s1" }));
