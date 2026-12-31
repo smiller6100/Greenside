@@ -4,10 +4,16 @@
 import { geoYards, type LL } from "./holeAssoc.ts";
 import { FIT_MAX, solving, type SolveHole, type SolveLine, type SolveShape } from "./courseSolver.ts";
 
-export type BuildGround = { greens: SolveShape[]; tees: SolveShape[]; fairways: LL[][]; lines: SolveLine[]; house: LL | null };
+/** Greens and tees found on the public aerial photograph of a course the map does not have (tools/courses/aerial_net.py, src/courses/ground/<state>.json). */
+export type AerialGround = { year?: number; greens: LL[]; tees: LL[]; fairways?: LL[][] };
+export type BuildGround = { /** the course's own outline on OpenStreetMap ("w123") */ id?: string | null; year?: number; greens: SolveShape[]; tees: SolveShape[]; fairways: LL[][]; lines: SolveLine[]; house: LL | null };
 export type BuildHole = { ref: number; tee?: LL | null; greenC?: LL | null; line: LL[]; prop?: unknown };
 export type Placed = { ref: number; tee: LL; greenC: LL; line: LL[]; prop: { sure: boolean; why: string[]; other?: { line: LL[]; yards: number | null } } };
 export type BuildResult = { placed: Placed[]; /** card holes no green and tee fit */ open: number[]; reason?: "no-yards" | "no-greens" | "no-fit" };
+
+/** What the photograph shows and the map lacks. The map's own shapes always win: nothing is added beside one of them. */
+export const withAerial = (g: BuildGround, a: AerialGround | null | undefined): BuildGround => { if (!a) return g; const lack = (l: LL[], have: { c: LL }[], yd: number, k: string) => l.map((c, i) => ({ id: `air:${k}${i}`, c })).filter((q) => !have.some((h) => geoYards(h.c, q.c) < yd));
+  return { ...g, year: a.year, greens: [...g.greens, ...lack(a.greens, g.greens, 28, "g")], tees: [...g.tees, ...lack(a.tees, g.tees, 12, "t")], fairways: g.fairways.length ? g.fairways : a.fairways || [] }; };
 
 const greenOf = (h: BuildHole): LL | null => h.greenC || (h.line.length > 1 ? h.line[h.line.length - 1] : null), teeOf = (h: BuildHole): LL | null => h.tee || h.line[0] || null;
 
@@ -26,5 +32,5 @@ function* placing(g: BuildGround, draft: BuildHole[], card: SolveHole[], o: { re
   if (greens.length < Math.max(want.length, card.length * 0.6)) return { placed: [], open: want, reason: "no-greens" };
   const r = yield* solving({ greens, tees, fairways: g.fairways, lines: g.lines, house: g.house, card }, undefined, { fix }); if (!r.ok || r.fit > FIT_MAX) return { placed: [], open: want, reason: "no-fit" };
   const got = r.holes.filter((h) => want.includes(h.num) && h.green && h.line.length > 1), chosen = (n: number) => n === o.at?.ref;
-  return { placed: got.map((h) => ({ ref: h.num, tee: h.line[0], greenC: h.line[h.line.length - 1], line: h.line, prop: { sure: h.sure && !chosen(h.num), why: h.why, ...(h.other && h.other.line.length > 1 && h.other.green !== h.green ? { other: { line: h.other.line, yards: h.other.yards } } : {}) } })), open: want.filter((n) => !got.some((h) => h.num === n)) };
+  return { placed: got.map((h) => ({ ref: h.num, tee: h.line[0], greenC: h.line[h.line.length - 1], line: h.line, prop: { sure: h.sure && !chosen(h.num) && !h.green!.startsWith("air:"), why: h.green!.startsWith("air:") ? [`Its green is from the aerial photograph${g.year ? ` of ${g.year}` : ""}, not from the map.`, ...h.why] : h.why, ...(h.other && h.other.line.length > 1 && h.other.green !== h.green ? { other: { line: h.other.line, yards: h.other.yards } } : {}) } })), open: want.filter((n) => !got.some((h) => h.num === n)) };
 }

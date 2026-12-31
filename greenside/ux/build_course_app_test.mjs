@@ -15,7 +15,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; if (process.env.V) console.log("  ok:", m); } else { FAIL++; console.log("  FAIL:", m); } };
 const SHOTS = evidenceDir(ROOT, "p17", "build"), SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(SHOTS, { recursive: true });
 const A = "/api/admin/courses/", flat = (s) => String(s || "").replace(/\s+/g, " ").trim(), m = (a, b) => yards([a, b]) / 1.0936133;
-const SIZES = { 1280: [1280, 800], 768: [768, 1024], 390: [390, 844] };
+const SIZES = { 320: [320, 640], 1280: [1280, 800], 768: [768, 1024], 390: [390, 844] };
 
 // the file of scorecards read by software for this state, as the app was built with it: this course's is put in its place
 const dir = join(ROOT, "dist/assets"), OWN = `w${GROUND.outline.elements.find((e) => e.tags?.leisure === "golf_course").id}`, READ = readdirSync(dir).filter((f) => /^wi-.*\.js$/.test(f)).filter((f) => /read by software/.test(readFileSync(join(dir, f), "utf8")));
@@ -25,7 +25,7 @@ const heights = async (u, req) => { if (u.hostname !== "elevation.nationalmap.go
 
 async function run(tag) {
   const [W, H] = SIZES[tag], B = await boot(await freePort(), { nominatim, overpass, other: heights }), TS = await tileServer(await freePort()), browser = await chromium.launch(); const { base, adm } = B;
-  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, hasTouch: W < 1000, isMobile: W < 1000, colorScheme: tag === "768" ? "dark" : "light" });
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, hasTouch: W < 1000, isMobile: W < 1000, colorScheme: tag === "768" || tag === "320" ? "dark" : "light" });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|overpass|nominatim|basemaps/, (r) => r.abort());
   await ctx.route(/server\.arcgisonline\.com.*tile\/(\d+)\/(\d+)\/(\d+)/, async (r) => { const q = /tile\/(\d+)\/(\d+)\/(\d+)/.exec(r.request().url()), t = await fetch(`${TS.url}/sat/${q[1]}/${q[2]}/${q[3]}`).catch(() => null); return t ? r.fulfill({ status: 200, contentType: "image/png", body: Buffer.from(await t.arrayBuffer()) }).catch(() => {}) : r.abort(); });
   for (const f of READ) await ctx.route(`**/assets/${f}`, (r) => r.fulfill({ contentType: "text/javascript", body: `export default ${JSON.stringify(CARDFILE)};` }));
@@ -40,7 +40,7 @@ async function run(tag) {
   const todo = id("cws-todo"); ok(READ.length === 1 && (await todo.filter({ hasText: "Build Course" }).waitFor({ timeout: 9000 }).then(() => true, () => false)), `${tag}: Overview offers Build Course (${flat(await todo.innerText())})`); await shot("overview"); await todo.click(); await id("scorecard-editor").waitFor({ timeout: 9000 });
   const q0 = await until(async () => { const q = await adm(`${A}qa?id=${course}`); return q.cardDraft ? q : null; }, 6000); ok(q0?.cardDraft?.holes?.length === 18 && q0.cardDraft.from === "https://example.com/card.pdf" && !(q0.cardFull?.holes || []).length, `${tag}: the scorecard read for it is started, not stored as its scorecard`); await shot("card_started");
   const card = CARD.map((h) => ({ ...h, yards: yards(truth("outline", h.num)) })), sv = await adm(`${A}correct`, { id: course, baseVersion: (await adm(`${A}qa?id=${course}`)).version, holes: [], replace: { holes: card, tees: [{ name: "Blue", holes: card }], defaultTee: "Blue" }, opId: `bc${tag}` }); ok(sv.ok, `${tag}: (compared and saved: ${sv.error || "saved"})`);
-  await pg.evaluate((c) => { location.hash = `#/admin/course/${c}/map`; }, course); await pg.locator('.mw-canvas[data-img="ok"]').waitFor({ timeout: 15000 }); ok(flat(await id("mw-auto").innerText()).startsWith("Build"), `${tag}: the Map tab has the same button (${flat(await id("mw-auto").innerText())})`); await shot("before"); await pg.getByRole("tab", { name: "Overview" }).click();
+  await pg.evaluate((c) => { location.hash = `#/admin/course/${c}/map`; }, course); await pg.locator('.mw-canvas[data-img="ok"]').waitFor({ timeout: 15000 }); const same = await id("mw-auto").getAttribute("aria-label"); ok(same === "Build Course" && (W < 375 || flat(await id("mw-auto").innerText()).startsWith("Build")), `${tag}: the Map tab has the same button (${same})`); await shot("before"); await pg.getByRole("tab", { name: "Overview" }).click();
   const draft = (f) => until(async () => { const v = await adm(`${A}mapview?id=${course}`); return v.draft && f(v.draft.holes) ? v.draft.holes : null; }, 12000);
 
   // ---- 1. one tap
@@ -75,5 +75,5 @@ async function run(tag) {
   ok(hs.length === 18 && hs.every((h) => !h.prop) && hs.filter((h) => h.built).length === 18, `${tag}: published with 18 holes, and the map remembers which ones GS2 built`); await shot("published");
   await browser.close();
 }
-for (const t of process.env.W ? [process.env.W] : ["1280", "768", "390"]) await run(t).catch((e) => { FAIL++; console.log(`  FAIL: ${t}: stopped: ${String(e.stack || e).slice(0, 700)}`); });
+for (const t of process.env.W ? [process.env.W] : ["1280", "768", "390", "320"]) await run(t).catch((e) => { FAIL++; console.log(`  FAIL: ${t}: stopped: ${String(e.stack || e).slice(0, 700)}`); });
 console.log(`\nBuild Course: ${PASS} passed, ${FAIL} failed`); process.exit(FAIL ? 1 : 0);

@@ -1,6 +1,6 @@
 // Which tees a printed par or handicap row belongs to. The rules are general; the nineteen Wisconsin club cards in src/courses are what they are
 // checked against, written down line by line as each club prints them.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { applyChoices, applyRows, foldTwice, labelScope, openPars, pairRating, rowGroups, rowScopes, sameNineTwice, splitShared } from "./cardscope_bundle.mjs";
 import { clubCard, clubCourses } from "./clubcard_bundle.mjs";
 import { cardLevel } from "./cardlevel_bundle.mjs";
@@ -29,7 +29,8 @@ const y = (...n) => n.map((label) => ({ label, kind: "yards" })), h = (label, va
   const w = N.map((name) => ({ name, holes: P.map((_, i) => ({ num: i + 1, par: 0, si: 0, yards: 300 })) })); applyRows(w, [...y(...N), p("Par"), h("Men's HCP"), h("Women's HCP", I)]); ok(w.every((x) => x.holes.every((q) => !q.byCat)), "a women's row that repeats the tee's own is no row of its own"); }
 
 // ---- 3. the clubs' cards
-const club = JSON.parse(readFileSync(new URL("../src/courses/wi.json", import.meta.url))), all = club.flatMap(clubCourses).map((c) => ({ c, ...clubCard(c) })), of = (n) => all.find((x) => x.c.name.startsWith(n)), tee = (n, t) => of(n).card.tees.find((x) => x.name === t);
+const PREPARED = Object.fromEntries(readdirSync(new URL("../src/courses/", import.meta.url)).filter((f) => /^[a-z]{2}\.json$/.test(f)).map((f) => [f.slice(0, 2), JSON.parse(readFileSync(new URL(`../src/courses/${f}`, import.meta.url)))]));
+const club = PREPARED.wi.filter((c) => c.batch <= 5), all = club.flatMap(clubCourses).map((c) => ({ c, ...clubCard(c) })), of = (n) => all.find((x) => x.c.name.startsWith(n)), tee = (n, t) => of(n).card.tees.find((x) => x.name === t);
 const si = (n, t) => tee(n, t).holes.map((q) => q.si).join(" "), wsi = (n, t) => tee(n, t).holes.map((q) => q.byCat?.F?.si ?? "-").join(" "), par = (n, t) => tee(n, t).holes.map((q) => q.par ?? "?").join(" "), codes = (n) => [...new Set(validateCard(of(n).card).map((i) => i.code))], groups = (n) => rowGroups(of(n).card.tees, "si").map((g) => g.join("+"));
 ok(club.length === 53 && all.length === 58, "53 facilities, 58 courses (Brighton Dale and Kettle Hills are three, Edgewood two)");
 ok(all.every((x) => x.card.tees.every((t) => t.holes.every((q) => q.yards > 0))) && all.every((x) => !x.open.length), "every yardage is there and every row found its tees");
@@ -85,4 +86,10 @@ eq(codes("Rolling"), ["si-missing"], "Rolling Meadows: the Red nine prints 2 twi
 { const c = (level, status, assoc) => ({ card: { level }, map: { status, assoc } }), st = (...a) => courseStage(c(...a)); eq([st("attention", "none"), st("attention", "partial"), st("attention", "complete"), st("complete", "none"), st("complete", "partial"), st("complete", "complete"), st("verified", "complete"), st("verified", "verified")], ["discovered", "discovered", "mapped", "playable", "playable", "playable", "playable", "verified"], "discovered, mapped, playable, verified");
   ok(st("verified", "verified", "mismatch") === "playable" && !isMapped(c("complete", "complete", "mismatch")) && st("attention", "complete", "mismatch") === "discovered", "a map that does not match its scorecard is no map of this course"); ok(!isPlayable(c("usable", "complete")) && st("usable", "complete") === "mapped", "a scorecard with something open is not counted as playable");
   eq(all.filter((x) => isPlayable(c(cardLevel(x.card).level, "none"))).length, 50, "of the 58 club cards, 50 are whole and eight wait for an answer from the club"); eq(all.filter((x) => !isPlayable(c(cardLevel(x.card).level, "none"))).map((x) => x.c.name.split(" ")[0]), ["The", "Hayward", "Brown", "Peninsula", "Rolling", "New", "Songbird", "Mid"], "The Glen, Hayward, Brown County, Peninsula, Rolling Meadows, New Berlin Hills, and two whose club prints no handicap row"); }
+// ---- 8. every prepared card of every state, whoever read it: whole rows, nothing the app would refuse, and a card that contradicts itself says so
+{ const keys = new Set(), MAY = new Set(["par-choice", "par-missing", "si-missing"]); let cards = 0;
+  for (const [st, list] of Object.entries(PREPARED)) for (const c of list) { const who = `${st} ${c.id} ${c.name}`; ok(/^[wr]\d+$/.test(c.id) && c.name && !keys.has(c.id) && c.lat && c.lng && /^https?:/.test(c.url) && c.read, `${who}: one record, with its place, its document and the day it was read`); keys.add(c.id);
+    for (const x of clubCourses(c)) { cards++; const { card } = clubCard(x), len = card.holes.length; ok([9, 18, 27, 36].includes(len) && card.tees.every((t) => t.holes.length === len && t.holes.every((h) => h.yards > 0)), `${who}: every tee has every hole`);
+      const bad = [...new Set(validateCard(card).map((i) => i.code))].filter((k) => !MAY.has(k)); eq(bad, [], `${who}: nothing the app refuses`); if (printedTotalNotes(card).length && c.batch !== undefined && !(c.batch <= 5 && st === "wi")) ok(!!(c.note || c.hold), `${who}: a printed total that does not fit its holes is named`); } }
+  ok(cards >= 58, `${cards} prepared courses in ${Object.keys(PREPARED).length} states`); console.log(`  ${cards} prepared courses, ${Object.entries(PREPARED).map(([k, v]) => `${k} ${v.length}`).join(", ")} facilities`); }
 console.log(`card_scope: ${PASS} passed, ${FAIL} failed`); process.exit(FAIL ? 1 : 0);

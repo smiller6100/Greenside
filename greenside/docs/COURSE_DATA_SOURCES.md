@@ -16,13 +16,23 @@ database proprietary or open. **Statewide production imports stay on hold until 
 What the software already keeps apart: shapes are never in the card tables and card values never come from a map without the mark `osm`; the reader's work (`by: reader`) is a draft and cannot be published by itself;
 personal cards stay in the golfer's round.
 
+## Which source gave what, course by course
+
+- **Card**: `src` on the saved scorecard version (the address of the club's document), shown under History and sources in the Course Workspace; `url`, `kind`, `dated` and `read` in the prepared file; `second` when a second reader compared it.
+- **Map**: `src` of the hole map (`osm` with the OSM id, or drawn), `tiedBy` (who said it is this course's), and `built` on every hole whose number GS2 worked out from the scorecard and the ground, and a person accepted.
+- **Position and name**: the ids under "Known to" in the same place.
+
+So for any published course it can be listed what came from OpenStreetMap, what from the club and what from an administrator.
+
 ## Leads and measurements, not stored as course data
 
 | | Used for | Terms |
 |---|---|---|
 | Overture Maps places | Which website belongs to a course (`discover.py`) | CDLA-Permissive-2.0, parts Apache-2.0 and CC0: use and passing on allowed, keep the licence text with a copy. GS2 stores only the address of the site |
 | NAIP aerial pictures (USDA), through the USGS service | Pilot: proposing shapes, offline | United States government work, public domain; credit "USDA NAIP" |
-| 3DEP heights (USGS) | Pilot: climb between tee and green, offline | Public domain; credit "U.S. Geological Survey" asked for |
+| 3DEP heights (USGS) | Climb between tee and green, asked for one hole at a time in the administrator's map workspace and shown for comparison only; not stored, and no golfer sees it | Public domain; credit "U.S. Geological Survey" asked for |
+| Course diagrams, hole drawings, hole photographs and hole descriptions on a club's site | Looked at by a person, beside the map, to settle which hole is which. Not copied, not traced, not stored | The club's (or its designer's) copyright. What a picture *shows* (hole 4 plays north, past the pond) is a fact; the drawing is not. Tracing one into a map needs the club's written agreement |
+| A club's own documents while they are being read | Kept only on the machine that reads them; the repository and the public build logs get none of them. `crawl.py --save` writes down addresses, dates and fingerprints, not documents | Copyright of the club |
 | Esri World Imagery | The picture behind Hole View | Shown live under Esri's terms. Not stored, not downloaded ahead, not traced. See `docs/review/p12/final/IMAGERY_LICENSING.md` |
 | GolfCourseAPI, GolfCore, OpenGolfAPI | Single courses a golfer looks for | Their own terms; never used to fill a state. OpenGolfAPI is ODbL as well |
 | USGA course rating database | Not used | Its terms forbid automatic collection |

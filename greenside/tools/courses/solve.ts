@@ -10,6 +10,7 @@
 //
 //   node --experimental-strip-types tools/courses/solve.ts <area> <cards.json> --check [--part 1/3]
 //        does the map number its holes as the card does? The map's numbers are taken away and the card's yardages alone say which line is which hole.
+//        --mark a.json,b.json  writes what these answers (--out) say into the cards (`fits`), where an administrator reads it before publishing
 //        "agrees", or the holes that lie elsewhere (nines the other way round, a newer card, two numbers exchanged), or "cannot tell"
 //
 // The cards are a prepared list (src/courses/<state>.json, src/courses/auto/<state>.json), of courses with one layout; --check takes a club of several nines as well.
@@ -56,6 +57,8 @@ export function madeUpCard(d: Drawn, truth: NonNullable<ReturnType<typeof truthO
 }
 
 if (process.argv[1] && process.argv[1].endsWith("solve.ts")) {
+  if (process.argv.includes("--mark")) { const i = process.argv.indexOf("--mark"), f = process.argv[i - 1], said = new Map(process.argv[i + 1].split(",").flatMap((p) => JSON.parse(readFileSync(p, "utf8")).map((r: any) => [r.id, r]))) as Map<string, any>; let n = 0;
+    const list = JSON.parse(readFileSync(f, "utf8")).map((c: any) => { const r = said.get(`osm_${c.id}`), { fits: _f, ...rest } = c; if (!r || r.verdict === "cannot tell") return rest; n++; return { ...rest, fits: [r.same, r.holes] }; }); writeFileSync(f, `[\n${list.map((c: any) => JSON.stringify(c)).join(",\n")}\n]\n`); console.log(`${n} of ${list.length} marked`); process.exit(0); }
   const a = process.argv.slice(2), opt = (n: string, d = "") => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : d; }, area = a[0], cardFile = opt("--cards") || (a[1] && !a[1].startsWith("--") ? a[1] : ""), cards = cardFile ? readCards(JSON.parse(readFileSync(cardFile, "utf8"))) : null;
   const ids = opt("--ids") ? new Set(opt("--ids").split(",")) : null, all = loadArea(area);
   if (a.includes("--test")) {
