@@ -22,10 +22,14 @@ const NOISE = /\b(hole|handicaps?|hcps?|hdcps?|hdcp|h\.c\.p\.?|stroke|strokes|in
 
 /** What a row's own label says. `tees` empty = the label names none. */
 export function labelScope(label: unknown, names: string[]): { tees: string[]; cat: "F" | "M" | null } {
-  const raw = String(label ?? "").replace(/[\u2018\u2019`]/g, "'").replace(NOISE, " ");
+  const by = new Map(names.map((n) => [teeKey(n), n])), init = (x: string) => x.split(/\s*[\/&+]\s*/).map((q) => q.trim()[0]?.toUpperCase() || "").join("/");
+  // "B/W" beside a blue and a white tee is Blue/White, not blue and women: two letters that both begin a tee's name are those tees, unless they are "M/W" itself.
+  const raw = String(label ?? "").replace(/[\u2018\u2019`]/g, "'").replace(NOISE, " ").replace(/\b([A-Z])\/([A-Z])\b/g, (all, x: string, y: string) => { if (/[MWLF]/.test(x) && /[MWLF]/.test(y)) return all;
+    const both = names.filter((n) => init(n) === `${x}/${y}`), one = [x, y].map((c) => names.filter((n) => !/[\/&+]/.test(n) && n[0]?.toUpperCase() === c)); return both.length === 1 ? both[0] : !both.length && one.every((l) => l.length === 1) ? `${one[0][0]}/${one[1][0]}` : all; });
   const w = WOMEN.test(raw), m = MEN.test(raw.replace(/wo?men'?s?|womens/gi, " "));
-  const rest = raw.replace(new RegExp(WOMEN.source, "gi"), " ").replace(new RegExp(MEN.source, "gi"), " ").trim(), by = new Map(names.map((n) => [teeKey(n), n]));
+  const rest = raw.replace(new RegExp(WOMEN.source, "gi"), " ").replace(new RegExp(MEN.source, "gi"), " ").trim();
   const whole = by.get(teeKey(rest)); let tees = whole ? [whole] : [];
+  if (!tees.length && teeKey(rest)) { const list = rest.split(/\s*[,&+]\s*|\s+-\s+|\s+and\s+/i).map(teeKey).filter(Boolean); if (list.length > 1 && list.every((p) => by.has(p))) tees = [...new Set(list.map((p) => by.get(p)!))]; }
   if (!tees.length && teeKey(rest)) { const parts = rest.split(/\s*[\/&,+]\s*|\s+and\s+/i).map(teeKey).filter(Boolean); if (parts.length && parts.every((p) => by.has(p))) tees = [...new Set(parts.map((p) => by.get(p)!))]; }
   return { tees, cat: w && !m ? "F" : m && !w ? "M" : null };
 }

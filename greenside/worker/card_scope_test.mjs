@@ -12,6 +12,8 @@ const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m}${JSON.
 const sum = (l) => l.reduce((a, b) => a + (b || 0), 0), I = [5, 17, 11, 13, 9, 1, 3, 15, 7, 2, 6, 14, 8, 16, 12, 18, 10, 4], J = [...I].reverse(), P = I.map((_, i) => 3 + (i % 3));
 
 // ---- 1. what a label says
+{ const T = ["Blue", "Blue/White", "White", "White/Gold", "Gold", "Gold/Red", "Red"], L = (s, t = T) => { const r = labelScope(s, t); return `${r.tees.join("+")}|${r.cat || ""}`; };
+  eq([L("B/W - White - W/G - Gold Handicap"), L("G/R Handicap"), L("B/W Hdcp"), L("B/W Hdcp", ["Blue", "White", "Red"]), L("M/W Handicap"), L("W Hcp"), L("R/W Hcp", ["Blue", "Gold", "Red"])], ["Blue/White+White+White/Gold+Gold|", "Gold/Red|", "Blue/White|", "Blue+White|", "|", "|F", "|F"], "B/W beside a blue and a white tee is those tees and never the women's row; M/W and a plain W still are"); }
 { const T = ["Blue", "White", "Red", "Gold", "Blue/White", "White Birch"], L = (s) => { const r = labelScope(s, T); return `${r.tees.join("+")}|${r.cat || ""}`; };
   for (const [s, want] of [["Handicap", "|"], ["HCP", "|"], ["Stroke Index", "|"], ["Red Hcp", "Red|"], ["White/Blue Hcp", "White+Blue|"], ["RED & GOLD HANDICAP", "Red+Gold|"], ["Blue/White", "Blue/White|"], ["Ladies' HCP", "|F"], ["Women\u2019s Handicap", "|F"], ["Handicap W", "|F"], ["Handicap L", "|F"],
     ["Men's HCP", "|M"], ["Handicap M", "|M"], ["HDCP MEN/WOMEN", "|"], ["Red Ladies Hcp", "Red|F"], ["White", "White|"], ["Whitetail Hcp", "|"], ["White Birch Par", "White Birch|"]]) eq(L(s), want, `label "${s}"`); }
