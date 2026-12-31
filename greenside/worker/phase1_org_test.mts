@@ -44,7 +44,8 @@ class FakeStorage {
   async list(o: any = {}) { const out = new Map(); for (const k of [...this.m.keys()].sort()) { if (!o.prefix || k.startsWith(o.prefix)) out.set(k, structuredClone(this.m.get(k))); } return out; }
   async setAlarm() {} async getAlarm() { return null; }
 }
-class FakeState { constructor(public storage: FakeStorage, public id: any) {} acceptWebSocket() {} getWebSockets() { return []; } }
+// blockConcurrencyWhile: the platform has it, and this stand-in already gives each object one request at a time (`locks` below).
+class FakeState { constructor(public storage: FakeStorage, public id: any) {} async blockConcurrencyWhile<T>(f: () => Promise<T>): Promise<T> { return f(); } acceptWebSocket() {} getWebSockets() { return []; } }
 function makeNamespace(DOClass: any, env: any) {
   const storages = new Map<string, FakeStorage>(); const locks = new Map<string, Promise<any>>();
   return {
