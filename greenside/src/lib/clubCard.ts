@@ -19,7 +19,9 @@ export function clubCard(c: ClubCard): { card: { holes: any[]; tees: any[]; defa
     const all = splitShared(l.tees.map((t) => { const y = nums(t.yards); return { name: t.name, src: t, holes: Array.from({ length: n }, (_, i) => ({ num: i + 1, ...(l.name ? { nine: l.name } : {}), par: 0, si: 0, yards: y[i] || 0 })) }; }), lines);
     const open = applyRows(all, lines); applyChoices(all, lines); return { all, open };
   });
-  const tees = parts[0].all.map((t) => {
+  // a tee that one of the nines does not print is no tee of the club's rounds: it is left out, and said
+  const names = [...new Set(parts.flatMap((p) => p.all.map((t) => t.name)))], lacks = names.map((n) => ({ n, l: c.layouts.filter((_, i) => !parts[i].all.some((t) => t.name === n)).map((l) => l.name) })).filter((x) => x.l.length);
+  const tees = parts[0].all.filter((t) => !lacks.some((x) => x.n === t.name)).map((t) => {
     const mine = parts.map((p) => p.all.find((x) => x.name === t.name)!), holes = mine.flatMap((x) => x.holes || []).map((h: any) => ({ ...h, par: h.par || null, si: h.si || null, yards: h.yards || null }));
     const total = holes.every((h: any) => h.yards) ? holes.reduce((s: number, h: any) => s + h.yards, 0) : null, base = { name: t.name, holes, ...(total ? { total } : {}), ...(parts.length === 1 && t.src.printed ? { printed: t.src.printed } : {}) };
     if (c.twice) return { ...base, twice: { ...rate(t.src), si: c.twice.si, ...(c.twice.tot[t.name] ? { printed: { tot: c.twice.tot[t.name] } } : {}) } };
@@ -28,7 +30,7 @@ export function clubCard(c: ClubCard): { card: { holes: any[]; tees: any[]; defa
   });
   // the card opens on the middle tee that has everything
   const len = [...tees].sort((a: any, b: any) => (b.total || 0) - (a.total || 0)), whole = len.filter((t) => t.holes.every((h: any) => h.par && h.si && h.yards)), from = whole.length ? whole : len, def = from[Math.floor((from.length - 1) / 2)];
-  return { card: { holes: def.holes.map(({ byCat: _b, ...h }: any) => ({ ...h })), tees, defaultTee: def.name }, open: parts.flatMap((p) => p.open) };
+  return { card: { holes: def.holes.map(({ byCat: _b, ...h }: any) => ({ ...h })), tees, defaultTee: def.name }, open: [...parts.flatMap((p) => p.open), ...lacks.map((x) => `No ${x.n} tee is printed for ${x.l.join(" and ")}: left out.`)] };
 }
 /** One facility with courses of its own ("White Birch", "Blue Spruce"): each is a course, chosen on its own. */
 export const clubCourses = (c: ClubCard): ClubCard[] => (c.separate ? c.layouts.map((l) => ({ ...c, name: `${c.name} \u2014 ${l.name}`, course: l.name, separate: undefined, listing: c.listings?.[l.name], layouts: [{ ...l, name: "" }], ...(c.ask ? { ask: c.ask.filter((a) => !a.layout || a.layout === l.name).map(({ layout: _l, ...a }) => a) } : {}) })) : [c]);
