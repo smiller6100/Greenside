@@ -65,6 +65,8 @@ export function applyRows(tees: Tee[], lines: Line[]): ("par" | "handicap")[] {
         if (!s.cat) { t.holes = t.holes!.map((h, k) => (kind === "par" && !clampPar(v[k]) ? (s.tees ? { ...h, par: 0 } : h) /* a row of these tees only: another row's par is not theirs */ : { ...h, [f]: v[k] })); continue; }
         const same = t.holes!.every((h, k) => !v[k] || Number(h[f]) === v[k]);
         t.holes = t.holes!.map((h, k) => { const { [f]: _o, ...o } = h.byCat?.F || {}, F = same ? o : { ...o, [f]: kind === "par" ? clampPar(v[k]) || h.par : v[k] }, { byCat: _b, ...r } = h; return Object.keys(F).length ? { ...r, byCat: { ...(h.byCat || {}), F } } : r; }); } });
+    // "Blue/White Par" and "Ladies Par": the only par the card prints for the red tee is the one that says ladies, so that is the red tee's par.
+    if (kind === "par" && !left.includes("par")) for (const t of tees) if (t.holes!.every((h) => !clampPar(h.par) && clampPar(h.byCat?.F?.par))) t.holes = t.holes!.map((h) => { const { par, ...o } = h.byCat.F, { byCat: _b, ...r } = h; return { ...r, par, ...(Object.keys(o).length ? { byCat: { ...h.byCat, F: o } } : {}) }; });
   }
   return left;
 }

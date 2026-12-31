@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""Reads scorecards out of the documents crawl.py collected: pars, stroke indexes, yardages of every tee, totals, ratings, each with where it stands.
+
+  card_read.py <file.pdf|.png|.jpg|.html> ... [--out card.json]          one card, from one or more documents of the same club
+  card_read.py --crawl <crawl work folder> --out <folder> [--ground <area folder>] [--only osm_w1]
+
+What is read is a proposal, never a published card. Nothing is filled in, corrected or guessed: a value that cannot be read is null, a total that does
+not add up is said, a row nobody can name is kept under "unplaced".
+
+  Method A   the document's own text: a web table's cells, the words of a PDF with their places.        (A picture has none.)
+  Method B   optical reading (Tesseract) of the page as it looks: the whole page, then every box again by itself, enlarged.
+A and B share nothing but the page, so where both read a value they check each other. A picture has only B, read twice by one engine: that is no
+independent check, and it says so ("one-engine"). What can check it is the card itself (printed totals, each stroke index once) and the course's map.
+
+Every row carries: kind, label, values, printed out/in/total, `from` (document, fingerprint, page, place on the page, methods), and `sure`:
+  agreed      A and B read the same digits                adds-up     one method, and the printed totals (or 1-18, each once) confirm it
+  one-method  read once, nothing to check it with         conflict    A and B differ, or the sum is not the printed total: a person looks
+"""
+import argparse, gzip, hashlib, io, json, math, re, sqlite3, statistics as st, subprocess, sys, tempfile
+from collections import defaultdict
+from pathlib import Path
+
+NUM = re.compile(r"^\d{1,4}$"); RATE = re.compile(r"(\d{2}\.\d)\s*(?:/|\||-|\s)\s*(\d{2,3})(?!\d|\.)")
+HCP = re.compile(r"h(?:an)?d?i?c?a?p|hcp|hdcp|hdc\b|index|\bs\.?i\.?\b", re.I); PAR = re.compile(r"\bpar\b", re.I); HOLE = re.compile(r"\bholes?\b|\bno\.?\b|#", re.I)
+SUM = [("out", re.compile(r"^(out|front)$", re.I)), ("in", re.compile(r"^(in|back)$", re.I)), ("tot", re.compile(r"^(tot(al)?s?\.?|tl)$", re.I))]
+SKIP = re.compile(r"\b(attest|scorer|date|marker|player|initials|signature|time|net|hcp\s*adj|copyright|\+/-)\b", re.I)
+
+
+class W:  # a word and its place
+    __slots__ = ("x0", "x1", "y0", "y1", "t")
+    def __init__(s, x0, x1, y0, y1, t): s.x0, s.x1, s.y0, s.y1, s.t = x0, x1, y0, y1, t
+    @property
+    def x(s): return (s.x0 + s.x1) / 2
+    @property
+    def y(s): return (s.y0 + s.y1) / 2
+
+
+# ---- the pages of a document, as words with places
+def html_pages(data):
+    from bs4 import BeautifulSoup
+    out = []
+    for t in BeautifulSoup(data, "html.parser").find_all("table"):
+        if t.find("table"): continue
+        ws, carry = [], {}
+        for r, tr in enumerate(t.find_all("tr")):
+            c = 0
+            for td in tr.find_all(["td", "th"]):
+                while carry.get((r, c)): c += 1
+                span, down = int(td.get("colspan") or 1) if str(td.get("colspan") or 1).isdigit() else 1, int(td.get("rowspan") or 1) if str(td.get("rowspan") or 1).isdigit() else 1
+                for i in range(span):
+                    for j in range(1, min(down, 30)): carry[(r + j, c + i)] = True
+                s = td.get_text(" ", strip=True)
+                if s: ws.append(W(c * 100 + 10, (c + span) * 100 - 10, r * 100 + 10, r * 100 + 90, s))
+                c += span
+        if ws: out.append(ws)
+    return out
+
+
+def pdf_pages(data):
+    import pdfplumber
+    out = []
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        for p in pdf.pages[:6]:
+            out.append([W(w["x0"], w["x1"], w["top"], w["bottom"], w["text"]) for w in p.extract_words(x_tolerance=1.5, y_tolerance=2, keep_blank_chars=False)])
+    return out
+
+
+def pictures(data, kind):
+    from PIL import Image
+    if kind == "pdf":
+        import pypdfium2 as pdfium
+        d = pdfium.PdfDocument(data); return [d[i].render(scale=300 / 72).to_pil().convert("RGB") for i in range(min(len(d), 6))]
+    im = Image.open(io.BytesIO(data)); return [im.convert("RGB")]
+
+
+def tess(im, *a):
+    with tempfile.NamedTemporaryFile(suffix=".png") as f:
+        im.save(f.name); r = subprocess.run(["tesseract", f.name, "-", *a], capture_output=True, text=True, timeout=120); return r.stdout
+
+
+def level(im):
+    """The picture as black print on white, box by box, without the lines of the table. (picture, how much larger it is)"""
+    import cv2, numpy as np
+    from PIL import Image
+    k = max(1.0, min(4.0, 3000 / im.width)); g = cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2GRAY); g = cv2.resize(g, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC) if k != 1 else g; H, w = g.shape; rule = np.zeros_like(g)
+    for x in (g, 255 - g):
+        e = cv2.adaptiveThreshold(x, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 31, 8)
+        rule |= cv2.dilate(cv2.morphologyEx(e, cv2.MORPH_OPEN, np.ones((1, max(9, w // 22)), np.uint8)), np.ones((3, 1), np.uint8)); rule |= cv2.dilate(cv2.morphologyEx(e, cv2.MORPH_OPEN, np.ones((max(9, H // 16), 1), np.uint8)), np.ones((1, 3), np.uint8))
+    bg = cv2.medianBlur(cv2.medianBlur(g, max(5, H // 45 | 1)), 51); f = g.astype(int); bg = bg.astype(int)
+    n = np.where(bg < 128, 255 - np.clip((f - bg) * 255 // np.maximum(1, 255 - bg), 0, 255), np.clip(f * 255 // np.maximum(1, bg), 0, 255)).astype(np.uint8); n[rule > 0] = 255
+    return Image.fromarray(n), k
+
+
+def ocr_page(im, k):
+    """The whole page, twice: as one block of text, and as words wherever they stand."""
+    out = []
+    for psm in ("11", "6"):
+        ws = []
+        for l in tess(im, "--psm", psm, "tsv").splitlines()[1:]:
+            c = l.split("\t")
+            if len(c) >= 12 and c[11].strip() and float(c[10]) >= 0: x, y, w, h = map(int, c[6:10]); ws.append(W(x / k, (x + w) / k, y / k, (y + h) / k, c[11].strip()))
+        out.append(ws)
+    return out
+
+
+def ocr_boxes(im, k, boxes):
+    """The boxes of one row, each cut out, enlarged and set apart from the next, digits only. One number for each box, or None."""
+    from PIL import Image
+    pitch, tall = 300, 72; strip = Image.new("L", (pitch * len(boxes) + 60, tall + 60), 255)
+    for i, b in enumerate(boxes):
+        x0, y0, x1, y1 = (v * k for v in b); c = im.crop((max(0, int(x0)), max(0, int(y0)), min(im.width, int(x1)), min(im.height, int(y1))))
+        if c.width > 5 and c.height > 5: q = min(tall / c.height, (pitch - 90) / c.width); strip.paste(c.resize((max(4, int(c.width * q)), max(4, int(c.height * q))), 3), (30 + i * pitch, 30))
+    got = defaultdict(list)
+    for l in tess(strip, "--psm", "7", "-c", "tessedit_char_whitelist=0123456789", "tsv").splitlines()[1:]:
+        c = l.split("\t")
+        if len(c) >= 12 and NUM.match(c[11].strip()): x, w = int(c[6]), int(c[8]); got[int((x + w / 2 - 15) // pitch)].append(c[11].strip()) if w < pitch else None
+    return [int(got[i][0]) if len(got.get(i, [])) == 1 else None for i in range(len(boxes))]
+
+
+# ---- words into rows, rows into cards
+def lines(ws):
+    """Words on one line. A line is what overlaps in height with its neighbours; a card's print is not always level."""
+    if not ws: return []
+    h = st.median([w.y1 - w.y0 for w in ws]) or 1; out = []
+    for w in sorted(ws, key=lambda w: w.y):
+        l = next((l for l in reversed(out[-6:]) if abs(l["y"] - w.y) < h * 0.55), None)
+        if l: l["w"].append(w); l["y"] = st.mean([v.y for v in l["w"]])
+        else: out.append({"y": w.y, "w": [w]})
+    for l in out: l["w"].sort(key=lambda w: w.x0)
+    return sorted(out, key=lambda l: l["y"])
+
+
+def split_glued(ws):
+    """A web cell such as "4 5 4" or "383/375" stays one word; "1 2 3 ... 9" read as one word by a PDF is cut into its numbers."""
+    out = []
+    for w in ws:
+        p = w.t.split()
+        if len(p) > 1 and all(NUM.match(x) for x in p): d = (w.x1 - w.x0) / len(p); out += [W(w.x0 + i * d, w.x0 + (i + 1) * d, w.y0, w.y1, x) for i, x in enumerate(p)]
+        else: out.append(w)
+    return out
+
+
+def heads(ls):
+    """The lines that number the holes: {y, col: {hole: x}, sums: {out: x, ...}, step, x0, x1}. Three nines side by side number 1-9 three times."""
+    out = []
+    for i, l in enumerate(ls):
+        left = [(int(w.t), w) for w in l["w"] if NUM.match(w.t) and 1 <= int(w.t) <= 36]
+        while True:
+            best = None
+            for s in range(len(left)):
+                run = [left[s]]
+                for m in left[s + 1:]:
+                    if run[-1][0] < m[0] <= run[-1][0] + 3 and (m[0] == run[-1][0] + 1 or len(run) > 2): run.append(m)
+                    elif m[0] <= run[-1][0] and len(run) > 6: break
+                if len(run) >= 6 and run[0][0] in (1, 2, 3, 10, 11, 12, 19, 20, 28) and (best is None or len(run) > len(best)): best = run
+            if not best: break
+            used = {id(w) for _, w in best}; left = [x for x in left if id(x[1]) not in used]
+            col = {k: w.x for k, w in best}; ks = sorted(col); first = 1 if ks[0] <= 3 else 10 if ks[0] <= 12 else 19 if ks[0] <= 20 else 28; last = first + (17 if first == 1 and ks[-1] > 9 else 8); col = {k: x for k, x in col.items() if first <= k <= last}; ks = sorted(col)
+            half = [k for k in ks if k < first + 9]; gaps = [(col[b] - col[a]) / (b - a) for a, b in zip(half, half[1:])]; step = st.median(gaps) if gaps else 0
+            if step <= 0 or sum(abs(g / step - 1) > 0.45 for g in gaps) > 1: continue
+            for k in range(first, last + 1):            # a number of the header that could not be read stands between its neighbours
+                if k not in col:
+                    a = max([x for x in ks if x < k and (x - 1) // 9 == (k - 1) // 9], default=None); b = min([x for x in ks if x > k and (x - 1) // 9 == (k - 1) // 9], default=None)
+                    if a and b: col[k] = col[a] + (col[b] - col[a]) * (k - a) / (b - a)
+                    elif a: col[k] = col[a] + step * (k - a)
+                    elif b: col[k] = col[b] - step * (b - k)
+            if len(col) != last - first + 1: continue
+            sums = {}
+            for w in l["w"] + (ls[i - 1]["w"] if i and l["y"] - ls[i - 1]["y"] < step else []) + (ls[i + 1]["w"] if i + 1 < len(ls) and ls[i + 1]["y"] - l["y"] < step else []):
+                for name, rx in SUM:
+                    if rx.match(w.t) and name not in sums and w.x > col[first] and all(abs(w.x - x) > step * 0.4 for x in col.values()): sums[name] = w.x
+            if last == 18 and first == 1:               # what stands between 9 and 10, and after 18, are the totals, named or not
+                if col[10] - col[9] > step * 1.6: sums.setdefault("out", col[9] + min(step, (col[10] - col[9]) / 2))
+                sums.setdefault("in", col[18] + step * 1.05); sums.setdefault("tot", sums["in"] + step * 1.1)
+            out.append({"y": l["y"], "read": len(best), "col": col, "sums": {k: x for k, x in sums.items() if last > first + 8 or x - col[last] < step * 6}, "step": step, "left": min(col.values()) - step * 0.6})
+    out.sort(key=lambda h: (h["y"], h["left"])); same = defaultdict(list)
+    for h in out: same[round(h["y"])].append(h)
+    for g in same.values():
+        for a, b in zip(g, g[1:]): a["sums"] = {k: x for k, x in a["sums"].items() if x < b["left"]}; b["next"] = True; b["from"] = max([*a["col"].values(), *a["sums"].values()]) + a["step"] * 0.4
+    return out
+
+
+def heads_by_sum(ls, have):
+    """Hole numbers that nobody can read (white on green, in a circle, over a drawing): nine yardages followed by a number that is exactly their sum are
+    nine holes in their order. With "sum, whole" after it a nine is the back one. Only where no numbering was read for that place."""
+    spots = []
+    for l in ls:
+        w = [(int(x.t.strip("|_.,'~- ")), x) for x in l["w"] if NUM.match(x.t.strip("|_.,'~- "))]; i = 0
+        while i + 9 < len(w):
+            nine = w[i:i + 9]; t = w[i + 9]; step = (nine[8][1].x - nine[0][1].x) / 8
+            if step > 0 and all(40 <= v <= 700 for v, _ in nine) and t[0] == sum(v for v, _ in nine):
+                whole = w[i + 10][1] if i + 10 < len(w) and t[0] < w[i + 10][0] < 9000 and w[i + 10][0] > 1.6 * t[0] else None; s = next((s for s in spots if abs(s["mid"] - nine[4][1].x) < 1.5 * step), None)
+                if not s: s = {"mid": nine[4][1].x, "y": l["y"] - 0.5 * (nine[0][1].y1 - nine[0][1].y0), "x": [x.x for _, x in nine], "sum": t[1].x, "step": step, "whole": None}; spots.append(s)
+                s["whole"] = s["whole"] or (whole and whole.x); i += 10
+            else: i += 1
+    spots.sort(key=lambda s: s["mid"]); best = {}
+    for n, s in enumerate(spots):
+        if len(spots) > 2 or any(h["left"] < s["mid"] < max(h["col"].values()) for h in have): continue
+        back = bool(s["whole"]) or (n == 1 and not spots[0]["whole"]); first = 10 if back else 1; best[first] = {"y": s["y"], "read": 9, "col": {first + j: x for j, x in enumerate(s["x"])}, "sums": {"in" if back else "out": s["sum"], **({"tot": s["whole"]} if s["whole"] else {})}, "step": s["step"], "left": s["x"][0] - s["step"] * 0.6, "summed": True}
+    out = sorted(best.values(), key=lambda h: h["left"])
+    for h in out: h["y"] = min(x["y"] for x in out)
+    for a, b in zip(out, out[1:]): b["next"] = True; b["from"] = max([*a["col"].values(), *a["sums"].values()]) + a["step"] * 0.4
+    return out
+
+
+def all_heads(ls): h = heads(ls); return h + heads_by_sum(ls, h)
+
+
+def table(ws, ask=None, hs=None):
+    """Every row under every hole header. `ask(boxes)` reads the boxes of a row again (pictures). `hs`: the headers, when another reading of the page found them."""
+    ws = split_glued(ws); ls = lines(ws); hs = all_heads(ls) if hs is None else hs; rows = []; tops = sorted({h["y"] for h in hs})
+    for a, h in enumerate(hs):
+        below = min([y for y in tops if y > h["y"] + h["step"] * 0.3], default=1e9); hole = sorted(h["col"]); edge = max([*h["col"].values(), *h["sums"].values()]) + h["step"] * 0.6; up = h["y"] == tops[0] or h.get("summed")
+        for l in ls:                                    # rows are printed under the numbers; a few cards print tees above them as well
+            if not (h["y"] - (1e9 if up else 0) < l["y"] < below) or abs(l["y"] - h["y"]) < 2: continue
+            vals = {}; sums = {}; label = []; extra = []; tall = st.median([w.y1 - w.y0 for w in l["w"]])
+            for w in l["w"]:
+                if w.x < h.get("from", -1e9): continue             # the nine to the left of this one
+                if w.x < h["left"] - h["step"] * 0.2 or w.x > edge: (label if w.x < h["left"] else extra).append(w.t); continue
+                near = min(hole, key=lambda k: abs(h["col"][k] - w.x)); d = abs(h["col"][near] - w.x); s = min(h["sums"], key=lambda k: abs(h["sums"][k] - w.x), default=None); t = w.t.strip("|_.,'~- ")
+                if re.fullmatch(r"\d{6,8}", t) and w.x1 - w.x0 > h["step"] * 0.8:            # two boxes read as one number: 405 3338
+                    cut = len(t) - 4; sums.setdefault(max(h["sums"], key=lambda k: h["sums"][k]), t[cut:]) if h["sums"] else None; continue
+                if s and abs(h["sums"][s] - w.x) < min(h["step"] * 0.75, d + 1) and re.search(r"\d", t): sums.setdefault(s, t); continue
+                if d < h["step"] * 0.5 and (NUM.match(t) or re.fullmatch(r"\d{1,3}\s*[/\\|]\s*\d{1,3}", t)):
+                    if near in vals and not ask and vals[near] != t: vals[near] = f"{vals[near]}/{t}"       # two values printed in one box: both, for a person
+                    else: vals.setdefault(near, t)
+                    continue
+                (label if w.x < h["left"] + h["step"] * 0.2 else extra).append(w.t)
+            if len(vals) < max(5, len(hole) * 0.5): continue
+            y0, y1 = min(w.y0 for w in l["w"]), max(w.y1 for w in l["w"]); mid, tall = l["y"], min(max(tall, 1), h["step"]); again = box = None
+            if ask:
+                box = lambda x: (x - h["step"] * 0.47, mid - tall * 0.95, x + h["step"] * 0.47, mid + tall * 0.95); names = list(h["sums"]); read = ask([box(h["col"][k]) for k in hole] + [box(h["sums"][k]) for k in names]); again = read[:len(hole)]
+                for k, v in zip(names, read[len(hole):]):
+                    if v: sums[k] = f"{sums[k]} {v}" if k in sums and sums[k] != str(v) else str(v)
+            rows.append({"label": " ".join(label).strip(" :.|_-'\"~"), "holes": hole, "values": [vals[k].replace(" ", "").replace("\\", "/").replace("|", "/") if k in vals else None for k in hole], "again": again, "sums": sums, "extra": " ".join(extra), "at": [round(h["col"][hole[0]] - h["step"]), round(y0), round(h["col"][hole[-1]] + h["step"]), round(y1)], "y": l["y"], "block": a})
+    # three nines side by side: the row's name stands once, at the left
+    for r in rows:
+        if not r["label"] and hs[r["block"]].get("next"): r["label"] = next((q["label"] for q in rows if q["label"] and q["block"] < r["block"] and abs(q["y"] - r["y"]) < hs[r["block"]]["step"] * 0.3), "")
+    return rows
+
+
+def standing(ws):
+    """A card printed with one line per hole (web pages do): turned so that the holes run across."""
+    ls = lines(ws); n = [(l, int(l["w"][0].t.split()[-1])) for l in ls if l["w"] and re.fullmatch(r"(hole\s*)?\d{1,2}", l["w"][0].t, re.I)]
+    if len(n) < 9 or [v for _, v in n][:9] not in ([*range(1, 10)], [*range(10, 19)]): return None
+    return [W(w.y0, w.y1, w.x0, w.x1, w.t) for w in ws]
+
+
+def kind_of(r):
+    v = [int(x) for x in r["values"] if x and NUM.match(x)]; lab = r["label"]
+    if not v or SKIP.search(lab) or sum(x is not None and str(x) == str(h) for x, h in zip(r["values"], r["holes"])) >= len(v) * 0.6 and not PAR.search(lab): return None   # the hole numbers themselves
+    if HCP.search(lab) and max(v) <= 18: return "handicap"
+    if PAR.search(lab) and max(v) <= 6: return "par"
+    if HOLE.search(lab) and v[:3] in ([1, 2, 3], [10, 11, 12]): return None
+    if max(v) <= 6 and min(v) >= 3: return "par"
+    if max(v) <= 18 and len(set(v)) == len(v): return None if v == sorted(v) else "handicap"
+    if st.median(v) >= 80 and max(v) <= 800: return "yards"
+    return None
+
+
+def join(rows):
+    """Front and back printed one under the other, or on two pages: the same label (or the same place in the same order) is one row."""
+    f = [r for r in rows if r["holes"] == [*range(1, 10)]]; b = [r for r in rows if r["holes"] == [*range(10, 19)]]; whole = [r for r in rows if len(r["holes"]) > 9 or r["holes"][0] > 18]; key = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    if not f or not b or len({r['block'] for r in f}) > 1 and len({r['block'] for r in b}) == 0: return whole + f + b
+    out, used = [], set()
+    for kind in ("yards", "par", "handicap"):
+        ff, bb = [r for r in f if r["kind"] == kind], [r for r in b if r["kind"] == kind]
+        for i, r in enumerate(ff):
+            level_ = lambda q: q["page"] == r["page"] and abs(q["y"] - r["y"]) < (r["at"][3] - r["at"][1]) * 0.7
+            j = next((j for j, q in enumerate(bb) if id(q) not in used and level_(q)), None)               # on the same line of the card
+            if j is None: j = next((j for j, q in enumerate(bb) if id(q) not in used and key(q["label"]) == key(r["label"])), None)
+            if j is None and len(ff) == len(bb) and id(bb[i]) not in used and (not key(bb[i]["label"]) or not key(r["label"])): j = i
+            if j is None: out.append(r); continue
+            q = bb[j]; used.add(id(q)); s = {**r["sums"]}
+            for k, v in q["sums"].items(): s.setdefault(k, v)
+            if "out" in q["sums"] and "in" not in q["sums"] and "out" in r["sums"]: s["in"] = q["sums"]["out"]
+            out.append({**r, "label": r["label"] or q["label"], "holes": r["holes"] + q["holes"], "values": r["values"] + q["values"], "again": (r["again"] or [None] * 9) + (q["again"] or [None] * 9) if r["again"] or q["again"] else None, "sums": s, "extra": f"{r['extra']} {q['extra']}".strip()})
+    return whole + out + [r for r in b if id(r) not in used]
+
+
+def read_pages(pages, ask=None, hs=None):
+    rows = []
+    for n, ws in enumerate(pages):
+        a = ask(n) if ask else None; got = table(ws, a, hs and hs[n])
+        if not got and (t := standing(ws)): got = table(t)
+        for r in got: r["page"] = n + 1; r["kind"] = kind_of(r)
+        rows += got
+    return join([r for r in rows if r["kind"]]), [r for r in rows if not r["kind"]]
+
+
+# ---- what the card says about itself
+def intv(x): return int(x) if x and NUM.match(str(x)) else None
+def printed(r, k):
+    """The numbers printed as a total. "3635" under the pars is 36/35 without its stroke."""
+    x = [int(v) for v in re.findall(r"\d+", str(r["sums"].get(k) or "").replace(",", ""))]; return [int(str(v)[i:i + 2]) for v in x for i in (0, 2)] if r["kind"] == "par" and any(v > 999 for v in x) else x
+
+
+def sums_ok(r):
+    """None = nothing printed to compare with. Otherwise the list of totals that do not fit. ("36/35": the card prints two, one of them has to fit.)"""
+    v = [intv(str(x).split("/")[0]) if x else None for x in r["values"]]; n = len(v); s = {k: printed(r, k) for k in r["sums"]}
+    if any(x is None for x in v): return None
+    want = {"in": sum(v)} if n == 9 and r["holes"][0] == 10 else {"tot": sum(v)} if n == 9 else {"out": sum(v[:9]), "in": sum(v[9:]), "tot": sum(v)}
+    if n == 9 and "tot" not in s and r["holes"][0] != 10: want = {k: sum(v) for k in ("out", "in") if k in s}
+    have = [(k, "/".join(map(str, s[k])), w, w in s[k]) for k, w in want.items() if s.get(k)]
+    return None if not have else [(k, p, w) for k, p, w, fit in have if not fit]
+
+
+def total(r, k):
+    """The printed total: the reading that fits the holes if the readings differ, else what was read."""
+    x = printed(r, k); v = [intv(str(q).split("/")[0]) if q else None for q in r["values"]]
+    if None not in v:
+        w = sum(v) if k == "tot" or len(v) == 9 else sum(v[:9]) if k == "out" else sum(v[9:])
+        if w in x: return w
+    return x[0] if x else None
+
+
+def judge(r, other=None):
+    """How sure a row is, from the second method (`other`: values) and from the card's own arithmetic."""
+    v = r["values"]; miss = [h for h, x in zip(r["holes"], v) if x is None]; bad = sums_ok(r); n = [intv(x) for x in v]; once = r["kind"] == "handicap" and None not in n and (sorted(n) == [*range(1, len(n) + 1)] or (len(n) == 9 and len(set(n)) == 9 and len({x % 2 for x in n}) == 1))   # every index once; nine holes: 1-9, or all odd, or all even
+    diff = [h for h, x, y in zip(r["holes"], v, other) if y is not None and x is not None and str(x) != str(y)] if other else []; both = other is not None and not diff and sum(y is not None for y in other) == len(v)
+    if miss: s = "conflict"
+    elif bad == [] or once: s = "agreed" if both else "adds-up"
+    elif bad: s = "conflict"
+    elif r["kind"] == "handicap" and not once: s = "conflict"
+    elif diff: s = "conflict"
+    else: s = "agreed" if both else "one-method"
+    return s, {k: x for k, x in (("unread", miss), ("differ", diff), ("totals", [f"{k} printed {p}, holes {w}" for k, p, w in bad or []])) if x}
+
+
+def mend(r):
+    """A picture read twice by the same engine: where the two readings of a box differ, the one that makes the printed totals true is the reading, and
+    only when exactly one choice does. Nothing is worked out from a total: a value nobody read stays null."""
+    a = r.get("again")
+    if not a: return r
+    v = r["values"]; ok = (lambda x: x is not None and ((3 <= x <= 6) if r["kind"] == "par" else (1 <= x <= 18) if r["kind"] == "handicap" else 30 <= x <= 800))
+    opts = [[str(q) for q in dict.fromkeys([intv(x), y]) if ok(q)] or [None] for x, y in zip(v, a)]; r = {**r, "first": v}; pick = [o[0] for o in opts]; open_ = [i for i, o in enumerate(opts) if len(o) > 1]
+    if open_ and len(open_) <= 10 and None not in pick:
+        import itertools
+        good = []
+        for c in itertools.product(*[opts[i] for i in open_]):
+            t = list(pick)
+            for i, x in zip(open_, c): t[i] = x
+            q = {**r, "values": t}
+            if (sorted(map(int, t)) == [*range(1, len(t) + 1)]) if r["kind"] == "handicap" else sums_ok(q) == []: good.append(t)
+            if len(good) > 1: break
+        if len(good) == 1: r["values"] = good[0]; r["chosen"] = [r["holes"][i] for i in open_]; return r
+    r["values"] = pick; r["open"] = [r["holes"][i] for i in open_]; return r
+
+
+def ratings(text):
+    """Every "71.2/121" with the words before it. Whose it is, is said only when the words say it."""
+    out = []; t = re.sub(r"\s+", " ", text)
+    for m in RATE.finditer(t):
+        r, s = float(m[1]), int(m[2])
+        if not (25 <= r <= 85 and 55 <= s <= 155): continue
+        before = t[max(0, m.start() - 40):m.start()]; after = t[m.end():m.end() + 12]; w = re.search(r"(\b(women'?s?|ladies'?)\b|\((w|l|f)\))\W*$", before, re.I) or re.match(r"\W*\((women|ladies|w|l)\)", after, re.I); mm = re.search(r"(\bmen'?s?\b|\(m\))\W*$", before, re.I) or re.match(r"\W*\((men|m)\)", after, re.I)
+        out.append({"rating": r, "slope": s, "who": "women" if w else "men" if mm else None, "words": re.sub(r"[\d./()|:]+", " ", before).split()[-3:]})
+    return out
+
+
+def read_doc(data, kind, name="", sha=""):
+    """One document: its rows with their methods, and its ratings."""
+    a = b = None; pics = []; txt = ""
+    if kind == "html": pa = html_pages(data); a = read_pages(pa); from bs4 import BeautifulSoup; txt = BeautifulSoup(data, "html.parser").get_text(" ")
+    if kind == "pdf":
+        pa = pdf_pages(data); a = read_pages(pa); txt = " ".join(" ".join(w.t for l in lines(p) for w in l["w"]) for p in pa)
+        if not a[0] and sum(len(p) for p in pa) > 40: a = None
+    if kind in ("pdf", "image"):
+        pics = pictures(data, kind); best = None; turned = [0] if a and a[0] else [0, 90, 270]
+        for turn in turned:
+            ims = [level(p.rotate(turn, expand=True) if turn else p) for p in pics]; got = [ocr_page(*i) for i in ims]
+            # whichever reading saw more of a header's numbers has it for both
+            hs = [max((all_heads(lines(split_glued(g[k]))) for k in range(2)), key=lambda h: sum(x["read"] for x in h)) for g in got]
+            for k in range(2):
+                pages = [g[k] for g in got]; r = read_pages(pages, None if a and a[0] else (lambda n, ims=ims: (lambda boxes: ocr_boxes(*ims[n], boxes))), hs)
+                full = sum(sum(x is not None for x in q["values"]) for q in r[0])
+                if best is None or full > best[0]: best = (full, r, " ".join(" ".join(w.t for l in lines(p) for w in l["w"]) for p in pages))
+            if best[0] >= 40: break
+        b = best[1]; txt = txt or best[2]
+    main, second = (a, b) if a and a[0] else (b, None); rows = []
+    if main is None: return {"rows": [], "unplaced": [], "ratings": ratings(txt), "methods": []}
+    for r in main[0]:
+        r = r if second is not None else mend(r); o = None
+        if second:                                      # the row of the other reading that is most like this one
+            c = [(sum(str(x) == str(y) for x, y in zip(r["values"], q["values"])), q) for q in second[0] if q["kind"] == r["kind"] and q["holes"] == r["holes"]]; c = max(c, key=lambda z: z[0], default=None); o = c[1]["values"] if c and c[0] >= len(r["values"]) * 0.5 else None
+        sure, why = judge(r, o)
+        rows.append({"kind": r["kind"], "label": r["label"], "holes": r["holes"], "values": r["values"], **{k: total(r, k) for k in ("out", "in", "tot")}, "sure": sure, **({"why": why} if why else {}), "extra": r["extra"],
+                     "from": {"document": name, "sha256": sha, "page": r["page"], "at": r["at"], "methods": (["text"] if main is a and a else ["ocr"]) + (["ocr"] if o else []) + (["one-engine-twice"] if main is b else [])}})
+    return {"rows": rows, "unplaced": [{"label": r["label"], "values": r["values"], "page": r["page"]} for r in main[1]], "ratings": ratings(txt), "methods": ["text+ocr"] if second else ["text"] if main is a else ["ocr"]}
+
+
+def against_map(rows, holes):
+    """The course's own map, drawn by other people from the air: does each hole's par agree, and do the yardages follow the drawn lengths?"""
+    out = {}; m = {h["num"]: h for h in holes}
+    for r in rows:
+        if r["kind"] == "par": n = [(h, intv(v), m[h]["par"]) for h, v in zip(r["holes"], r["values"]) if h in m and m[h].get("par") and intv(v)]; out.setdefault("par", []).append({"label": r["label"], "same": sum(a == b for _, a, b in n), "of": len(n), "differ": [f"{h}: card {a}, map {b}" for h, a, b in n if a != b]})
+        if r["kind"] == "yards": n = [(h, intv(v) / m[h]["yards"]) for h, v in zip(r["holes"], r["values"]) if h in m and m[h].get("yards") and intv(v)]; mid = st.median([q for _, q in n]) if n else None; out.setdefault("yards", []).append({"label": r["label"], "of": len(n), "middle": mid and round(mid, 3), "far": [h for h, q in n if abs(q / mid - 1) > 0.2]})
+    return out
+
+
+def one_course(docs, holes=None):
+    """docs: [(bytes, kind, name, sha)]. The document with the most confirmed rows is the card; the others are kept beside it to compare."""
+    got = []
+    for data, kind, name, sha in docs:
+        try: got.append((name, read_doc(data, kind, name, sha)))
+        except Exception as e: got.append((name, {"rows": [], "unplaced": [], "ratings": [], "methods": [], "error": f"{type(e).__name__}: {str(e)[:160]}"}))
+    weight = lambda d: sum({"agreed": 3, "adds-up": 2, "one-method": 1}.get(r["sure"], 0) * len(r["values"]) for r in d["rows"]); got.sort(key=lambda x: -weight(x[1])); name, d = got[0] if got else ("", {"rows": [], "ratings": []}); rows = d["rows"]
+    k = lambda t: [r for r in rows if r["kind"] == t]; todo = []
+    if not k("yards"): todo.append("no yardage row could be read")
+    if not k("par"): todo.append("no par row could be read")
+    if not k("handicap"): todo.append("no stroke index row could be read")
+    todo += [f"{r['kind']} \"{r['label']}\": {json.dumps(r.get('why') or r['sure'])}" for r in rows if r["sure"] in ("conflict", "one-method")]
+    if not d.get("ratings"): todo.append("no rating was found")
+    return {**({"error": d["error"]} if d.get("error") else {}), "status": "nothing-read" if not rows else "review" if todo else "ready-for-review", "document": name, "rows": rows, "ratings": d.get("ratings", []), "todo": todo, **({"map": against_map(rows, holes)} if holes and rows else {}), "others": [{"document": n, "rows": len(x["rows"]), **({"error": x["error"]} if "error" in x else {})} for n, x in got[1:]]}
+
+
+def kind_file(p, data): return "pdf" if data[:4] == b"%PDF" else "html" if b"<" in data[:200] and (b"<html" in data[:4000].lower() or b"<table" in data.lower()) else "image"
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("files", nargs="*", type=Path); a.add_argument("--crawl", type=Path); a.add_argument("--maps", type=Path, help="maps.ndjson.gz of osm_read.mjs --maps"); a.add_argument("--out", type=Path); a.add_argument("--only", default=""); a.add_argument("--jobs", type=int, default=3); o = a.parse_args()
+    if o.files:
+        docs = [(d := p.read_bytes(), kind_file(p, d), p.name, hashlib.sha256(d).hexdigest()) for p in o.files]; r = one_course(docs); s = json.dumps(r, ensure_ascii=False, indent=1)
+        print(s) if not o.out else o.out.write_text(s); return 0
+    from concurrent.futures import ThreadPoolExecutor
+    maps = {}
+    if o.maps:
+        for l in gzip.open(o.maps, "rt"):
+            if l.strip(): m = json.loads(l); maps[m["id"]] = [{"num": int(h.get("ref") or h.get("num") or 0), "par": h.get("par"), "yards": round(h["len"] * 1.09361) if h.get("len") else None} for h in m["map"]["holes"]]
+    db = sqlite3.connect(o.crawl / "crawl.sqlite"); by = defaultdict(list); o.out.mkdir(parents=True, exist_ok=True); only = set(filter(None, o.only.split(",")))
+    for c, u, s, k in db.execute("SELECT course,url,sha,kind FROM doc WHERE gone IS NULL ORDER BY course,url"): by[c].append((u, s, k))
+    def go(c):
+        f = o.out / f"{c}.json"; mark = hashlib.sha1((Path(__file__).read_text() + json.dumps(by[c])).encode()).hexdigest()[:12]
+        if f.exists() and json.loads(f.read_text()).get("mark") == mark: return c, "same"          # the same documents, the same reader
+        r = one_course([((o.crawl / "docs" / s).read_bytes(), k, u, s) for u, s, k in by[c]], maps.get(c)); f.write_text(json.dumps({"id": c, "mark": mark, **r}, ensure_ascii=False)); return c, r["status"]
+    with ThreadPoolExecutor(o.jobs) as ex:
+        for c, s in ex.map(go, [c for c in by if not only or c in only]): print(c, s, flush=True)
+    return 0
+
+
+if __name__ == "__main__": sys.exit(main())
