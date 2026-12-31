@@ -7660,3 +7660,6 @@ html { overscroll-behavior-y:contain; } /* no browser reload under the app's own
 @media (max-width:640px) { .opr-top .coi-seg { width:100%; } .opr-top .coi-seg button { flex:1; } .opr-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); } .opr-when { justify-content:space-between; flex-basis:100%; } .opr-acts { width:100%; } .opr-acts .cm-btn { flex:1; justify-content:center; } }
 .opr-paper { display:none; }
 @media print { body:has(> .opr-paper) > :not(.opr-paper) { display:none !important; } .opr-paper { display:block; --line:#bbb; --mut:#444; --card:#fff; color:#000; background:#fff; font-size:12pt; } .opr-paper, .opr-paper * { visibility:visible !important; } .opr-paper h1 { font-size:20pt; margin:0; } .opr-paper h2 { font-size:13pt; font-weight:500; margin:2pt 0 12pt; } .opr-paper .opr-tiles { grid-template-columns:repeat(3, 1fr); } .opr-paper li, .opr-paper .opr-tiles > div { break-inside:avoid; } }
+
+/* Map workspace: the green or the tee is where the administrator stands */
+.mw-tool.mw-here { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 4; min-height: 48px; padding: 0 18px; white-space: nowrap; box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }

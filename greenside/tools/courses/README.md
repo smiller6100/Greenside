@@ -14,13 +14,15 @@ adds and publishes in Course Data Admin, Statewide Imports. No state, club or co
 | 4 | `crawl.py` | 3 and the clubs' websites | the scorecard documents, and for every club why there is none |
 | 5 | `card_read.py`, `card_grid.py` | 4, checked against 2 | each value with its place on the page, how sure it is, and what a person must look at |
 | 6 | `assemble.ts` | 5 and 2 | `src/courses/auto/<state>.json`: packages made by software alone. GS2 takes them only as unfinished drafts |
-| 7 | `src/courses/<state>.json` | written by hand from the documents, compared with 5 | the package an administrator adds from |
-| 8 | `state_list.py` | 2, 3, 4, 5, 6 | `src/courses/osm/<state>.json`, the list the app loads, with each course's step |
+| 7 | `src/courses/<state>.json` | written by hand from the documents, compared with 5 | the package an administrator adds from. In this repository only what was here before Package 18; a new batch stays out of it (14) |
+| 8 | `state_list.py` | 2, 3, 4, 5, 6 | `src/courses/osm/<state>.json`, the state's list, with each course's step, whether every nine is whole, and the holes its map still lacks. The server gives 6, 7 and 8 to administrators only |
 | 9 | `sheet.ts` | 7 | `docs/review/p16/wisconsin/scorecards_batch_*.md`, to read beside the real card |
 | 10 | `prove.mjs` | 1 and 6 or 7 | every hole of every prepared course opened in the real app on this machine |
 | 11 | `solve.ts`, `compare.py` | 1 and 7 | which hole of the map is which hole of the card, how often that is right, and `fits` in 7 (`--mark`); every value of 5 beside 7 |
 | 12 | `order.py` | 10 and 7 | `go` in 7: what can be published together, and in which order |
 | 13 | `aerial.py`, `aerial_net.py`, `aerial_ground.py` | public aerial photographs, 1 | greens and tees of courses the map does not have, as places to look at in Build Course (`src/courses/ground/`) |
+| 14 | `pack.py` | 6, 7, 8, 13 | one file with what the server does not have yet, for Statewide Imports, Add a course file. No release needed |
+| 15 | `coverage.py` | 2, 7, 8 | how many courses have both a whole map and a card read twice, by state |
 | | `card_identity.py` | part of 5 | whose card a document is: its own signs, or yardages that follow the holes mapped there, against every neighbour |
 | | `card_accuracy.py` | 5 and checked cards | how often the reader is right: precision, completeness and false certainty, by field |
 | | `elevation.py` | public heights | an offline experiment, `docs/review/p17/aerial_and_elevation.md` |

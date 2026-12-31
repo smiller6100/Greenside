@@ -30,7 +30,7 @@ On the development branch only. **Not live, nothing imported.** Every number say
 A few courses (4 in Michigan, 3 in Illinois, 1 in Minnesota) have several layouts drawn and are in none of the three map counts. "Did not answer" and "refuses" are kept apart from "no scorecard".
 
 **What may be published together** (`tools/courses/order.py`, `go` in the prepared files, "Publish the first / next N" in Statewide Imports): read twice and equal, no question open, every hole opened in the app, and the map measures *every* hole as the card prints it; or, without
-distances, the first three. Everything else is opened one by one. The first eight are group 1: Odana Hills, Two Oaks North, Monona, Mee-Kwon Park, The Glen, Washington County, Mascoutin and Majestic Oaks (the last two are scored without distances). **Recommended next: group 2**, twenty Wisconsin courses with distances.
+distances, the first three. Everything else is opened one by one. The first eight are group 1: Odana Hills, Two Oaks North, Monona, Mee-Kwon Park, The Glen, Washington County, Mascoutin and Majestic Oaks (Majestic Oaks is scored without distances; Mascoutin's loops are matched with one tap since package 18). **Recommended next: group 2**, twenty Wisconsin courses with distances.
 With the owner's authorization Wisconsin would pass 100 published courses: 119 facilities stand ready.
 
 ## How right are the scorecards (real)
@@ -57,7 +57,7 @@ With the owner's authorization Wisconsin would pass 100 published courses: 119 f
 - A hole that is not sure waits for a person, with the reason and the next best place beside it. The server refuses to publish it before that. Anything placed from a photograph is never sure.
 - Three courses gave answers that were "sure" and against the map: Majestic Oaks, Bristol Oaks and Muskego Lakes. There the *map* numbers the holes another way than the club's card. GS2 shows no distances for them until a person decides.
 - **Found today: half-drawn fairways led the solver astray** (0 of 18 on one course). When a card fits badly with the fairways and much better without them they are left out, and nothing is called sure; and a hole is called sure only where the whole card fits closely. (Both limits were set on these same courses: the next states are the test of them.) Test D3 in `worker/course_build_test.mjs`.
-- **Mascoutin:** the 27 yardages alone put all 27 holes on their own loop and number, and all three published pairs are combinations of these three nines. It is still scored without distances: the map numbers the holes 1 to 9 three times without naming the nines, and a person has to say which is Red, White and Blue.
+- **Mascoutin:** the 27 yardages alone put all 27 holes on their own loop and number, and all three published pairs are combinations of these three nines. OpenStreetMap names the loops red, white and blue, so an administrator confirms all three with one tap ("Match all") and the course has distances. (Corrected in package 18: this line said the map does not name them.)
 - **Courses finished without OpenStreetMap holes: 0.** The method proposes; no person has accepted such a course yet. Time saved against drawing by hand has not been measured with a person.
 
 ## For the administrator and the golfer (automated)

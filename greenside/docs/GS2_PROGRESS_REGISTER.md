@@ -26,8 +26,17 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 - **Phase 3 (2026-12-31).** The four states' club websites were read (678 courses with documents). Prepared by hand: Wisconsin 157 facilities, Michigan 21, Illinois 22, Minnesota 21; 202 of the 221 read twice and equal by two separate AI readings, none by a person yet. **163 can be published together** (Wisconsin 119:
   72 with distances, 47 for scoring), in groups, the first eight first. Software on unseen cards: 99.7% of its certain values right. **Build Course** places all holes of a scorecard on the map's greens and tees and leaves the doubtful ones to a person; greens from aerial photographs only as proposals. Heights for comparison
   in the map workspace. Removing staff is confirmed by the catalog; a claim belongs to the course record. Course search finds any of a course's words.
-- Not done: a person's comparison of the cards; heights for golfers; the USGA's vendor programme; about 700 collected documents still to read.
+- Not done: a person's comparison of the cards; heights for golfers; the USGA's vendor programme. (The collected documents were read in Package 18.)
 - Report: `docs/review/p17/README.md`. No migration, key, cost or new service. **Rollback: `87bffc1`.**
+
+## Package 18: course database, Clubhouse Intelligence and Operations (owner, 2026-12-31): same branch, NOT live, nothing imported
+
+- **Prepared course data left the public app** (it was in `4724b6d`, never live): the server gives it to administrators only, later batches are added as files. **Do not deploy `4724b6d`.**
+- **Both a whole map and a card read twice:** 391 of 2,396 courses (16.3 %; 122 before the cards, 347 at `4724b6d`). Goal 75 % = 1,799. The map alone is whole on 904. 0 published, 0 compared by a person, 0 checked on the ground.
+- **Build Course** places more holes, asks the most telling question first, says what it is least sure of; a tee or green can be marked by standing on it.
+- **Course Management** in six places with starter, ranger and superintendent; Live Course sends groups off; the course as it is today, for golfers too; a report for a day, a week or a month.
+- Not done: pace history, recurring outings, league sign-up, shot maps for clubs (M6), routing diagrams, iPhone, a person's comparison of any card.
+- Report, numbers and the owner's decisions: `docs/review/p18/README.md`. No migration, key, cost or new service. **Rollback: `87bffc1`.**
 
 ## Before that: `9d89e81` (Phase B, second part, below). Before it: `340eaa9` (first part), `38b5b68` (Phase A), then `fab7f60` (2026-12-28): Package 15 plus one privacy fix, owner authorized
 

@@ -37,17 +37,18 @@ import MapDiagnostics, { type DiagSnapshot } from "./MapDiagnostics"; // GAP1(b)
 import { openOverlayCount } from "../../lib/overlay9"; // MODAL9: the one registry of open popups
 import { assocReport, measureHole, geoYards, geoMeters, bearingDeg, type CardHole } from "../../lib/holeAssoc";
 import { moveTee, moveGreenC } from "../../lib/mapEnds";
+import { survey } from "../../lib/survey"; import { stillThere, yardsOf, type Survey } from "../../lib/surveyed"; // a green or a tee marked by standing on it
 import HoleHeights from "./HoleHeights";
 import { framePts } from "../../lib/holeShapes";
 import { stateOfAddress } from "../../lib/usStates";
 import { preparedData } from "./preparedData";
-import { placeHolesSoon, withAerial, type AerialGround, type BuildGround, type BuildResult } from "../../lib/courseBuild"; // Build Course: the holes the map does not number, placed by the scorecard
+import { askNext, confirmed, placeHolesSoon, withAerial, type AerialGround, type Answers, type BuildGround, type BuildResult } from "../../lib/courseBuild"; // Build Course: the holes the map does not number, placed by the scorecard
 
 
 type Pt = [number, number];
 type Hz = { kind: "bunker" | "water"; poly: Pt[]; /** islands */ holes?: Pt[][] };
 type Mk = { kind: "bunker" | "water" | "fairway"; pts: Pt[] };   // P12R3: a single point or a polyline (optional in the stored map)
-type DHole = { uid: string; o: number | null; ref: number; par?: number | null; line: Pt[]; tee?: Pt | null; greenC?: Pt | null; green?: Pt[] | null; tees: Pt[][]; fairways: Pt[][]; hazards: Hz[]; marks: Mk[]; teePts: Record<string, Pt>; rough: Pt[][]; /** a person looked: there is none on this hole (not the same as "nobody has drawn one") */ none: NoneKind[]; /** placed by GS2, not looked at yet: why there, and the next best place */ prop?: Prop | null; built?: boolean };
+type DHole = { uid: string; o: number | null; ref: number; par?: number | null; line: Pt[]; tee?: Pt | null; greenC?: Pt | null; green?: Pt[] | null; tees: Pt[][]; fairways: Pt[][]; hazards: Hz[]; marks: Mk[]; teePts: Record<string, Pt>; rough: Pt[][]; /** a person looked: there is none on this hole (not the same as "nobody has drawn one") */ none: NoneKind[]; /** placed by GS2, not looked at yet: why there, and the next best place */ prop?: Prop | null; built?: boolean; /** the points that were marked by standing there */ gps?: Survey };
 type Prop = { sure: boolean; why: string[]; other?: { line: Pt[]; yards: number | null } };
 type NoneKind = "bunker" | "water";
 type ShapeKind = "green" | "teebox" | "fairway" | "rough" | "bunker" | "water";
@@ -88,11 +89,12 @@ const toDraft = (holes: any[], fromDraft = false): DHole[] => (holes || []).filt
   green: Array.isArray(h.green) && h.green.length >= 3 ? ring(h.green) : null, tees: (h.tees || []).map(ring).filter((r: Pt[]) => r.length >= 3), fairways: (h.fairways || []).map(ring).filter((r: Pt[]) => r.length >= 3),
   hazards: (h.hazards || []).filter((z: any) => z && (z.kind === "bunker" || z.kind === "water") && Array.isArray(z.poly)).map((z: any) => ({ kind: z.kind, poly: ring(z.poly), ...(Array.isArray(z.holes) && z.holes.length ? { holes: z.holes.map(ring) } : {}) })).filter((z: Hz) => z.poly.length >= 3),
   rough: (h.rough || []).map(ring).filter((r: Pt[]) => r.length >= 3), none: (Array.isArray(h.none) ? h.none : []).filter((k: any) => k === "bunker" || k === "water"),
-  ...(fromDraft && h.prop && Array.isArray(h.prop.why) ? { prop: { sure: h.prop.sure === true, why: h.prop.why, ...(h.prop.other?.line?.length > 1 ? { other: { line: ring(h.prop.other.line), yards: h.prop.other.yards ?? null } } : {}) } } : {}), ...(fromDraft && (h.built || h.prop) ? { built: true } : {}) }));
+  ...(fromDraft && h.prop && Array.isArray(h.prop.why) ? { prop: { sure: h.prop.sure === true, why: h.prop.why, ...(h.prop.other?.line?.length > 1 ? { other: { line: ring(h.prop.other.line), yards: h.prop.other.yards ?? null } } : {}) } } : {}), ...(fromDraft && (h.built || h.prop) ? { built: true } : {}), ...(h.gps && typeof h.gps === "object" ? { gps: h.gps } : {}) }));
 const geomKey = (h: DHole) => JSON.stringify([h.line, h.tee, h.greenC, h.green, h.tees, h.fairways, h.hazards, h.rough, h.none, h.marks, Object.keys(h.teePts).sort().map((k) => [k, h.teePts[k]])]);
+const gpsOf = (h: DHole): Survey | null => { const g = stillThere(h.gps, h); return Object.keys(g).length ? g : null; };
 const holePts = (h: DHole): Pt[] => [...h.line, ...(h.tee ? [h.tee] : []), ...(h.greenC ? [h.greenC] : []), ...(h.green || []), ...h.tees.flat(), ...h.fairways.flat(), ...h.hazards.flatMap((z) => framePts(z.poly, h.line) as Pt[]), ...h.marks.flatMap((m) => m.pts), ...Object.values(h.teePts)];
 // what the server keeps as the draft: every hole, `o` = its number in the published map it started from
-const serDraft = (hs: DHole[]) => hs.map((h) => ({ ref: h.ref, o: h.o, par: h.par ?? null, tee: h.tee || null, greenC: h.greenC || null, line: h.line.length >= 2 ? h.line : [], green: h.green && h.green.length >= 3 ? h.green : null, tees: h.tees, fairways: h.fairways, hazards: h.hazards, rough: h.rough, none: h.none, marks: h.marks, teePts: h.teePts, ...(h.prop ? { prop: h.prop } : {}), ...(h.built ? { built: true } : {}) }));
+const serDraft = (hs: DHole[]) => hs.map((h) => ({ ref: h.ref, o: h.o, par: h.par ?? null, tee: h.tee || null, greenC: h.greenC || null, line: h.line.length >= 2 ? h.line : [], green: h.green && h.green.length >= 3 ? h.green : null, tees: h.tees, fairways: h.fairways, hazards: h.hazards, rough: h.rough, none: h.none, marks: h.marks, teePts: h.teePts, ...(h.prop ? { prop: h.prop } : {}), ...(h.built ? { built: true } : {}), ...(gpsOf(h) ? { gps: gpsOf(h) } : {}) }));
 const dirtyOf = (hs: DHole[], base: DHole[]) => { const b = new Map(base.map((h) => [h.o, h])); const seen = new Set<number>(); let n = 0; for (const h of hs) { const o = h.o != null ? b.get(h.o) : null; if (h.o != null) seen.add(h.o); if (!o || o.ref !== h.ref || geomKey(o) !== geomKey(h)) n++; } for (const h of base) if (h.o != null && !seen.has(h.o)) n++; return n; };
 const M2Y = 1.0936133;
 const NOREF = "|noref";
@@ -164,7 +166,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const liveShown = !!view && !view.saved && !!view.live;
   const cur = holes.find((h) => h.uid === selHole) || null;
   const hintHole = placeHint ? holes.find((h) => h.uid === placeHint) || null : null;
-  const placeMsg = !hintHole ? "" : !hintHole.tee ? `Hole ${hintHole.ref} added — tap the map to place its tee, then its green.` : !hintHole.greenC && !(hintHole.green && hintHole.green.length) ? `Hole ${hintHole.ref}: the tee is placed — now tap the centre of its green.` : "";
+  const placeMsg = !hintHole ? "" : !hintHole.tee ? `Hole ${hintHole.ref} added — tap the map to place its ${tool === "greenC" ? "green" : "tee, then its green"}.` : !hintHole.greenC && !(hintHole.green && hintHole.green.length) ? `Hole ${hintHole.ref}: the tee is placed — now tap the centre of its green.` : "";
   const card: CardHole[] | null = view?.card || null;
   const cardHoles: any[] = useMemo(() => {
     const all = view?.course?.holes || [];
@@ -184,7 +186,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
       const hasDraft = !!(d.draft && Array.isArray(d.draft.holes));
       const dr = hasDraft ? toDraft(d.draft.holes, true) : toDraft(d.saved?.map?.holes || (!d.saved && d.live?.holes) || []);
       savedRef.current = hasDraft ? JSON.stringify(serDraft(dr)) + JSON.stringify(d.draft.boundary ?? null) + (d.draft.noRef ? NOREF : "") : ""; setStale(hasDraft && d.draft.stale ? { from: Number(d.draft.baseVersion) || 0 } : null); setDraftInfo(hasDraft ? { state: "saved", at: d.draft.updated } : { state: "" });
-      setView(d); setHist([dr]); setBlind([!!(hasDraft && d.draft.noRef)]); const b0 = hasDraft && Array.isArray(d.draft.boundary) ? outlineOf(d.draft) : outlineOf(d.saved?.map); setBnds([b0]); setBLive(null); setFillRes(null); setHi(0); setLive(null); setSel(null); setDraw([]); setTape([]); setTool("move"); setReview(null);
+      setView(d); setHist([dr]); setBlind([!!(hasDraft && d.draft.noRef)]); const b0 = hasDraft && Array.isArray(d.draft.boundary) ? outlineOf(d.draft) : outlineOf(d.saved?.map); setBnds([b0]); setBLive(null); setFillRes(null); setHi(0); answers.current = null; setLive(null); setSel(null); setDraw([]); setTape([]); setTool("move"); setReview(null);
       if (!keepCam) { setSelHole(null); fitTo(dr.length ? dr.flatMap(holePts) : outlineOf(d.saved?.map).flat(), 0, d.course); }
       if (linkHole.current != null) { const want = linkHole.current; linkHole.current = null; const h = dr.find((x) => x.ref === want); if (h) { setSelHole(h.uid); refit.current = false; setTimeout(() => holeUpRef.current(h), 0); } }
     } catch { setMsg("Couldn't open the map — check the connection."); } finally { setBusy(""); }
@@ -253,6 +255,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   // steps back out of it. Renumbering or removing a hole changes no position and is not counted.
   const commit = (next0: DHole[], outline: Pt[][] = bnds[hi] || [], built = false) => {
     if (busy === "fill" && !built) return; // while the course is being built the draft holds still
+    if (!built) answers.current = null; // drawn or renumbered by hand: what the build left open no longer describes this draft
     const prev = hist[hi], next = built ? next0 : next0.map((h) => { const p = h.prop && prev.find((x) => x.uid === h.uid); return p && p.prop === h.prop && geomKey(p) !== geomKey(h) ? { ...h, prop: null } : h; }); // a proposal a person has moved is that person's
     const geo = next.some((h) => { const p = prev.find((x) => x.uid === h.uid); return holePts(h).length > 0 && (!p || geomKey(p) !== geomKey(h)); });
     const b = !!blind[hi] || (geo && !refOkRef.current);
@@ -260,7 +263,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   };
   const refOkRef = useRef(false);
   const patch = (uid: string, f: (h: DHole) => DHole, into: DHole[] = hist[hi]) => into.map((h) => (h.uid === uid ? f(h) : h));
-  const undo = () => { if (hi > 0) { setHi(hi - 1); setLive(null); setReview(null); } };
+  const undo = () => { answers.current = null; if (hi > 0) { setHi(hi - 1); setLive(null); setReview(null); } };
   const redo = () => { if (hi < hist.length - 1) { setHi(hi + 1); setReview(null); } };
   const dirty = useMemo(() => dirtyOf(hist[hi], base) + (bDirty ? 1 : 0), [hist, hi, base, bDirty]);
   const baseVersion = view?.saved ? view.saved.version : 0;
@@ -333,6 +336,17 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
       commit(patch(cur.uid, (h) => t === "green" ? withShape(h, { kind: "green", idx: 0, v: null }, pts) : t === "teebox" ? { ...h, tees: [...h.tees, pts] } : t === "fairway" ? { ...h, fairways: [...h.fairways, pts] } : t === "rough" ? { ...h, rough: [...h.rough, pts] } : { ...h, hazards: [...h.hazards, { kind: t, poly: pts }], none: h.none.filter((k) => k !== t) }));
     }
     setTool("move");
+  };
+  // Standing on the green or the tee: the phone's position is the point. It needs no picture on the screen, and moved by hand it is a drawn point again.
+  const [here, setHere] = useState(false), surveying = tool === "greenC" || tool === "tee" || tool === "teept", onPhone = useMemo(() => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches, []), nowRef = useRef({ uid: "", hi: 0, tool: "" as string }); nowRef.current = { uid: cur?.uid || "", hi, tool };
+  const markHere = async () => {
+    if (!cur || here) return; const was = nowRef.current, k = tool, set = teeSel, ref = cur.ref; setHere(true); setMsg("");
+    const near = [...hist[hi].flatMap(holePts), ...(okLL(view?.course?.lat, view?.course?.lng) ? [[Number(view.course.lat), Number(view.course.lng)] as Pt] : [])], r = await survey(navigator.geolocation as any, near); setHere(false);
+    const n = nowRef.current; if (n.uid !== was.uid || n.hi !== was.hi || n.tool !== was.tool) return; // another hole or another tool meanwhile: nothing is placed
+    if ("say" in r) { setMsg(r.say); return; }
+    const p = r.got.p as Pt, key = k === "teept" ? `set:${set}` : k, seen = refOkRef.current; refOkRef.current = true;
+    commit(patch(was.uid, (h) => ({ ...(k === "tee" ? moveTee(h, p) : k === "greenC" ? moveGreenC(h, p) : { ...h, teePts: { ...h.teePts, [set]: p } }), gps: { ...(gpsOf(h) || {}), [key]: r.got } }))); refOkRef.current = seen; moved.current = true; setCam((c) => ({ ...c, cx: wx(p[1]), cy: wy(p[0]) }));
+    setMsg(`Hole ${ref}: ${k === "greenC" ? "green" : k === "tee" ? "tee" : `${set} tee`} marked where you stand, within ${yardsOf(r.got.acc)} yards.`); if (k === "tee") setTool(cur.greenC ? "move" : "greenC"); else if (k === "greenC") setTool("move");
   };
   const pickTool = (t: Tool) => { setDraw([]); if (t !== "measure") setTape([]); setSel(null); setTool(t); };
   // ---- hole navigation (strip, previous / next, arrow keys)
@@ -501,10 +515,10 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   // ---- Build Course. First what OpenStreetMap says outright is laid into the draft (only what is empty is filled, worker/mapFill.ts). Then the holes of the
   // scorecard it does not number are placed on its greens and tees by their printed distances (src/lib/courseBuild.ts), as proposals, and get their shapes the
   // same way. One undo takes all of it back.
-  const ground = useRef<BuildGround | null>(null);
+  const ground = useRef<BuildGround | null>(null), answers = useRef<Answers | null>(null); // (what is still open after a build, for the order of the questions; gone after a reload: then by number)
   const solverCard = () => cardHoles.map((c: any, i: number) => { const num = view?.layout ? i + 1 : Number(c.num), k = cardUnit.unit === "m" ? M2Y : 1, ys = [...((course?.tees || []) as any[]).map((t) => (t.holes || []).find((x: any) => x.num === c.num && (x.nine || "") === (c.nine || ""))?.yards), c.yards].map(Number).filter((y) => y > 0).map((y) => Math.round(y * k)); return { num, par: Number(c.par) || null, yards: [...new Set(ys)] }; });
-  const merge = (now: DHole[], d: any): DHole[] => { const byRef = new Map(now.map((h) => [h.ref, h])); return toDraft(d.holes, true).map((h, i) => ({ ...h, uid: byRef.get(h.ref)?.uid || `a${Date.now()}_${i}`, marks: byRef.get(h.ref)?.marks || h.marks })); };
-  const proposed = (r: BuildResult, into: DHole[]): DHole[] => { const n = new Map(r.placed.map((p) => [p.ref, p])), t = Date.now(); return [...into.filter((h) => !n.has(h.ref)), ...r.placed.map((p): DHole => { const was = into.find((h) => h.ref === p.ref); return { uid: was?.uid || `b${t}_${p.ref}`, o: was?.o ?? null, ref: p.ref, par: null, line: p.line.map(llOf), tee: llOf(p.tee), greenC: llOf(p.greenC), green: null, tees: [], fairways: [], hazards: [], marks: [], teePts: {}, rough: [], none: [], prop: p.prop, built: true }; })].sort((x, y) => x.ref - y.ref); };
+  const merge = (now: DHole[], d: any): DHole[] => { const byRef = new Map(now.map((h) => [h.ref, h])); return toDraft(d.holes, true).map((h, i) => ({ ...h, uid: byRef.get(h.ref)?.uid || `a${Date.now()}_${i}`, marks: byRef.get(h.ref)?.marks || h.marks, ...(h.gps || !byRef.get(h.ref)?.gps ? {} : { gps: byRef.get(h.ref)!.gps }) })); };
+  const proposed = (r: BuildResult, into: DHole[]): DHole[] => { const n = new Map(r.placed.map((p) => [p.ref, p])), t = Date.now(); return [...into.filter((h) => !n.has(h.ref)), ...r.placed.map((p): DHole => { const was = into.find((h) => h.ref === p.ref), mine = !!was?.greenC && String(was.greenC) === String(llOf(p.greenC)); return { uid: was?.uid || `b${t}_${p.ref}`, o: was?.o ?? null, ref: p.ref, par: null, line: p.line.map(llOf), tee: llOf(p.tee), greenC: llOf(p.greenC), green: mine ? was!.green : null, tees: [], fairways: [], hazards: [], marks: mine ? was!.marks : [], teePts: mine ? was!.teePts : {}, rough: [], none: mine ? was!.none : [], ...(mine && gpsOf(was!) ? { gps: gpsOf(was!)! } : {}), prop: p.prop, built: true }; })].sort((x, y) => x.ref - y.ref); };
   const put = (next: DHole[], outline: Pt[][]) => { const seen = refOkRef.current; refOkRef.current = true; commit(next, outline, true); refOkRef.current = seen; };
   const build = async (only: number | null, o: { redo?: boolean; at?: { ref: number; green: Pt } } = {}) => {
     if (!view?.location) return; setBusy("fill"); setMsg(""); setFillRes(null); setReview(null);
@@ -519,6 +533,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
       if (d.ground && (anew || (only == null ? lacks.length : lacks.includes(only)))) {
         // choosing another place for one hole moves the other proposals with it; what a person has accepted stays
         const redo = o.at ? next.filter((h) => h.prop).map((h) => h.ref) : [...lacks, ...(anew && only != null ? [only] : [])]; made = await placeHolesSoon(d.ground, next as any, card0, { redo, ...(o.at ? { at: o.at } : {}) });
+        answers.current = made.answers && (only == null || o.at) ? made.answers : null;
         if (only != null && !o.at) made = { ...made, placed: made.placed.filter((p) => p.ref === only), open: made.open.filter((n) => n === only) };
         if (made.placed.length) { next = proposed(made, next); const f: any = await wf("mapfill", { holes: serDraft(next), only: null, keep }); if (f.ok) { const mine = new Set(made.placed.map((p) => p.ref)), full = merge(next, f); next = next.map((h) => (mine.has(h.ref) ? full.find((x) => x.ref === h.ref) || h : h)); } rows = [...rows, ...made.placed.map((p) => ({ ref: p.ref, hole: "added", added: {}, notDrawn: [] }))]; }
       }
@@ -532,8 +547,10 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const starts = useRef(!!link?.build), buildRef = useRef(build); buildRef.current = build;
   useEffect(() => { if (!starts.current || !view || busy || !view.location) return; starts.current = false; history.replaceState(null, "", location.hash.replace(/([?&])build=1&?/, "$1").replace(/[?&]$/, "")); void buildRef.current(null); }, [view, busy]);
   const open9 = [...holes].filter((h) => h.prop && !h.prop.sure).sort((x, y) => x.ref - y.ref);
-  // "Looks right": the hole is this administrator's now; the next one to look at opens by itself
-  const accept = (uid: string) => { const next = hist[hi].map((h) => (h.uid === uid ? { ...h, prop: null } : h)), me = next.find((h) => h.uid === uid)!; commit(next, undefined, true); const left = next.filter((h) => h.prop && !h.prop.sure).sort((x, y) => x.ref - y.ref), to = left.find((h) => h.ref > me.ref) || left[0]; setFillRes(null); if (to) openHole(to); else wholeCourse(); };
+  const askWhich = (l: DHole[]): DHole | undefined => { const n = askNext(answers.current, l.map((h) => h.ref)); return l.find((h) => h.ref === n) || l[0]; };
+  // "Looks right": the hole is this administrator's now. What it rules out makes other holes certain, and the next question is the one that settles most of the rest.
+  const accept = (uid: string) => { const me = hist[hi].find((h) => h.uid === uid)!, now = new Set(answers.current ? confirmed(answers.current, me.ref) : []), next = hist[hi].map((h) => (h.uid === uid ? { ...h, prop: null } : h.prop && !h.prop.sure && now.has(h.ref) ? { ...h, prop: { ...h.prop, sure: true } } : h)); commit(next, undefined, true);
+    const left = next.filter((h) => h.prop && !h.prop.sure).sort((x, y) => x.ref - y.ref), to = answers.current ? askWhich(left) : left.find((h) => h.ref > me.ref) || left[0]; setFillRes(null); if (to) openHole(to); else wholeCourse(); };
   const FILL_WORD: Record<string, [string, string]> = { green: ["green", "greens"], teebox: ["tee box", "tee boxes"], fairway: ["fairway", "fairways"], rough: ["rough area", "rough areas"], bunker: ["bunker", "bunkers"], water: ["water hazard", "water hazards"] };
   const fillText = (r: any): { got: string; not: string } => {
     const sum: Record<string, number> = {}, holes0 = r.rows.filter((x: any) => x.hole).length, lack: Record<string, number[]> = {}; for (const x of r.rows) { for (const [k, n] of Object.entries(x.added || {})) sum[k] = (sum[k] || 0) + Number(n); for (const k of x.notDrawn || []) (lack[k] ||= []).push(x.ref); }
@@ -899,7 +916,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
         <div className="mw-fill" data-testid="mw-fill" role="status">
           <span><b>{t.got}</b>{fillRes.choose && fillRes.only == null ? " Several courses or nines are drawn here: choose this one in the list." : ""}{t.not ? ` ${t.not}` : ""}</span>
           {fillRes.added && <button className="ghostbtn" onClick={() => { undo(); setFillRes(null); }}>Undo</button>}
-          {!cur && open9.length > 0 && <button className="primary" onClick={() => { setFillRes(null); openHole(open9[0]); }}>Check {open9.length} hole{open9.length > 1 ? "s" : ""}</button>}
+          {!cur && open9.length > 0 && <button className="primary" onClick={() => { setFillRes(null); openHole(askWhich(open9)!); }}>Check {open9.length} hole{open9.length > 1 ? "s" : ""}</button>}
           <button className="cda-icon" onClick={() => setFillRes(null)} aria-label="Close"><X size={18} /></button>
         </div>); })()}
       {cur?.prop && !fillRes?.made?.reason && (
@@ -911,10 +928,11 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
       {!cur && !fillRes && open9.length > 0 && (
         <div className="mw-fill mw-prop" data-testid="mw-props" role="status">
           <span><b>{open9.length} hole{open9.length > 1 ? "s" : ""} to check</b></span>
-          <button className="primary" onClick={() => openHole(open9[0])}>Check hole {open9[0].ref}</button>
+          <button className="primary" onClick={() => openHole(askWhich(open9)!)}>Check hole {askWhich(open9)!.ref}</button>
         </div>)}
             {(msg || placeMsg) && <p className="mw-msg" role="status">{msg || placeMsg}{msg && <button type="button" className="cda-icon sm" onClick={() => setMsg("")} aria-label="Close the message"><X size={14} /></button>}</p>}
             {busy === "load" && <div className="mw-wait"><span className="spin sm" /> Opening the map…</div>}
+            {cur && surveying && onPhone && mapOn && !cand && <button className="mw-tool go mw-here" disabled={here || !!busy || !!stale} onClick={() => void markHere()} data-testid="mw-here"><LocateFixed size={16} /> {here ? "Finding you…" : "I am standing on it"}</button>}
             <div className="mw-foot">
               {scale && <div className="mw-scale" style={{ width: Math.round(scale.px) }} data-testid="mw-scale">{scale.yds} yds · {Math.round(scale.yds / M2Y)} m</div>}
               <div className="mw-attr" data-testid="mw-attr">{layer !== "grid" && (imgState === "ok" || imgState === "loading" || imgState === "slow") ? `${LAYERS[layer].attr} · ` : ""}Map data © OpenStreetMap contributors</div>

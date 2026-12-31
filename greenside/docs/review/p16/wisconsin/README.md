@@ -50,13 +50,13 @@ In the app: Course Data Admin, Statewide Imports, Prepared scorecards. Each row 
 | 4 | Mee-Kwon Park | whole, no ratings | 18 holes, 6 yards |
 | 5 | The Glen | hole 5 is 4/5 for Sumac and Pine: the golfer picks | 9 holes, 45 yards: the map starts at the back tee |
 | 6 | Washington County | whole | 18 holes, 26 yards |
-| 7 | Mascoutin | whole, three nines | Scoring. No distances until a person links the nines |
+| 7 | Mascoutin | whole, three nines | 27 holes, once an administrator taps "Match all" (package 18) |
 | 8 | Majestic Oaks | whole | Scoring. No distances until a person corrects the map's numbers |
 
 These eight cards were read twice by software from the clubs' own documents, the second time without seeing the first: no difference. Hayward (18: par 4 or 5) and Brown County (2: par 5 or 4) wait for one answer each and are not in the import.
 A difference between card and map is mostly the tee: the map measures from one tee, the card from another.
 
-**Why Mascoutin and Majestic Oaks have no distances.** Mascoutin: 27 holes are drawn with numbers 1 to 9 three times and no nine named. By the ground, Red 1 and White 1 start and Red 9 and White 9 end at the clubhouse, and Blue lies on both sides of County A; that is a likely answer, not a proof.
+**Why Mascoutin and Majestic Oaks have no distances.** Mascoutin (settled since, package 18): OpenStreetMap names the three loops red, white and blue, and lengths and pars agree with the club's card on all 27 holes; one tap confirms them.
 Majestic Oaks: by length the map's 1 to 5 are the card's 10 to 14 and the other way round, but 9 and 18 fit neither way. A person settles both in the workspace, once. GS2 does not guess.
 
 **All 58 prepared courses**, added on a private copy, found by a golfer, a round started, and every hole opened in the real app (909 holes, Chromium, map data only, no phone):
@@ -71,7 +71,7 @@ Majestic Oaks: by length the map's 1 to 5 are the card's 10 to 14 and the other 
 | Hayward Golf Club | Not published: the par of one hole must be chosen |
 | Washington County Golf Course | Distances on all 18 holes, 26 yards from the card on average, 48 at most |
 | Brown County Golf Course | Not published: the par of one hole must be chosen |
-| Mascoutin Golf Club | Scoring on 18 holes; distances withheld, the map does not fit or is not finished |
+| Mascoutin Golf Club | Scoring on 18 holes; distances withheld until the three loops are matched (one tap since package 18) |
 | Majestic Oaks at Lake Lawn Resort | Scoring on 18 holes; distances withheld, the map does not fit or is not finished |
 | Bridges Golf Course | Distances on all 18 holes, 33 yards from the card on average, 75 at most |
 | Brighton Dale Links — White Birch | Distances on all 18 holes, 12 yards from the card on average, 42 at most |

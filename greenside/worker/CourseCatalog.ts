@@ -25,6 +25,7 @@ import { courseTodayDO, todayFor } from "./courseToday";
 import { opsFlushDO, opsHealthDO } from "./opsHealth"; // P12 final (H)
 import { outsideItsState } from "../src/lib/usStates"; // P15
 import { mcInit, mapCenterDO, mcApply, mcDirect, mcLog, buildReport, mcMetaSet, type McHost } from "./mapCenter"; // P12R3 — Mapping Center
+import { stillThere, surveyWords } from "../src/lib/surveyed"; // a point marked by standing on it
 
 // Great-circle distance in meters between two lat/lng points.
 function haversineM(la1: number, ln1: number, la2: number, ln2: number): number {
@@ -502,7 +503,7 @@ export class CourseCatalog implements DurableObject {
       }
       // `prop`: this hole was placed by GS2 (src/lib/courseSolver.ts) and nobody has looked at it yet. `sure`: the scorecard's distances leave no other place for it.
       let prop: any; if (h.prop != null) { const why = Array.isArray(h.prop.why) ? h.prop.why.filter((x: any) => typeof x === "string").slice(0, 6).map((x: string) => x.slice(0, 160)) : null, ol = h.prop.other == null ? undefined : pts(h.prop.other.line, 2, 60); if (!why || ol === null) return bad("prop"); prop = { sure: h.prop.sure === true, why, ...(ol ? { other: { line: ol, yards: Number.isFinite(Number(h.prop.other.yards)) ? Math.round(Number(h.prop.other.yards)) : null } } : {}) }; }
-      out.push({ ...(prop ? { prop } : {}), ...(prop || h.built === true ? { built: true } : {}), ref, o, par: Number.isFinite(Number(h.par)) && h.par != null ? Number(h.par) : null, tee, greenC, line, green, tees, fairways, ...(rough !== undefined ? { rough } : {}), hazards, marks, teePts, ...(h.none != null ? { none: [...new Set(h.none as string[])] } : {}) });
+      out.push({ ...(prop ? { prop } : {}), ...(prop || h.built === true ? { built: true } : {}), ref, o, par: Number.isFinite(Number(h.par)) && h.par != null ? Number(h.par) : null, tee, greenC, line, green, tees, fairways, ...(rough !== undefined ? { rough } : {}), hazards, marks, teePts, ...(h.none != null ? { none: [...new Set(h.none as string[])] } : {}), ...(((g) => (Object.keys(g).length ? { gps: g } : {}))(stillThere(h.gps, { tee, greenC, teePts }))) });
     }
     return { holes: out };
   }
@@ -546,6 +547,8 @@ export class CourseCatalog implements DurableObject {
         for (const [k, c] of Object.entries(d.teePts)) next[k] = curT[k] && J(r7(curT[k].c)) === J(c) ? curT[k] : { c, box: null, verified: true, src: "admin", at: Date.now() };
         changes.push({ ref, field: "tee-sets", to: Object.keys(next).length }); if (Object.keys(next).length) h.teeSets = next; else delete h.teeSets; touched = true;
       }
+      // a point marked by standing on it says so for as long as it is where it was taken
+      { const now = stillThere({ ...(h.gps || {}), ...(d.gps || {}) }, { tee: d.tee, greenC: d.greenC, teePts: d.teePts }), fresh = Object.fromEntries(Object.entries(now).filter(([k, v]) => h.gps?.[k]?.at !== v.at)); if (Object.keys(fresh).length) { changes.push({ ref, field: "surveyed", to: surveyWords(fresh) }); touched = true; } if (Object.keys(now).length) h.gps = now; else delete h.gps; }
       if (touched && d.built) h.built = true; // how it came: proposed by GS2 from the scorecard and the map, accepted by a person
       if (touched) { h.adminEdited = true; delete h.coverage; if (Array.isArray(h.tee) && Array.isArray(h.greenC)) h.teeToGreenYds = Math.round(haversineM(h.tee[0], h.tee[1], h.greenC[0], h.greenC[1]) * 1.09361); else delete h.teeToGreenYds; }
       holes.push(h);
