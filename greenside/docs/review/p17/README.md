@@ -78,6 +78,11 @@ With the owner's authorization Wisconsin would pass 100 published courses: 119 f
 The network of this work environment was opened by the owner, and all four states were read from here: `robots.txt` first, one request at a time, two seconds apart, a refusal ends the visit. Each club's state is kept in `tools/courses/state/crawl_memory.json.gz` (addresses, dates and fingerprints, no documents), so another machine goes on
 where this one stopped (`crawl.py --save / --load`). **GitHub Actions was not chosen:** the repository and its logs are public and the documents are the clubs'. Cost: none. About 700 collected documents, most of them in Michigan, Illinois and Minnesota, are not read yet; that work can be taken up at any time.
 
+## Tests of this version (automated, Chromium)
+
+287 server and logic suites, 167 running-app checks, accessibility 282, design 10,800, data engine 9 of 9, no new type error. Two of them failed in the first full run and were corrected, neither by weakening a check: a test's stand-in for the platform lacked a method the platform has, and in the course map a tap within 0.7 seconds of opening a hole
+could let the ground move by 25 pixels on a desktop (a fault of this phase, fixed; the assertions are as they were).
+
 ## What is not proven
 
 A person's comparison with the clubs' cards; Build Course used by an administrator on a real course, and the time it saves; anything on an iPhone; distances against a walked measurement; heights against a survey.
