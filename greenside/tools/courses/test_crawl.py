@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """crawl.py against websites made up here, on this machine. No outside request. Run: python3 tools/courses/test_crawl.py (needs beautifulsoup4)"""
-import gzip, json, subprocess, sys, tempfile, threading, time
+import gzip, json, os, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE)); sys.dont_write_bytecode = True
 import crawl
+crawl.LOCAL = True                    # the websites below live on this machine; test_rules() turns it off again for the addresses that must stay closed
 PASS = FAIL = 0
 def ok(c, m):
     global PASS, FAIL
@@ -64,4 +65,73 @@ with tempfile.TemporaryDirectory() as t:
     for i in range(3): s.q("UPDATE course SET next=0 WHERE id='osm_broken'"); s.q("UPDATE host SET at=0"); s, r = go("--only", "osm_broken")
     ok(r["broken"]["tries"] >= 3 and r["broken"]["next"] - crawl.now() > 6 * crawl.DAY, "a server that stays silent is asked weekly, not for ever"); setup(); W[(IP["broken"], "/robots.txt")] = (404, "text/plain", b""); s.q("UPDATE course SET next=0 WHERE id='osm_broken'"); s.q("UPDATE host SET at=0"); s, r = go("--only", "osm_broken"); ok(r["broken"]["state"] == "none-published" and r["broken"]["tries"] == 0, "and is read when it is back")
     (t / "sites.json").write_text(json.dumps({"osm_wrong": U("good")})); s, r = go("--sites", str(t / "sites.json"), "--only", "osm_wrong"); ok(r["wrong"]["said"] == "a person" and r["wrong"]["state"] == "not-confirmed", "another club's site given by mistake is noticed")
+# ---- robots.txt as the standard has it
+R = crawl.Robots("User-agent: *\nDisallow: /*.pdf$\nDisallow: /members/\nAllow: /members/scorecard\nDisallow: /*?print=\nCrawl-delay: 45\n\nUser-agent: GPTBot\nUser-agent: CCBot\nDisallow: /cards/\n"); B = "https://club.example"
+ok([R.ok(B + p) for p in ("/card.pdf", "/card.pdf?v=2", "/members/list", "/members/scorecard.jpg", "/a?print=1", "/cards/a.jpg", "/course", "/%63ard.pdf")] == [False, True, False, True, False, False, True, False], "wildcards, line ends, the longest rule, and what is closed to one AI reader by name"); ok(R.gap() == 45, f"the distance it asks for is not shortened: {R.gap()}")
+ok(crawl.Robots("").ok(B + "/x") and not crawl.Robots("User-agent: golf-course-survey\nDisallow: /").ok(B + "/x") and crawl.Robots("User-agent: *\nDisallow:\n").ok(B + "/x") and crawl.Robots("User-agent: a\nRequest-rate: 1/10\nUser-agent: *\nRequest-rate: 2/1m\n").gap() == 30, "no rules, our own name, an empty rule, and a rate")
+# ---- addresses
+def shut(u, exc=crawl.Down):
+    try: crawl.address(u); return False
+    except exc: return True
+crawl.LOCAL = False
+ok(all(map(shut, ("http://127.0.0.1/", "http://10.1.2.3/x", "http://[::1]/", "http://2130706433/", "http://0x7f000001/", "http://localhost/", "http://router/", "http://nas.local/", "http://metadata.google.internal/", "http://169.254.169.254/latest", "http://club.example:8080/", "http://a:b@club.com/", "file:///etc/passwd", "ftp://club.com/", "http://club.com:x/"))) and not shut("https://club.com/x") and not shut("http://club.com:80/"), "this machine, private networks, odd ports, passwords and other kinds of address are never opened")
+# ---- a wall, and a page that only has a contact form with a CAPTCHA of its own
+ok(all(crawl.wall(h, t) for h, t in (("<title>Just a moment...</title><script src=/cdn-cgi/challenge-platform/h/b/x>", "Just a moment..."), ("<div class=g-recaptcha>", "Please complete the check"), ("", "Attention Required! You have been blocked"))) and not any(crawl.wall(h, t) for h, t in (("<script src='https://www.google.com/recaptcha/api.js'></script>", "Oak Hollow Golf Course. Rates and tee times. " * 8), ("<div class=g-recaptcha>", "Contact us. " * 25 + "This site is protected by reCAPTCHA and the Google Privacy Policy and Terms of Service apply."))), "a block page is a wall; a club's page with a protected contact form is not")
+class Hosts:                                 # an address under the other usual name of a site that may be asked
+    def q(self, *a): return []
+got = []; n = crawl.Net(Hosts(), {"www.club.example", "other.example"}, 0, lambda q, **k: (got.append(q.full_url), (_ for _ in ()).throw(OSError("stop")))[1])
+for u in ("https://club.example/a", "https://www.other.example/b", "https://shop.club.example/c"):
+    try: n.raw(u)
+    except (crawl.Down, crawl.Barred) as e: got.append(type(e).__name__)
+ok(got == ["https://www.club.example/a", "Down", "https://other.example/b", "Down", "Barred"], f"club.example and www.club.example are one site; shop.club.example is not on the list: {got}")
+import http.client, socket, urllib.request
+real, proxies = socket.getaddrinfo, urllib.request.getproxies
+try:
+    urllib.request.getproxies = lambda: {}; res = {"rebind.example": "10.0.0.8", "mixed.example": "192.168.1.1"}; socket.getaddrinfo = lambda h, *a, **k: [(2, 1, 6, "", (x, 80)) for x in ([res[h]] if h == "rebind.example" else ["93.184.216.34", res[h]])]
+    said = []
+    for h in res:
+        try: crawl.dial(http.client.HTTPConnection(h, timeout=2)).connect(); said.append("open")
+        except OSError as e: said.append(str(e))
+    ok(said == ["the name leads to a private network"] * 2, f"a public name that leads inside is not connected to: {said}"); ok(crawl.public("93.184.216.34") and not any(map(crawl.public, ("127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.0.1", "169.254.1.1", "::1", "fc00::1", "fe80::1", "::ffff:10.0.0.1", "0.0.0.0", "100.64.0.1", "224.0.0.1"))), "what a public address is")
+finally: socket.getaddrinfo, urllib.request.getproxies = real, proxies; crawl.LOCAL = True
+ok(all(map(crawl.club_site, ("https://phoenix.com", "https://www.foxx.com/a", "https://golfwithus.com"))) and not any(map(crawl.club_site, ("https://x.com/a", "https://m.facebook.com/a", "https://www.google.com/maps", "https://www.tripadvisor.co.uk/x", "https://foo.golfnow.com"))), "a listing is known by its whole name, not by letters inside another one")
+# ---- the other ways of saying no
+def fresh(t, **k):
+    (t).mkdir(parents=True, exist_ok=True); s = crawl.Store(t); return s, crawl.Net(s, None, 0.02, None)
+def end(net, s, n, **c):
+    s.q("INSERT OR REPLACE INTO course(id,name,site,said,cands,place,twin) VALUES(?,?,?,?,?,?,0)", n, c.get("name", "Oak Hollow Golf Course"), U(n), "OpenStreetMap", json.dumps(c.get("cands", [{"url": U(n), "from": "OpenStreetMap"}])), json.dumps(c.get("place"))); return crawl.one(s, net, dict(s.q("SELECT * FROM course WHERE id=?", n)[0]), c.get("render", False))
+card = '<a href="/card.pdf">Scorecard</a>'; site = lambda n, body=card, **h: (put(n, "/", body=page("Oak Hollow Golf Course", body), **h), put(n, "/card.pdf", kind="application/pdf", body=PDF))
+with tempfile.TemporaryDirectory() as t:
+    t = Path(t); W.clear(); s, net = fresh(t / "a")
+    site("good", card + '<meta name="robots" content="noai, noimageai">'); a = end(net, s, "good"); site("refuse", tdm_reservation="1"); b = end(net, s, "refuse"); site("wall", card + '<a href="/terms-of-use">Terms</a>'); put("wall", "/terms-of-use", body=page("Terms", "<p>You may read these pages. You agree not to use any robot, spider or other automated means to access the Site for any purpose. Enjoy.</p>")); c = end(net, s, "wall")
+    site("ai", card + '<a href="/terms">Terms of use</a>'); put("ai", "/terms", body=page("Terms", "<p>Tee times are not refundable. Automated sprinklers may start without notice.</p>")); d = end(net, s, "ai"); put("broken", "/", body=b"<html><title>Members</title><form><input type='password'></form></html>"); e = end(net, s, "broken")
+    ok([x[0] for x in (a, b, c, d, e)] == ["needs-permission", "needs-permission", "needs-permission", "collected", "needs-permission"] and "robot, spider" in c[1] and "login" in e[1], f"a noai mark, a rights reservation, terms that forbid robots, ordinary terms, a login: {[a, b, c, d, e]}")
+    ok(not s.q("SELECT * FROM doc WHERE course IN ('good','refuse','wall','broken')"), "nothing was taken from the four that said no")
+    site("none", card + '<a href="/course">The course</a>'); put("none", "/card.pdf", 429, Retry_After="7200"); asked.clear(); x = end(net, s, "none"); n1 = len(asked); s2, net2 = crawl.Store(t / "a"), None; net2 = crawl.Net(s2, None, 0.02, None); y = end(net2, s2, "none"); ok(x[0] == y[0] == "needs-permission" and len(asked) == n1 and [q[2] for q in asked][-1] == "/card.pdf", f"told to come back later, it stops at once, and a new run does not ask either: {x}, {y}")
+    put("slow", "/robots.txt", kind="text/plain", body=b"User-agent: *\nCrawl-delay: 600\n"); site("slow"); asked.clear(); z = end(net, s, "slow"); ok(z[0] == "needs-permission" and len(asked) == 1, f"ten minutes between requests: left alone ({z})")
+    put("late", "/", 302, Location="http://169.254.169.254/latest/meta-data"); crawl_local = crawl.LOCAL; seen = []; real_open = net.open; net.open = lambda q, **k: (seen.append(q.full_url), real_open(q, **k))[1]
+    def strict(u, was=crawl.address):
+        crawl.LOCAL = "127.0.0." in u
+        try: return was(u)
+        finally: crawl.LOCAL = True
+    was = crawl.address; crawl.address = strict; w = end(net, s, "late"); crawl.address = was; net.open = real_open; ok(w[0] == "unavailable" and not any("169.254" in u for u in seen), f"a redirect to a private address is not followed: {w}")
+    put("table", "/", body=page("Oak Hollow Golf Course", card)); put("table", "/card.pdf", kind="application/pdf", body=PDF, Content_Length="30000000"); v = crawl.BIG; crawl.BIG = 5000; put("table", "/card.pdf", kind="application/pdf", body=PDF + b"x" * 9000); q = end(net, s, "table"); crawl.BIG = v; ok(q[0] == "unavailable" and "larger than" in q[1], f"a document that is too large is not kept: {q}")
+    # which club is it
+    W.clear(); s, net = fresh(t / "b"); pl = {"phone": "+1 715-555-0142", "town": "Millbrook", "postcode": "54000", "street": "12 County Road A"}; found = lambda n: [{"url": U(n), "from": "Overture Maps"}]
+    put("good", "/", body=page("Oak Hollow Golf Course", card + "<p>Millbrook, Ohio</p>")); put("good", "/card.pdf", kind="application/pdf", body=PDF); put("wrong", "/", body=page("Oak Hollow Golf Course", card + "<p>Elsewhere, Texas</p>")); put("none", "/", body=page("The Hollow at Millbrook", card + "<p>Call (715) 555-0142</p>")); put("none", "/card.pdf", kind="application/pdf", body=PDF)
+    put("table", "/", body=page("Oak Hollow", card + '<a href="/contact">Contact us</a>')); put("table", "/contact", body=page("Contact", "<p>12 County Rd A, Millbrook</p>")); put("table", "/card.pdf", kind="application/pdf", body=PDF)
+    g = {n: end(net, s, n, cands=found(n), place=pl) for n in ("good", "wrong", "none", "table")}; pr = {r["id"]: r["proof"] for r in s.q("SELECT * FROM course")}
+    ok({k: v[0] for k, v in g.items()} == {"good": "collected", "wrong": "not-confirmed", "none": "collected", "table": "collected"} and "town" in pr["good"] and pr["none"] == "phone" and "street" in pr["table"], f"an address from a directory needs the place as well: a namesake elsewhere is refused, a new name with the club's telephone is accepted, the contact page is read ({g}, {pr})")
+    h = end(net, s, "moved", cands=[{"url": "https://www.facebook.com/oak", "from": "OpenStreetMap"}, {"url": U("wrong"), "from": "Overture Maps"}, {"url": U("good"), "from": "Overture Maps"}], place=pl); m = s.q("SELECT * FROM course WHERE id='moved'")[0]; ok(h[0] == "collected" and m["site"] == U("good") and m["said"] == "Overture Maps", f"the next address is tried when one is not the club: {h}")
+    # ---- the browser has no way out of its own
+    try: import playwright; browser = True
+    except ImportError: browser = False
+    if browser:
+        W.clear(); s, net = fresh(t / "c"); js = f"""<html><head><title>x</title></head><body><script src="/app.js"></script><script src="{U('refuse', '/other.js')}"></script><img src="{U('wall', '/pixel.gif')}"><iframe src="{U('wall', '/frame')}"></iframe>{'<!-- pad -->' * 250}</body></html>""".encode()
+        put("good", "/robots.txt", kind="text/plain", body=b"User-agent: *\nDisallow: /private\n"); put("good", "/", body=js); put("good", "/app.js", kind="text/javascript", body=f"""fetch('/data.json').then(r=>r.json()).then(d=>{{document.title=d.t;document.body.insertAdjacentHTML('beforeend','<h1>'+d.t+'</h1><p>Golf and tee times. {'word ' * 100}</p><a href="/card.pdf">Scorecard</a>')}});fetch('/private/x');fetch('/post',{{method:'POST'}});new WebSocket('ws://{IP['wall']}:{P}/s');navigator.sendBeacon('{U('wall', '/beacon')}')""".encode()); put("good", "/data.json", kind="application/json", body=b'{"t":"Oak Hollow Golf Course"}'); put("good", "/card.pdf", kind="application/pdf", body=PDF); put("refuse", "/robots.txt", kind="text/plain", body=b"User-agent: *\nDisallow: /\n"); put("refuse", "/other.js", kind="text/javascript", body=b"1")
+        asked.clear(); r = end(net, s, "good", render=True); by = [(n, p, ua) for _, h, p, ua, _x in asked for n in IP if IP[n] == h]; paths = {(n, p) for n, p, _ in by}
+        ok(r[0] == "collected" and ("good", "/data.json") in paths, f"a page that is empty without its scripts is read ({r})"); ok(paths == {("good", "/robots.txt"), ("good", "/"), ("good", "/app.js"), ("good", "/data.json"), ("good", "/card.pdf"), ("refuse", "/robots.txt")} and all(u == crawl.AGENT for *_, u in by), f"and nothing else is asked: no closed folder, no script of a site that says no, no picture, frame, post, beacon or socket ({sorted(paths)})")
+        ok(len(s.q("SELECT * FROM log")) == len(asked), "every request of the browser is in the log")
+    elif os.environ.get("NEED_BROWSER"): ok(False, "the browser part has to run here, and Playwright is missing")
+    else: print("  (no Playwright here: the browser part was not run)")
 print(f"crawl: {PASS} passed, {FAIL} failed"); sys.exit(1 if FAIL else 0)
