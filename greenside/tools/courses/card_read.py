@@ -16,9 +16,11 @@ Every row carries: kind, label, values, printed out/in/total, `from` (document, 
   agreed      A and B read the same digits                adds-up     one method, and the printed totals (or 1-18, each once) confirm it
   one-method  read once, nothing to check it with         conflict    A and B differ, or the sum is not the printed total: a person looks
 """
-import argparse, gzip, hashlib, io, json, math, re, sqlite3, statistics as st, subprocess, sys, tempfile
+import argparse, gzip, hashlib, io, json, math, re, sqlite3, statistics as st, subprocess, sys, tempfile, time
 from collections import defaultdict
+from email.utils import parsedate_to_datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 NUM = re.compile(r"^\d{1,4}$"); RATE = re.compile(r"(\d{2}\.\d)\s*(?:/|\||-|\s)\s*(\d{2,3})(?!\d|\.)")
 HCP = re.compile(r"h(?:an)?d?i?c?a?p|hcp|hdcp|hdc\b|index|\bs\.?i\.?\b", re.I); PAR = re.compile(r"\bpar\b", re.I); HOLE = re.compile(r"\bholes?\b|\bno\.?\b|#", re.I)
@@ -203,7 +205,13 @@ def heads_by_sum(ls, have):
     return out
 
 
-def all_heads(ls): h = heads(ls); return h + heads_by_sum(ls, h)
+def all_heads(ls):
+    """Every header of the page. A nine whose numbers nobody could read, beside one whose numbers were read, is the other half of the same card."""
+    h = heads(ls); more = heads_by_sum(ls, h)
+    for b in more:
+        a = max((a for a in h if a["y"] <= b["y"] + 2 and b["y"] - a["y"] < 1.2 * a["step"] and max(a["col"].values()) < b["left"]), key=lambda a: max(a["col"].values()), default=None)
+        if a and not b.get("next"): b.update(y=a["y"], next=True); b["from"] = max([*a["col"].values(), *(x for x in a["sums"].values() if x < b["left"])]) + a["step"] * 0.4
+    return sorted(h + more, key=lambda x: (x["y"], x["left"]))
 
 
 def table(ws, ask=None, hs=None):
@@ -398,20 +406,51 @@ def against_map(rows, holes):
     return out
 
 
-def one_course(docs, holes=None):
-    """docs: [(bytes, kind, name, sha)]. The document with the most confirmed rows is the card; the others are kept beside it to compare."""
+COMMON = set("golf course courses club country park municipal county city the of at and resort links center centre public scorecard score card map gc cc hills ridge springs creek lake river".split())
+words_of = lambda s: set(re.findall(r"[a-z0-9]{3,}", s.lower())) - COMMON
+
+
+def whose(text, own, others):
+    """A site with several courses links to all their cards from every page. The name of another of its courses that the words of a document give, and not
+    this course's name: that document is the other one's. None when nothing says so."""
+    t = words_of(re.sub(r"([a-z])([A-Z])", r"\1 \2", text)); mine = words_of(own)
+    if mine & t: return None
+    return next((o for o in others if (words_of(o) - mine) & t), None)
+
+
+def disagree(a, b):
+    """What two documents of one club say differently. Only rows that are sure on both sides count: a bad picture is not another card."""
+    out = []; sure = lambda d, k: [r for r in d["rows"] if r["kind"] == k and r["sure"] in ("agreed", "adds-up") and None not in r["values"]]
+    for k, much in (("par", 1), ("yards", 4)):
+        for y in sure(b, k):
+            m = [x for x in sure(a, k) if x["holes"] == y["holes"]]
+            if not m: continue
+            n, x = min(((sum(p != q for p, q in zip(x["values"], y["values"])), x) for x in m), key=lambda z: z[0]); half = len(y["values"]) // 2
+            if n < much: continue
+            if half == 9 and any(z["values"][9:] + z["values"][:9] == y["values"] for z in m): out.append(f"{k}: the two nines are the other way round"); break
+            if k == "par" or n <= half: out.append(f"{k} \"{y['label']}\": " + ", ".join(f"hole {h} {p} and {q}" for h, p, q in list(zip(x["holes"], x["values"], y["values"])) if p != q))
+    return list(dict.fromkeys(out))
+
+
+def one_course(docs, holes=None, own="", others=()):
+    """docs: [(bytes, kind, name, sha[, {words, dated}])]. The document with the most confirmed rows is the card, the newest first among those read about as
+    well; the others are compared with it, and what they say differently is for a person. A document of another course of the same site is never read."""
+    not_ours = [(d[2], o) for d in docs if len(d) > 4 and (o := whose(f"{d[2]} {d[4].get('words') or ''}", own, others))]; docs = [d for d in docs if d[2] not in {u for u, _ in not_ours}]; dated = {d[2]: d[4].get("dated") for d in docs if len(d) > 4}; docs = [d[:4] for d in docs]
     got = []
     for data, kind, name, sha in docs:
         try: got.append((name, read_doc(data, kind, name, sha)))
         except Exception as e: got.append((name, {"rows": [], "unplaced": [], "ratings": [], "methods": [], "error": f"{type(e).__name__}: {str(e)[:160]}"}))
-    weight = lambda d: sum({"agreed": 3, "adds-up": 2, "one-method": 1}.get(r["sure"], 0) * len(r["values"]) for r in d["rows"]); got.sort(key=lambda x: -weight(x[1])); name, d = got[0] if got else ("", {"rows": [], "ratings": []}); rows = d["rows"]
+    weight = lambda d: sum({"agreed": 3, "adds-up": 2, "one-method": 1}.get(r["sure"], 0) * len(r["values"]) for r in d["rows"]); got.sort(key=lambda x: -weight(x[1])); top = weight(got[0][1]) if got else 0; got.sort(key=lambda x: (weight(x[1]) < top * 0.7, -(dated.get(x[0]) or 0) if weight(x[1]) >= top * 0.7 else 0, -weight(x[1]))); name, d = got[0] if got else ("", {"rows": [], "ratings": []}); rows = d["rows"]
     k = lambda t: [r for r in rows if r["kind"] == t]; todo = []
     if not k("yards"): todo.append("no yardage row could be read")
     if not k("par"): todo.append("no par row could be read")
     if not k("handicap"): todo.append("no stroke index row could be read")
     todo += [f"{r['kind']} \"{r['label']}\": {json.dumps(r.get('why') or r['sure'])}" for r in rows if r["sure"] in ("conflict", "one-method")]
     if not d.get("ratings"): todo.append("no rating was found")
-    return {**({"error": d["error"]} if d.get("error") else {}), "status": "nothing-read" if not rows else "review" if todo else "ready-for-review", "document": name, "rows": rows, "ratings": d.get("ratings", []), "todo": todo, **({"map": against_map(rows, holes)} if holes and rows else {}), "others": [{"document": n, "rows": len(x["rows"]), **({"error": x["error"]} if "error" in x else {})} for n, x in got[1:]]}
+    if holes and rows and max(max(r["holes"]) for r in rows) < max(h["num"] for h in holes): todo.append(f"the map has {len(holes)} holes, {max(len(r['holes']) for r in rows)} were read")
+    day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(dated[n])) if dated.get(n) else "no date"; other = {n: disagree(d, x) for n, x in got[1:]}
+    todo += [f"another card of the club's ({day(n)}, this one {day(name)}) says otherwise: {'; '.join(w)[:400]}" for n, w in other.items() if w]
+    return {**({"error": d["error"]} if d.get("error") else {}), "status": "nothing-read" if not rows else "review" if todo else "ready-for-review", "document": name, **({"dated": day(name)} if dated.get(name) else {}), "rows": rows, "ratings": d.get("ratings", []), "todo": todo, **({"map": against_map(rows, holes)} if holes and rows else {}), "others": [{"document": n, "rows": len(x["rows"]), **({"differs": other[n]} if other[n] else {}), **({"error": x["error"]} if "error" in x else {})} for n, x in got[1:]] + [{"document": u, "of": o} for u, o in not_ours]}
 
 
 def kind_file(p, data): return "pdf" if data[:4] == b"%PDF" else "html" if b"<" in data[:200] and (b"<html" in data[:4000].lower() or b"<table" in data.lower()) else "image"
@@ -426,13 +465,17 @@ def main():
     maps = {}
     if o.maps:
         for l in gzip.open(o.maps, "rt"):
-            if l.strip(): m = json.loads(l); maps[m["id"]] = [{"num": int(h.get("ref") or h.get("num") or 0), "par": h.get("par"), "yards": round(h["len"] * 1.09361) if h.get("len") else None} for h in m["map"]["holes"]]
+            if l.strip(): m = json.loads(l); maps[m["id"]] = [{"num": int(h.get("ref") or h.get("num") or 0), "par": h.get("par"), "yards": h.get("teeToGreenYds")} for h in m["map"]["holes"]]
     db = sqlite3.connect(o.crawl / "crawl.sqlite"); by = defaultdict(list); o.out.mkdir(parents=True, exist_ok=True); only = set(filter(None, o.only.split(",")))
-    for c, u, s, k in db.execute("SELECT course,url,sha,kind FROM doc WHERE gone IS NULL ORDER BY course,url"): by[c].append((u, s, k))
+    when = lambda m: (lambda t: int(t.timestamp()) if t else None)(parsedate_to_datetime(m)) if m else None; host = lambda u: urlparse(u or "").netloc.lower().removeprefix("www.")
+    for c, u, s, k, w, m in db.execute("SELECT course,doc.url,doc.sha,doc.kind,words,modified FROM doc LEFT JOIN page USING(url) WHERE gone IS NULL ORDER BY course,doc.url"): by[c].append((u, s, k, w, when(m)))
+    sites = defaultdict(list); names = {}
+    for c, n, u in db.execute("SELECT id,name,site FROM course"): names[c] = n or ""; sites[host(u)].append(c)
+    near = {c: [names[x] for x in g if x != c] for h, g in sites.items() if h for c in g}
     def go(c):
-        f = o.out / f"{c}.json"; mark = hashlib.sha1((Path(__file__).read_text() + json.dumps(by[c])).encode()).hexdigest()[:12]
+        f = o.out / f"{c}.json"; mark = hashlib.sha1((Path(__file__).read_text() + json.dumps([by[c], near.get(c)])).encode()).hexdigest()[:12]
         if f.exists() and json.loads(f.read_text()).get("mark") == mark: return c, "same"          # the same documents, the same reader
-        r = one_course([((o.crawl / "docs" / s).read_bytes(), k, u, s) for u, s, k in by[c]], maps.get(c)); f.write_text(json.dumps({"id": c, "mark": mark, **r}, ensure_ascii=False)); return c, r["status"]
+        r = one_course([((o.crawl / "docs" / s).read_bytes(), k, u, s, {"words": w, "dated": t}) for u, s, k, w, t in by[c]], maps.get(c), names.get(c, ""), near.get(c, [])); f.write_text(json.dumps({"id": c, "mark": mark, **r}, ensure_ascii=False)); return c, r["status"]
     with ThreadPoolExecutor(o.jobs) as ex:
         for c, s in ex.map(go, [c for c in by if not only or c in only]): print(c, s, flush=True)
     return 0

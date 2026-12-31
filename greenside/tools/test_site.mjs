@@ -49,21 +49,21 @@ export function stamp(html, manifest, { sha = "unknown", links = {} } = {}) {
 export const seedable = (url) => { try { const u = new URL(url); return (u.protocol === "https:" && new RegExp(`^${TEST_WORKER}\\.[a-z0-9-]+\\.workers\\.dev$`).test(u.hostname)) || (u.protocol === "http:" && u.hostname === "127.0.0.1"); } catch { return false; } };
 const J = (p) => JSON.parse(readFileSync(join(ROOT, p), "utf8"));
 const centre = (osm) => { const p = []; for (const e of osm.elements) { if (e.type === "node" && e.lat != null) p.push([e.lat, e.lon]); else for (const g of e.geometry || []) p.push([g.lat, g.lon]); } return { lat: p.reduce((a, x) => a + x[0], 0) / p.length, lng: p.reduce((a, x) => a + x[1], 0) / p.length }; };
-/** The two rounds whose cards bank the two courses (a casual round banks its card, exactly as a golfer's does). */
+/** The two practice courses, as a golfer's round at each would send them. A round adds no course to GS2: they are put on record first (`put`). */
 export function seedRounds() {
   const card = J("worker/fixtures/corpus_p12/p12_legend_merrill_hills_card.json");
   const tees = card.tees.map((t) => ({ name: t.name, rating: t.rating, slope: t.slope, holes: t.yards.slice(0, 18).map((y, i) => ({ num: i + 1, par: card.rows[t.parRow][i], si: card.rows[t.siRow][i], yards: y })) }));
   const body = (name, where, osm) => ({ name: "Course setup", courseName: name, courseWhere: where, ...centre(J(osm)), players: [{ name: "Setup" }], formats: { gross: true }, course: tees[0].holes, tees, teeName: tees[0].name });
   return [body("Test Map Verified", "Test site, WI", "worker/fixtures/osm/legend_merrill_hills.json"), body("Test Map Withheld", "Test site, WI", "worker/fixtures/osm/same_name_timber_ridge_minocqua_wi.json")];
 }
-export async function seed(url, f = fetch) {
+export async function seed(url, f = fetch, put = null) {
   if (!seedable(url)) throw new Error(`refused: ${url} is not the test site`);
   const base = url.replace(/\/$/, ""), out = [];
   for (const r of seedRounds()) {
     const find = async () => ((await (await f(`${base}/api/courses/search?q=${encodeURIComponent(r.courseName)}`)).json()).courses || []).find((c) => c.name === r.courseName);
     if (await find()) { out.push({ name: r.courseName, did: "already there" }); continue; }
-    const res = await f(`${base}/api/round`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(r) });
-    if (!res.ok) throw new Error(`${r.courseName}: ${res.status} ${(await res.text()).slice(0, 200)}`);
+    if (!put) throw new Error(`${r.courseName}: add this practice course in the test site's own Course Data Admin, then run this again`);
+    await put(r);
     if (!(await find())) throw new Error(`${r.courseName}: the course was not saved`);
     out.push({ name: r.courseName, did: "added" });
   }

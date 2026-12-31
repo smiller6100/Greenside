@@ -18,6 +18,7 @@ import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import { blockProductionAll } from "./p12_netguard.mjs";
 import { freePort } from "./free_port.mjs";
+import { seedCourse } from "../worker/_seed.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.P11T_PORT), DO = (c) => ({ className: c, useSQLite: true });
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
@@ -35,16 +36,17 @@ const MORE = ["legend_merrillhills_2026.json", "legend_bristlecone_2026.json", "
 const TEES = OFF.tees.map(teeCard);
 const BLUE = TEES.find((t) => t.name === "Blue"), RED = TEES.find((t) => t.name === "Red"), BLACK = TEES.find((t) => t.name === "Black");
 
-// Seed the catalog through the REAL round-creation path (exactly how a card reaches the catalog in production).
+// The shared cards are on record first: a golfer's round never puts one there.
+const seed = (b) => seedCourse(mf, { name: b.courseName, where: b.courseWhere, lat: b.lat, lng: b.lng, holes: b.course, tees: b.tees, defaultTee: b.teeName });
 const api = (p, b) => mf.dispatchFetch(`http://127.0.0.1:${PORT}${p}`, { method: b ? "POST" : "GET", headers: { "content-type": "application/json" }, body: b ? JSON.stringify(b) : undefined });
-await api("/api/round", { name: "seed", courseName: OFF.course, courseWhere: OFF.where, lat: 43.0066, lng: -88.3545, course: BLUE.holes, tees: TEES, teeName: "Blue", players: [{ name: "Seed" }], formats: { gross: true } });
+await seed({ name: "seed", courseName: OFF.course, courseWhere: OFF.where, lat: 43.0066, lng: -88.3545, course: BLUE.holes, tees: TEES, teeName: "Blue", players: [{ name: "Seed" }], formats: { gross: true } });
 const L18 = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: [4,4,3,5,4,4,3,5,4, 5,4,3,4,4,5,3,4,4][i], si: [7,3,15,1,11,9,17,5,13, 8,4,16,2,12,10,18,6,14][i], yards: 360 + i }));
 const L9 = Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: [3,3,4,3,3,4,3,3,3][i], si: [5,9,1,7,3,2,8,6,4][i], yards: 130 + i * 10 }));
-await api("/api/round", { name: "seed2", courseName: "Twin Pines Golf Club", courseWhere: "Twin, WI", lat: 44.2, lng: -89.1, course: L18,
+await seed({ name: "seed2", courseName: "Twin Pines Golf Club", courseWhere: "Twin, WI", lat: 44.2, lng: -89.1, course: L18,
   tees: [{ name: "Championship · Blue", holes: L18 }, { name: "Par-3 Short · Gold", holes: L9 }], teeName: "Championship · Blue", players: [{ name: "Seed" }], formats: { gross: true } });
 
 for (const C of MORE) { const T = C.tees.map(teeCardOf(C)); const def = T.find((t) => t.name === "Blue");
-  await api("/api/round", { name: "seed", courseName: C.course, courseWhere: C.where, lat: null, lng: null, course: def.holes, tees: T, teeName: "Blue", players: [{ name: "Seed" }], formats: { gross: true } }); }
+  await seed({ name: "seed", courseName: C.course, courseWhere: C.where, lat: null, lng: null, course: def.holes, tees: T, teeName: "Blue", players: [{ name: "Seed" }], formats: { gross: true } }); }
 const created = [];
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon" };
 const server = createServer(async (req, res) => {

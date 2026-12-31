@@ -1,6 +1,7 @@
 // The test site: proves it cannot be the live site, that marking a build leaves the app's own scripts alone, and that seeding gives the
 // owner the two courses checklist steps 3 and 4 need (real worker in miniflare, real OpenStreetMap data (c) OpenStreetMap
 // contributors, ODbL, the official Legend cards). Nothing here reaches Cloudflare.
+import { seedCourse } from "./_seed.mjs";
 import { readFileSync } from "node:fs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { configProblems, jsonc, stamp, seed, seedable, seedRounds, TEST_URL } from "../tools/test_site.mjs";
@@ -51,6 +52,7 @@ let twice = false; try { stamp(S.html, S.manifest); } catch { twice = true; } ok
 for (const u of ["https://greensidestrokes.com", "https://www.greensidestrokes.com", "https://greenside.smiller6100.workers.dev", "https://greenside-test.evil.com", "https://greenside-test.x.workers.dev.evil.com", "http://greenside-test.x.workers.dev", "", "nope"]) ok(!seedable(u), `seeding refuses "${u}"`);
 ok(seedable("https://greenside-test.smiller6100.workers.dev"), "seeding accepts the test Worker's address");
 let hit = 0, threw = false; try { await seed("https://greensidestrokes.com", async () => { hit++; return new Response("{}"); }); } catch { threw = true; } ok(threw && hit === 0, "refused before any request is made");
+{ let said = ""; try { await seed("http://127.0.0.1:1", async () => Response.json({ courses: [] })); } catch (e) { said = e.message; } ok(/Course Data Admin/.test(said), "a missing practice course is asked of an administrator: a round cannot add one"); }
 threw = false; try { client("https://greensidestrokes.com", "a-long-test-password"); } catch { threw = true; } ok(threw, "and so do the practice accounts and events");
 
 const DO = (c) => ({ className: c, useSQLite: true }), [A, B] = seedRounds();
@@ -61,8 +63,8 @@ const mf = new Miniflare({ modules: true, scriptPath: "worker_bundle.mjs", compa
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 const base = "http://127.0.0.1:8799", f = (u, o = {}) => mf.dispatchFetch(u, { ...o, headers: { ...(o.headers || {}), "cf-connecting-ip": "10.0.0.9" } });
 try {
-  const first = await seed(base, f); ok(first.map((x) => x.did).join() === "added,added", `both courses are added (${JSON.stringify(first)})`);
-  ok((await seed(base, f)).map((x) => x.did).join() === "already there,already there", "a second publish adds nothing");
+  const first = await seed(base, f, (r) => seedCourse(mf, { name: r.courseName, where: r.courseWhere, lat: r.lat, lng: r.lng, holes: r.course, tees: r.tees, defaultTee: r.teeName })); ok(first.map((x) => x.did).join() === "added,added", `both courses are added (${JSON.stringify(first)})`);
+  ok((await seed(base, f, (r) => seedCourse(mf, { name: r.courseName, where: r.courseWhere, lat: r.lat, lng: r.lng, holes: r.course, tees: r.tees, defaultTee: r.teeName }))).map((x) => x.did).join() === "already there,already there", "a second publish adds nothing");
   const course = async (r) => (await (await f(`${base}/api/courses/search?q=${encodeURIComponent(r.courseName)}`)).json()).courses.find((c) => c.name === r.courseName);
   // asked exactly as the hole view asks: with the card of the round being played (src/components/hole/useHoleGeometry.ts)
   const map = async (r) => { const c = await course(r); return (await f(`${base}/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lat: r.lat, lng: r.lng, holes: 18, hv: 1, course: r.courseName, courseId: c.id, layout: null, card: r.course.map((h) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }) })).json(); };
