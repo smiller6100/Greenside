@@ -8,7 +8,7 @@ input and writes no course from it. (c) OpenStreetMap contributors, ODbL 1.0.
 """
 import argparse, json, sqlite3, sys
 from pathlib import Path
-KEEP = ("id", "name", "lat", "lng", "half", "st", "holes", "drawn", "whole", "geo", "code", "why", "held", "at", "twice", "web", "mark")
+KEEP = ("id", "name", "lat", "lng", "half", "st", "holes", "drawn", "whole", "geo", "code", "why", "held", "at", "twice", "web", "mark", "nine", "lack")
 # The seven answers about a club's website, kept apart. Anything else: nobody has asked yet.
 SITE = {"collected": "card", "none-published": "none", "needs-permission": "closed", "not-confirmed": "unsure", "not-allowed-here": "env", "unavailable": "down", "no-website": "nosite"}
 KNOWN = {"found": "env", "conflict": "unsure", "not-discovered": "nosite"}                                          # what discover.py says, where the crawler has not been

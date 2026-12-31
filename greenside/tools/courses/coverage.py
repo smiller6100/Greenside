@@ -5,7 +5,7 @@
 
   listed        the facilities of the state's list (OpenStreetMap)
   courses       listed, less a second drawing of the same facility and less what a person found to be closed for good or no golf course
-  map           every hole drawn (complete), some, or none
+  map           every hole drawn (complete), some, or none. Nine whole holes of a course that does not say its number are complete when its own scorecard has nine
   card          read twice from the club's own document and equal, nothing held; once; held for a person; read by software only (a draft, never counted as done)
   both          a complete map AND a card read twice: what counts towards 75% and 100%. `fits`: of those, the map measures every hole as the card prints it
 Nothing here says that a course is published, or that a person compared it: that is the administrators' work, and is counted in GS2. Standard library only."""
@@ -17,13 +17,15 @@ rd = lambda p, d: json.loads(p.read_text()) if p.exists() else d
 def count(rows, cards, auto=(), out=()):
     """One state: rows of the list, prepared cards (a later one replaces an earlier one of the same course), software's drafts, and ids that are no course."""
     C = {c["id"]: c for c in cards}; A = {c["id"] for c in auto} - set(C); seen, n = set(), dict.fromkeys(("listed", "twice", "gone", "courses", "map", "some", "nomap", "card", "once", "held", "draft", "both", "fits", "maponly", "cardonly"), 0)
+    nine = lambda c: len(c.get("layouts") or []) == 1 and all(len(t["yards"].split()) == 9 for t in c["layouts"][0]["tees"])
+    whole = lambda r, c: r.get("geo") == "complete" or bool(r.get("nine") and c and c.get("second") and not c.get("hold") and nine(c))
     good = lambda r: (r["id"].removeprefix("osm_") in C) * 2 + (r.get("geo") == "complete")
     for r in sorted(rows, key=good, reverse=True):                                                   # (of two drawings of one facility, the one that has the most counts)
         i = r["id"].removeprefix("osm_"); n["listed"] += 1
         if r["id"] in out or i in out: n["gone"] += 1; continue
         if r.get("twice") in seen: n["twice"] += 1; continue                                      # (two drawings name each other: the first one met stands)
-        seen.add(r["id"]); n["courses"] += 1; g = r.get("geo"); m = g == "complete"; n["map" if m else "some" if g in ("partial", "layouts") else "nomap"] += 1
-        c = C.get(i); done = bool(c and c.get("second") and not c.get("hold"))
+        seen.add(r["id"]); n["courses"] += 1; g = r.get("geo"); c = C.get(i); m = whole(r, c); n["map" if m else "some" if g in ("partial", "layouts") else "nomap"] += 1
+        done = bool(c and c.get("second") and not c.get("hold"))
         if c: n["held" if c.get("hold") else "card" if done else "once"] += 1
         elif i in A: n["draft"] += 1
         n["both"] += m and done; n["maponly"] += m and not done; n["cardonly"] += done and not m; f = (c or {}).get("fits"); n["fits"] += bool(m and done and f and f[0] == f[1])

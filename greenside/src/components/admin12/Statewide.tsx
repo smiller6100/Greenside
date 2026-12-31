@@ -9,9 +9,9 @@ import { SITE_SAY, STEPS, toSettle } from "../../lib/statewide";
 import Prepared from "./Prepared";
 import { preparedData } from "./preparedData";
 // The numbers are the list's filters: each opens the courses it counts. What is left of the work, by kind, stands beside them.
-const LEFT: [string, string, (r: any) => any][] = [["next", "To finish", toFinish], ["part", "Needs mapping", (r) => r.st === "done" && r.geo !== "complete" && !r.map], ["failed", "Map not read", (r) => r.st === "failed"]], PICK: [string, string, (r: any) => any][] = [...LEFT, ...STEPS.map((s): [string, string, (r: any) => any] => [s.k, s.label, s.is])];
+const LEFT: [string, string, (r: any) => any][] = [["next", "To finish", toFinish], ["part", "Needs mapping", (r) => r.st === "done" && r.geo !== "complete" && !(r.nine && r.card) && !r.map], ["failed", "Map not read", (r) => r.st === "failed"]], PICK: [string, string, (r: any) => any][] = [...LEFT, ...STEPS.map((s): [string, string, (r: any) => any] => [s.k, s.label, s.is])];
 /** Courses golfers play come first; then what is nearest to done: every hole drawn, then the most holes drawn, then the ones to draw by hand. */
-const nearDone = (r: any) => (r.map || r.geo === "complete" ? 100 : r.geo === "layouts" ? 90 : r.geo === "partial" ? 10 + Math.min(18, Number(r.drawn) || 0) : 0) + (r.card ? 5 : r.site === "card" ? 4 : 0);
+const nearDone = (r: any) => (r.map || r.geo === "complete" ? 100 : r.nine ? 95 : r.geo === "layouts" ? 90 : r.lack ? 80 - r.lack.length : r.geo === "partial" ? 10 + Math.min(18, Number(r.drawn) || 0) : 0) + (r.card ? 5 : r.site === "card" ? 4 : 0);
 const MAYBE = new Set(["failed"]); // shown only when there is one
 export default function Statewide({ adminKey, onChanged }: { adminKey: string; onChanged: () => void }) {
   const first = () => new URLSearchParams(location.hash.split("?")[1] || "").get("state") || "wi";

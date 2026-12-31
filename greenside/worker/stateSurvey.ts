@@ -20,7 +20,7 @@ export function groundQuery({ lat, lng, half }: { lat: number; lng: number; half
 
 /** One course: `st` todo, done, or failed (asked `tries` times, `why`). Read: `holes` mapped, `whole` the map has the complete card and says so, `code` and
  *  `why` when not, `geo` how much of the course is drawn (geoOf), `held` shapes a person must look at. From the catalog: `cid` the record GS2 has, `card` a scorecard, `conf` confirmed by a person. */
-export interface SurveyRow { id: string; name: string; lat: number; lng: number; half: number; web?: 1; st: "todo" | "done" | "failed"; tries: number; holes?: number; drawn?: number; whole?: 1; geo?: Geo; code?: string; why?: string; held?: number; twice?: string; cid?: string; card?: 1; conf?: 1; /** what the ground looked like when it was read; `moved`: not what it was in the list before; `site`, `url`: what the club's own website said about its scorecard */ mark?: string; moved?: 1; site?: SiteSaid; url?: string; /** its scorecard was read by software; `asks`: what is left to settle; `at`: the holes whose shapes are held */ read?: 1; asks?: number; at?: number[]; /** added when the list is shown: a draft, archived, a map golfers get, rounds played */ draft?: 1; off?: 1; map?: 1; plays?: number; /** its saved map is confirmed by a person */ mapConf?: 1 }
+export interface SurveyRow { id: string; name: string; lat: number; lng: number; half: number; web?: 1; st: "todo" | "done" | "failed"; tries: number; holes?: number; drawn?: number; whole?: 1; geo?: Geo; /** nine holes, each of them whole, and nothing says that the course has only these: its own nine-hole scorecard does (tools/courses/coverage.py) */ nine?: 1; /** the holes that are not whole yet, when they are few and all others are */ lack?: number[]; code?: string; why?: string; held?: number; twice?: string; cid?: string; card?: 1; conf?: 1; /** what the ground looked like when it was read; `moved`: not what it was in the list before; `site`, `url`: what the club's own website said about its scorecard */ mark?: string; moved?: 1; site?: SiteSaid; url?: string; /** its scorecard was read by software; `asks`: what is left to settle; `at`: the holes whose shapes are held */ read?: 1; asks?: number; at?: number[]; /** added when the list is shown: a draft, archived, a map golfers get, rounds played */ draft?: 1; off?: 1; map?: 1; plays?: number; /** its saved map is confirmed by a person */ mapConf?: 1 }
 export interface SurveyJob { /** the offline list it came from, and how old its ground is */ source?: { file: string; dataUntil: string }; status: string; region: string; name: string; dryRun: true; rows: SurveyRow[]; listed: boolean; asked: number; startedAt: number; updatedAt: number; lastMessage: string }
 export const TRIES = 3;
 
@@ -34,6 +34,21 @@ export function geoOf(n: number, holes: any[], held: number, said: { holes: numb
   if (n > 18 && n % 9 === 0) return "layouts";
   const nums = holes.map((h) => Number(h.ref)).sort((a, b) => a - b); if ((n !== 9 && n !== 18) || nums.some((v, i) => v !== i + 1)) return n === 18 && code === "several-courses" ? "layouts" : "partial";
   return n === 18 || said.holes === 9 ? "complete" : "partial";
+}
+
+/** Which holes of a course drawn in part are left to map: the numbers nothing is drawn for, and holes without a tee, a green or its outline. Only where that
+ *  can be said for certain: every number stands on one hole, and at least half of them are whole. The administrator is told the holes, not just "in part". */
+export function lackOf(holes: any[], said: { holes: number | null }): number[] | null {
+  const nums = holes.map((h) => Number(h.ref)), top = Math.max(0, ...nums), n = said.holes === 9 || said.holes === 18 ? said.holes : top > 9 ? 18 : 9;
+  if (!holes.length || nums.some((v) => !Number.isInteger(v) || v < 1 || v > n) || new Set(nums).size !== nums.length) return null;
+  const good = new Set(holes.filter((h) => h.tee && h.greenC && h.green).map((h) => Number(h.ref))), left = Array.from({ length: n }, (_, i) => i + 1).filter((v) => !good.has(v));
+  return left.length && left.length <= n / 2 ? left : null;
+}
+
+/** How much is drawn, and what is left to do about it. */
+export function drawnOf(n: number, holes: any[], doubt: number, said: { holes: number | null }, code?: string): Pick<SurveyRow, "geo" | "nine" | "lack"> {
+  const geo = geoOf(n, holes, doubt, said, code), nine = geo === "partial" && n === 9 && said.holes == null && geoOf(n, holes, doubt, { holes: 9 }, code) === "complete", lack = geo === "partial" && !nine && !doubt && code !== "contradictory" ? lackOf(holes, said) : null;
+  return { geo, ...(nine ? { nine: 1 as const } : {}), ...(lack ? { lack } : {}) };
 }
 
 export function surveyRows(elements: any[]): SurveyRow[] {
@@ -57,7 +72,7 @@ export function readCourse(r: SurveyRow, elements: any[], build: (els: any[], la
   const card = osmCard(outline, elements, { tags: me.tags, others: otherCourses(elements, ext), name: r.name }), n = card.ok ? card.holes.length : card.mapped;
   let map: any = null; try { map = n ? build(elements, r.lat, r.lng, ext) : null; if (map && !map.available) map = build(elements, r.lat, r.lng, null); /* an outline in several rings has one id for each */ } catch { map = null; } if (map?.partial) return null;
   const hs: any[] = map?.available && Array.isArray(map.holes) ? map.holes : [], bad = hs.filter((h) => holeDoubts(h).length), held = bad.reduce((s, h) => s + holeDoubts(h).length, 0), at = bad.map((h) => Number(h.ref)).filter((n) => n > 0);
-  return { holes: n, drawn: hs.filter((h) => h.green).length, geo: geoOf(n, hs, held + (map?.ambiguous && n <= 18 ? 1 : 0), osmDeclared(me.tags), card.ok ? undefined : card.reason), ...(card.ok ? { whole: 1 as const } : { code: card.reason, why: osmWhy(card, me.tags) }), ...(held ? { held, ...(at.length ? { at } : {}) } : {}) };
+  return { holes: n, drawn: hs.filter((h) => h.green).length, ...drawnOf(n, hs, held + (map?.ambiguous && n <= 18 ? 1 : 0), osmDeclared(me.tags), card.ok ? undefined : card.reason), ...(card.ok ? { whole: 1 as const } : { code: card.reason, why: osmWhy(card, me.tags) }), ...(held ? { held, ...(at.length ? { at } : {}) } : {}) };
 }
 
 /** A state's list as the offline engine wrote it (tools/courses/, src/courses/osm/<state>.json), read as strictly as an answer from a stranger: only the
@@ -69,7 +84,7 @@ export function preparedRows(input: any, was: SurveyRow[] = []): SurveyRow[] | n
   for (const r of input) {
     if (!r || !/^osm_[wr]\d{1,14}$/.test(r.id) || seen.has(r.id) || !Number.isFinite(r.lat) || Math.abs(r.lat) > 90 || !Number.isFinite(r.lng) || Math.abs(r.lng) > 180 || !["done", "failed"].includes(r.st)) return null; seen.add(r.id);
     const geo = (["complete", "layouts", "partial", "none"] as Geo[]).find((g) => g === r.geo), site = (["card", "closed", "none", "unsure", "env", "down", "nosite"] as const).find((x) => x === r.site), mark = txt(r.mark, 40), url = txt(r.url, 200);
-    const x: any = { id: r.id, name: tidyCourseName(txt(r.name, 120) || ""), lat: r.lat, lng: r.lng, half: num(r.half, 20000) || 0, st: r.st, tries: r.st === "failed" ? TRIES : 1, holes: num(r.holes, 200), drawn: num(r.drawn, 200), whole: r.whole ? 1 : undefined, geo, code: txt(r.code, 40), why: txt(r.why, 240), held: num(r.held, 999) || undefined, at: Array.isArray(r.at) ? r.at.filter((h: any) => Number.isInteger(h) && h > 0 && h <= 90).slice(0, 18) : undefined, read: r.read ? 1 : undefined, asks: num(r.asks, 999) || undefined, twice: txt(r.twice, 24), web: r.web ? 1 : undefined, mark, site, url: url && /^https?:\/\//.test(url) ? url : undefined, moved: mark && old.get(r.id) && old.get(r.id) !== mark ? 1 : undefined };
+    const x: any = { id: r.id, name: tidyCourseName(txt(r.name, 120) || ""), lat: r.lat, lng: r.lng, half: num(r.half, 20000) || 0, st: r.st, tries: r.st === "failed" ? TRIES : 1, holes: num(r.holes, 200), drawn: num(r.drawn, 200), whole: r.whole ? 1 : undefined, geo, code: txt(r.code, 40), why: txt(r.why, 240), held: num(r.held, 999) || undefined, nine: r.nine && geo === "partial" && r.holes === 9 ? 1 : undefined, lack: geo === "partial" && Array.isArray(r.lack) && r.lack.length && r.lack.length <= 9 && r.lack.every((h: any) => Number.isInteger(h) && h > 0 && h <= 18) ? r.lack : undefined, at: Array.isArray(r.at) ? r.at.filter((h: any) => Number.isInteger(h) && h > 0 && h <= 90).slice(0, 18) : undefined, read: r.read ? 1 : undefined, asks: num(r.asks, 999) || undefined, twice: txt(r.twice, 24), web: r.web ? 1 : undefined, mark, site, url: url && /^https?:\/\//.test(url) ? url : undefined, moved: mark && old.get(r.id) && old.get(r.id) !== mark ? 1 : undefined };
     for (const k of Object.keys(x)) if (x[k] === undefined) delete x[k]; out.push(x);
   }
   return out;

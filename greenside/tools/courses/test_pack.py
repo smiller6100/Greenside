@@ -31,4 +31,7 @@ ok((n["courses"], n["map"], n["some"], n["nomap"]) == (7, 5, 1, 1), "maps counte
 ok((n["both"], n["fits"], n["maponly"], n["cardonly"]) == (2, 1, 3, 1), "done is a complete map AND a card read twice, of the same course; held, once and software never count"); ok(n["need75"] == 6, "75 percent, rounded up")
 n = count([R("w1", twice="osm_w2"), R("w2", twice="osm_w1"), R("w3")], [C("w2", **Y)], (), {"osm_w3": "closed for good"}); ok((n["listed"], n["twice"], n["gone"], n["courses"]) == (3, 1, 1, 1), "a second drawing and a closed course are taken off the total, and said"); ok(n["card"] == n["both"] == 1, "and the drawing that has the card is the one that counts")
 n = count([R("w1")], [C("w1", hold="x"), C("w1", **Y)]); ok(n["both"] == 1 and n["held"] == 0, "a later batch stands in place of the earlier card")
+T = lambda n, k=1: {"layouts": [{"name": str(j), "tees": [{"yards": " ".join(["300"] * n)}]} for j in range(k)]}; N = {"nine": 1, "holes": 9}
+n = count([R(f"w{k}", "partial", **N) for k in range(1, 7)] + [R("w7", "partial", lack=[4])], [C("w1", **Y, **T(9)), C("w2", **Y, **T(18)), C("w3", **T(9)), C("w4", **Y, **T(9), hold="old"), C("w5", **Y, **T(9, 2)), C("w7", **Y, **T(9))])
+ok((n["map"], n["some"], n["both"]) == (1, 6, 1), "nine whole holes are a complete map only with the course's own nine-hole card, read twice; an eighteen, a second nine, one reading, a held card or a hole that is missing leave it in part")
 print(f"{P} passed, {F} failed"); sys.exit(1 if F else 0)

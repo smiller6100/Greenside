@@ -195,6 +195,7 @@ bundle worker/scanCard.ts          worker/scancard_bundle.mjs
 bundle src/lib/courseSetup.ts       worker/coursesetup_bundle.mjs
 bundle src/lib/cardScope.ts         worker/cardscope_bundle.mjs
 bundle src/lib/courseReady.ts       worker/courseready_bundle.mjs
+bundle worker/stateSurvey.ts        worker/statesurvey_bundle.mjs
 bundle src/lib/clubCard.ts          worker/clubcard_bundle.mjs
 bundle tools/courses/assemble.ts   worker/assemble_bundle.mjs --platform=node
 bundle src/lib/cardLevel.ts         worker/cardlevel_bundle.mjs
