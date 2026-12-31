@@ -6039,7 +6039,7 @@ button.cda-tile { cursor: pointer; }
   .cda { grid-template-columns: 208px minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .cda-top { grid-column: 1 / -1; }
   .cda-nav { flex-direction: column; gap: 2px; padding: 12px 10px; overflow: visible; border-bottom: none; border-right: 1px solid var(--line); }
-  .cda-nav button { justify-content: flex-start; width: 100%; }
+  .cda-nav button { justify-content: flex-start; width: 100%; text-align: left; }
   .cda-main { padding: 22px 28px 40px; }
   .cda-row { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) auto; grid-template-areas: "main chips go"; padding: 11px 12px 11px 16px; }
   .cda-row .cda-chips { justify-content: flex-end; }
