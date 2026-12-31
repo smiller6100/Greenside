@@ -453,6 +453,20 @@ def whose(text, own, others):
     return next((o for o in others if (words_of(o) - mine) & t), None)
 
 
+PLAIN = set("the of at and golf course courses club country gc cc".split())
+def says(d, own, others, about=""):
+    """Does something say that this document is the card of `own`, on a site that several courses share? The file's name or the words of its link name it; or the
+    card's own words do and name none of the others (a card may list all its sister courses). "Lake Park" is only ordinary words: then the whole name has to stand in the file's."""
+    mine = words_of(own); file = called(d["name"]); glue = lambda s: re.sub(r"[^a-z]", "", s.lower()); name = [w for w in re.findall(r"[a-z]{3,}", own.lower()) if w not in PLAIN]
+    for w in (glue("".join(w for w in name if w in mine)), glue("".join(name))):
+        if len(w) >= 7 and w in glue(urlparse(d["name"]).path.rsplit("/", 1)[-1]): return True
+    theirs = set().union(*(words_of(o) for o in others)) - mine if others else set(); split = lambda s: words_of(re.sub(r"([a-z])([A-Z])", r"\1 \2", s))
+    if mine & split(file): return True
+    if (split(file) | split(about)) & theirs or not mine: return False
+    if mine & split(about): return True
+    return not (words_of(file) - words_of(urlparse(d["name"]).netloc.replace(".", " "))) and bool(mine & set(d["words"])) and not theirs & set(d["words"])
+
+
 def disagree(a, b):
     """What two readings of cards of one club say differently at the same address (tee or golfers, hole). Only values both are certain of count."""
     at = lambda rows: {(r["kind"], (r.get("tee") or "").lower() if r["kind"] == "yards" else r["who"], h): v for r in rows for h, v, s in zip(r["holes"], r["values"], r["sure"]) if s == "high" and (r["kind"] != "yards" or r["tee"])}; x, y = at(a), at(b); both = [k for k in x if k in y]; return both, [f"{k[0]} {k[1]} hole {k[2]}: {x[k]} and {y[k]}" for k in both if x[k] != y[k]]
@@ -489,7 +503,7 @@ def played_twice(rows):
     return out
 
 
-def one_course(docs, holes=None, own="", others=(), read=read_doc):
+def one_course(docs, holes=None, own="", others=(), read=read_doc, shared=None):
     """docs: [(bytes, kind, name, sha[, {words, dated}])] -> the course's card as a proposal. The document with most certain values is the card, the newest first
     among those read about as well; a front and a back in two files are one card; the others are compared with it. What is not certain about the document as a
     whole (whose card it is, which of the club's courses) makes every value of it "low"."""
@@ -507,17 +521,21 @@ def one_course(docs, holes=None, own="", others=(), read=read_doc):
         if not b: continue
         raw = f["raw"] + [{**r, "page": r["page"] + 50} for r in b["raw"]]; rows = G.decide(raw)
         if sum(len(r["holes"]) == 18 for r in rows) > 2: got = [d for d in got if d is not f and d is not b] + [{**f, "raw": raw, "rows": rows, "rates": f["rates"] + b["rates"], "words": f["words"] + b["words"], "also": b["name"]}]
-    got.sort(key=lambda d: -size(d)); top = size(got[0]) if got else 0; got.sort(key=lambda d: (size(d) < top * 0.7, -(dated.get(d["name"]) or 0) if size(d) >= top * 0.7 else 0, -size(d))); d = got[0] if got else {"name": "", "rows": [], "rates": [], "sha": "", "words": []}; todo, doubt = [], []
+    ours = [d for d in got if others and mine & set(called(d["name"]).split()) and size(d) > 0]; got.sort(key=lambda d: -size(d)); top = size((ours or got)[0]) if got else 0; got.sort(key=lambda d: (bool(ours) and d not in ours, size(d) < top * 0.7, -(dated.get(d["name"]) or 0) if size(d) >= top * 0.7 else 0, -size(d))); d = got[0] if got else {"name": "", "rows": [], "rates": [], "sha": "", "words": []}; todo, doubt = [], []
     # is it this course's card, and which of its courses?
-    glue = lambda s: re.sub(r"[^a-z]", "", s.lower()); short = "".join(w for w in re.findall(r"[a-z]{3,}", own.lower()) if w in mine)       # "Browndeerscorecard.jpg"
-    said = len(short) >= 7 and short in glue(urlparse(d["name"]).path.rsplit("/", 1)[-1]) or bool(mine & (words_of(re.sub(r"([a-z])([A-Z])", r"\1 \2", d["name"]) + f" {about.get(d['name'], {}).get('words') or ''}") | set(d["words"])))
-    if others and mine and not said: doubt.append("the club's site has several courses and nothing says whose card this is")
+    said = says(d, own, others, about.get(d["name"], {}).get("words") or "")
+    if others and not said: doubt.append("the club's site has several courses and nothing says whose card this is")
     cards = [d]; others_ = {}; file = lambda x: set(called(x["name"]).split()); elsewhere = lambda x: others and mine & file(d) and file(x) and not mine & file(x)       # a site of several courses: "Grant-26.png" is not a card of Dretzka's
     not_ours = [*not_ours, *((x["name"], "another course of the site, by the file's name") for x in got[1:] if elsewhere(x))]; got = [d, *(x for x in got[1:] if not elsewhere(x))] if got else got
     for x in got[1:]:
         both, diff = disagree(d["rows"], x["rows"])
         if len(both) >= 18 and len(diff) > 0.5 * len(both): cards.append(x)
         elif diff: others_[x["name"]] = diff
+    m = against_map(d["rows"], holes) if holes and d["rows"] else None; best = max((p for p in (m or {}).get("par", []) if p["of"] >= 5), key=lambda p: p["same"] / p["of"], default=None)
+    unlike = f"is this the card of this course? The map's par is another at {best['of'] - best['same']} of {best['of']} holes ({', '.join(best['differ'][:6])})" if best and best["same"] < best["of"] * 0.75 else ""
+    if unlike and others: doubt.append(unlike)
+    also = shared(d["name"]) if shared else []           # courses the crawler found this very document for
+    if also and not said: doubt.append("the same document was found for " + ", ".join(also) + ": whose card is it?")
     names = [called(x["name"]) for x in cards]
     if len(cards) > 1:
         if len(set(names)) == len(names) and all(names):
@@ -545,8 +563,7 @@ def one_course(docs, holes=None, own="", others=(), read=read_doc):
         if low and not doubt: todo.append(f"{r['kind']} \"{(r.get('tee') or r['label'])[:30]}\": hole{'s' if len(low) > 1 else ''} {', '.join(map(str, low[:18]))}: {'; '.join(r['notes']) or next(iter(r['why'].values()))}")
     if not rate: todo.append("no rating was found")
     if holes and rows and max(max(r["holes"]) for r in rows) < max(h["num"] for h in holes): todo.append(f"the map has {len(holes)} holes, {max(len(r['holes']) for r in rows)} were read")
-    m = against_map(d["rows"], holes) if holes and rows else None; best = max((p for p in (m or {}).get("par", []) if p["of"] >= 5), key=lambda p: p["same"] / p["of"], default=None)
-    if best and best["same"] < best["of"] * 0.75: todo.append(f"is this the card of this course? The map's par is another at {best['of'] - best['same']} of {best['of']} holes ({', '.join(best['differ'][:6])})")
+    if unlike and unlike not in todo: todo.append(unlike)
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(dated[n])) if dated.get(n) else "no date"
     todo += [f"another card of the club's ({day(n)}, this one {day(d['name'])}) says otherwise: {'; '.join(w[:8])}" for n, w in others_.items()]
     return {**({"error": d["error"]} if d.get("error") else {}), "status": "nothing-read" if not rows else "review" if todo else "ready-for-review", "document": d["name"], **({"also": d["also"]} if d.get("also") else {}), **({"dated": day(d["name"])} if dated.get(d["name"]) else {}), "rows": rows, "ratings": rate, "todo": todo, **({"map": m} if m else {}), "others": [{"document": x["name"], "rows": len(x["rows"]), **({"differs": others_[x["name"]][:20]} if x["name"] in others_ else {}), **({"error": x["error"]} if "error" in x else {})} for x in got if x not in cards] + [{"document": u, "of": o} for u, o in not_ours]}
@@ -580,9 +597,7 @@ def main():
         for n, (s, sec, err) in enumerate(ex.map(read_file, sorted(want.values(), key=size, reverse=True)), 1): print(f"  {n}/{len(want)} {s} {sec:.0f} s {err}", flush=True)
     def read(data, kind, name, sha): return json.loads((keep / f"{sha[:24]}.{tool}.json").read_text())
     for c in todo:
-        r = one_course([((o.crawl / "docs" / s).read_bytes(), k, u, s, {"words": w, "dated": t}) for u, s, k, w, t in by[c]], maps.get(c), names.get(c, ""), near.get(c, []), read)
-        also = sorted({names.get(x, x) for u, h, *_ in by[c] if u == r.get("document") for x in used[h] if x != c})
-        if also: r["todo"].append("the same document was found for " + ", ".join(also) + ": whose card is it?"); r["status"] = "review" if r["status"] != "nothing-read" else r["status"]
+        r = one_course([((o.crawl / "docs" / s).read_bytes(), k, u, s, {"words": w, "dated": t}) for u, s, k, w, t in by[c]], maps.get(c), names.get(c, ""), near.get(c, []), read, lambda doc: sorted({names.get(x, x) for u, h, *_ in by[c] if u == doc for x in used[h] if x != c}))
         (o.out / f"{c}.json").write_text(json.dumps({"id": c, "reader": tool, **r}, ensure_ascii=False)); print(c, r["status"], names.get(c, ""), f"{sum(x == 'high' for q in r['rows'] for x in q['sure'])} certain of {sum(len(q['values']) for q in r['rows'])}", flush=True)
     return 0
 
