@@ -1,0 +1,34 @@
+"""The batch file, and the count of what is done. No network. Exits non-zero on a failure."""
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pack import pack
+from coverage import count
+P = F = 0
+
+
+def ok(c, m):
+    global P, F
+    P, F = P + bool(c), F + (not c)
+    if not c: print("  FAIL:", m)
+
+
+def refused(*a, **k):
+    try: pack(*a, **k); return ""
+    except SystemExit as e: return str(e)
+
+
+C = lambda i, **k: {"id": i, "name": i, **k}
+b = pack("wi", [C("w1", a=1), C("w2", a=2)], [C("w3", by="reader")], {"w4": {"year": 2024}}, None, {"cards": [C("w1", a=1), C("w2", a=1)], "ground": {"w4": {"year": 2022}}})
+ok(b["gs2"] == "course-batch" and b["state"] == "wi" and [c["id"] for c in b["cards"]] == ["w2"] and len(b["auto"]) == 1 and list(b["ground"]) == ["w4"] and "list" not in b, "only what is new or changed goes in")
+ok("twice" in refused("wi", [C("w1"), C("w1")]), "a course that is in it twice is refused"); ok("not a course" in refused("wi", [C("w1", by="reader")]), "a card read by software never goes in among the compared ones")
+ok("not a course" in refused("wi", [], [C("w1")]) and "not a course" in refused("wi", [C("osm_w1")]), "nor the other way round, nor under another kind of number"); ok("nothing new" in refused("wi", [C("w1")], had={"cards": [C("w1")]}), "nothing new: no file")
+ok("at most" in refused("wi", [C(f"w{k}") for k in range(1001)]), "never more than the server takes")
+
+R = lambda i, g="complete", **k: {"id": "osm_" + i, "geo": g, **k}; Y = {"second": "2026-12-31"}
+n = count([R("w1"), R("w2"), R("w3", "partial"), R("w4", "none"), R("w5"), R("w6"), R("w7")], [C("w1", **Y, fits=[18, 18]), C("w2", **Y, fits=[17, 18]), C("w3", **Y), C("w5"), C("w6", **Y, hold="two cards")], [C("w7"), C("w1")])
+ok((n["courses"], n["map"], n["some"], n["nomap"]) == (7, 5, 1, 1), "maps counted by how much is drawn"); ok((n["card"], n["once"], n["held"], n["draft"]) == (3, 1, 1, 1), "cards counted by how they were read; a draft of a course with a card is not a second one")
+ok((n["both"], n["fits"], n["maponly"], n["cardonly"]) == (2, 1, 3, 1), "done is a complete map AND a card read twice, of the same course; held, once and software never count"); ok(n["need75"] == 6, "75 percent, rounded up")
+n = count([R("w1", twice="osm_w2"), R("w2", twice="osm_w1"), R("w3")], [C("w2", **Y)], (), {"osm_w3": "closed for good"}); ok((n["listed"], n["twice"], n["gone"], n["courses"]) == (3, 1, 1, 1), "a second drawing and a closed course are taken off the total, and said"); ok(n["card"] == n["both"] == 1, "and the drawing that has the card is the one that counts")
+n = count([R("w1")], [C("w1", hold="x"), C("w1", **Y)]); ok(n["both"] == 1 and n["held"] == 0, "a later batch stands in place of the earlier card")
+print(f"{P} passed, {F} failed"); sys.exit(1 if F else 0)

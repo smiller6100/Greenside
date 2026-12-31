@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""How much of a state is done: courses with BOTH a complete map and an accurate scorecard, never the two counted apart and added.
+
+  python3 -I coverage.py <src/courses folder> [--more <a folder of batches not in the repository, wi.json ..>] [--not <file: {"osm id": "closed for good" ..}>] [--json]
+
+  listed        the facilities of the state's list (OpenStreetMap)
+  courses       listed, less a second drawing of the same facility and less what a person found to be closed for good or no golf course
+  map           every hole drawn (complete), some, or none
+  card          read twice from the club's own document and equal, nothing held; once; held for a person; read by software only (a draft, never counted as done)
+  both          a complete map AND a card read twice: what counts towards 75% and 100%. `fits`: of those, the map measures every hole as the card prints it
+Nothing here says that a course is published, or that a person compared it: that is the administrators' work, and is counted in GS2. Standard library only."""
+import argparse, json, math, sys
+from pathlib import Path
+rd = lambda p, d: json.loads(p.read_text()) if p.exists() else d
+
+
+def count(rows, cards, auto=(), out=()):
+    """One state: rows of the list, prepared cards (a later one replaces an earlier one of the same course), software's drafts, and ids that are no course."""
+    C = {c["id"]: c for c in cards}; A = {c["id"] for c in auto} - set(C); seen, n = set(), dict.fromkeys(("listed", "twice", "gone", "courses", "map", "some", "nomap", "card", "once", "held", "draft", "both", "fits", "maponly", "cardonly"), 0)
+    good = lambda r: (r["id"].removeprefix("osm_") in C) * 2 + (r.get("geo") == "complete")
+    for r in sorted(rows, key=good, reverse=True):                                                   # (of two drawings of one facility, the one that has the most counts)
+        i = r["id"].removeprefix("osm_"); n["listed"] += 1
+        if r["id"] in out or i in out: n["gone"] += 1; continue
+        if r.get("twice") in seen: n["twice"] += 1; continue                                      # (two drawings name each other: the first one met stands)
+        seen.add(r["id"]); n["courses"] += 1; g = r.get("geo"); m = g == "complete"; n["map" if m else "some" if g in ("partial", "layouts") else "nomap"] += 1
+        c = C.get(i); done = bool(c and c.get("second") and not c.get("hold"))
+        if c: n["held" if c.get("hold") else "card" if done else "once"] += 1
+        elif i in A: n["draft"] += 1
+        n["both"] += m and done; n["maponly"] += m and not done; n["cardonly"] += done and not m; f = (c or {}).get("fits"); n["fits"] += bool(m and done and f and f[0] == f[1])
+    n["need75"] = math.ceil(0.75 * n["courses"]); return n
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("folder", type=Path); a.add_argument("--more", type=Path); a.add_argument("--not", dest="gone", type=Path); a.add_argument("--json", action="store_true"); o = a.parse_args(); out = rd(o.gone, {}) if o.gone else {}; T = {}
+    for f in sorted((o.folder / "osm").glob("*.json")):
+        s = f.stem; T[s] = count(json.loads(f.read_text())["rows"], rd(o.folder / f"{s}.json", []) + (rd(o.more / f"{s}.json", []) if o.more else []), rd(o.folder / "auto" / f"{s}.json", []), out)
+    if o.json: print(json.dumps(T, indent=1)); return
+    K = [k for k in next(iter(T.values()))]; print("state  " + " ".join(f"{k:>8}" for k in K) + "     done")
+    T["all"] = {k: sum(t[k] for t in T.values()) for k in K}
+    for s, t in T.items(): print(f"{s:<6} " + " ".join(f"{t[k]:>8}" for k in K) + f"  {100 * t['both'] / max(1, t['courses']):5.1f}%")
+
+
+if __name__ == "__main__": sys.exit(main())
