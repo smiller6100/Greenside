@@ -98,8 +98,8 @@ No new service, key, table migration or subscription. The server's file grew fro
 ## Checks
 
 Once each on the candidate: 290 server suites, 172 checks of the running app, accessibility (294 passed, no serious fault), premium design (10,800 passed), data engine (10 of 10), types. Six app checks and one server check failed at first. Three were real faults and are corrected:
-the button for marking by GPS covered the map where a person taps; with wide letters the course today was cut and pushed the page past 320 px; a button in Live Course was 2 px too narrow. One was a jump of the Stats page on a slow phone that was there before; it is gone. The others
-were checks that still expected the old menu or did not know the new route, and now do. The accessibility check opened three Course Management places and now opens five; the first look at Live Course found a button whose spoken name did not match, corrected. Everything that failed was run again alone and passed.
+the button for marking by GPS covered the map where a person taps; with wide letters the course today was cut and pushed the page past 320 px; a button in Live Course was 2 px too narrow. One was older: the Stats page jumped 26 px when the saved index was refreshed with a shorter date, which 1 January brought out; its row now keeps its height. The others
+were checks that still expected the old menu or did not know the new route, and now do. The accessibility check opened three Course Management places and now opens five; the first look at Live Course found a button whose spoken name did not match, corrected. Everything that failed was run again alone and passed. The first run on GitHub (`0147d99`) then failed on that Stats row, whose cause was first taken for another, on a check that needed a file only the server suites make, and on a test that looked for the menu while the page was changing; all three are corrected.
 
 ## The owner decides
 

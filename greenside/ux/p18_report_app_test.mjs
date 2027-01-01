@@ -1,7 +1,8 @@
 // The club's report for a day, a week or a month, in the RUNNING app: Intelligence > Report. The server's own answer for a quiet club; then a busy week (the report module's own
 // answer in place of the server's, because a test cannot wait for eighteen holes): what it rests on, what is missing, print, the file, other days. SHOTS=1 for pictures.
 import { startApp, chromium, until, T, noHScroll } from "./gap4_harness.mjs"; import { freePort } from "./free_port.mjs"; import { openCm } from "./cm_open.mjs"; import { evidenceDir } from "./evidence_dir.mjs"; import { join } from "node:path"; import { readFileSync } from "node:fs";
-import { buildPaceReport, normPaceSettings } from "../intel_bundle.mjs";
+import { build } from "esbuild"; // the report module itself, built here: this check must not need a file another suite has made
+const { buildPaceReport, normPaceSettings } = await import("data:text/javascript;base64," + Buffer.from((await build({ entryPoints: ["worker/_intel_entry.ts"], bundle: true, format: "esm", write: false, logLevel: "error" })).outputFiles[0].text).toString("base64"));
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; if (process.env.V) console.log("  ok:", m); } else { FAIL++; console.log("  FAIL:", m); } }, SHOT = process.env.SHOTS === "1", DIR = SHOT ? evidenceDir(process.cwd(), "p18", "report") : "", MIN = 60000;
 const A = await startApp(await freePort()), { api, base } = A, BOSS = await A.signup("rp_boss", "Robin Hale"), VIEW = await A.signup("rp_view", "Lee Park"), org = (await api("/api/org/create", BOSS, { name: "Lakeside Golf Club" })).orgId; { const i = await api(`/api/org/${org}/invite`, BOSS, { role: "viewer" }); await api(`/api/org/${org}/accept`, VIEW, { code: i.code }); }
 const event = (code, name, startsAt, groups, slow) => { const course = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4 })), players = [], scores = {}, progress = {};
