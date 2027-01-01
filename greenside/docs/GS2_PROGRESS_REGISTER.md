@@ -3,11 +3,10 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
-## Live now: `1b2814c` (2027-01-01 14:55 UTC): Packages 17, 18 and the 18A corrections. Rollback: `87bffc1`
+## Live now: `d745f2d` (2027-01-01 18:05 UTC): maps judged hole by hole (owner finding). Rollback: `1b2814c`
 
-Authorized by the owner for this version alone. Checked live, reading only: 13 of 13. No course was imported, and M6 is not in it.
+Authorized by the owner for this version alone. Checked live, reading only: 13 of 13. M6 is not in it. The first release run stopped on a test that tapped a map still starting (`7752343` corrects the test); the same version passed on the second run.
 
-## Maps judged hole by hole (owner finding, 2027-01-01): `d745f2d`, built on the live version, NOT live. Rollback would be `1b2814c`
 
 - **Finding.** Wanaki had all its holes in Course Data Admin and "No hole map for this course yet" in Everyday Golf. Reproduced with its own catalog record and map. Not the draft and not publication: the provider's scorecard has two pairs of yardages
   exchanged (2/3, 5/6), so the card as a whole proved nothing, and a record that does not say where its location came from had nothing else to prove it with. All eighteen holes were withheld. (Whether the live record lacks that source was not read: live data was not touched.)
@@ -16,6 +15,10 @@ Authorized by the owner for this version alone. Checked live, reading only: 13 o
 - **Measured** on 594 whole maps in four states with the clubs' own cards: 91 were hidden when the location has no recorded source, 45 are now (20 need that source, 25 really disagree with the card). Real cards of other courses, 101,606 pairings: 3 shown before, the same 3 after.
   Other courses' holes re-ordered to fit, on random sets not used for the limits: as many before as after.
 - **Open:** Wanaki's card needs the club's yardages for 2, 3, 5 and 6 (a person; nothing was corrected).
+
+## Live before: `1b2814c` (2027-01-01 14:55 UTC): Packages 17, 18 and the 18A corrections. Rollback: `87bffc1`
+
+Authorized by the owner for this version alone. Checked live, reading only: 13 of 13. No course was imported, and M6 is not in it.
 
 ## Live before: `87bffc1` (2026-12-30 18:24 UTC): mapped water, Course Data Admin, Wisconsin survey
 
