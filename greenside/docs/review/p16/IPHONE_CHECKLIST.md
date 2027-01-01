@@ -1,4 +1,25 @@
-# iPhone checklist for Package 16
+# iPhone checklist, Packages 16 to 18
+
+## Package 18: the club's day
+
+**Not live.** For the day it is deployed. About 25 minutes with two phones: one signed in as staff of GS2 Test Golf Club, one as a golfer. 1 to 12 at home; 13 and 14 need a course.
+
+| # | Do this | It passes if |
+|---|---|---|
+| 1 | Course Management on the phone: Overview, Live Course, Events, Intelligence, and the menu for the rest | Six places, nothing twice, nothing cut off in light and dark, upright and sideways |
+| 2 | Make an outing with three groups for today. Live Course, the starter's sheet: send a group off | One tap. It leaves the sheet and is on the course |
+| 3 | Undo | It is back on the sheet |
+| 4 | Two staff phones: send the same group off on both, a few seconds apart | Both show the first time. Nobody is asked anything |
+| 5 | Mark a group finished, twice | The first time stays |
+| 6 | In the outing, move the golfers out of a group, then tap that group on the phone that still shows it | It says the group is gone and the list corrects itself |
+| 7 | Check-in beside the starter's sheet | The event opens at its golfers and stays there while the rest loads |
+| 8 | Course Setup, Today: set a pin by tapping the green, close a hole, write a notice | One tap each. Outside the green it does not take the pin |
+| 9 | On the golfer's phone open that hole, then a hole next to it | The pin and its distance on that hole only. The closed hole says closed |
+| 10 | Put an end in a few minutes and wait with the hole open | It goes by itself |
+| 11 | Intelligence, Report: day, week, month; Print; Export | Visits and different golfers are told apart. With few rounds it says not enough yet, never 0. The file opens in Numbers |
+| 12 | With the report and Live Course open on the staff phone, remove that person on the owner's phone, then pull down | Nothing of the club is left on the screen. Change somebody to Viewer: no golfer's position is on the map |
+| 13 | At the course, send a group off and look at Live Course outside, in the sun, with gloves | Everything can be read and hit |
+| 14 | A round that is not shared with any club, at a course GS2 knows | The club sees nothing of it |
 
 ## Phase A
 
@@ -72,7 +93,7 @@
 
 ## Water on the map
 
-**Not live yet.** Everything here can be done at home.
+**Live since 2026-12-30 18:24 UTC (`87bffc1`).** Everything here can be done at home.
 
 | # | Do this | It passes if |
 |---|---|---|

@@ -1,0 +1,19 @@
+// tools/courses/layouts.ts on made-up ground: which of several drawn holes with one number is which hole of the card, and what it must not decide.
+import { matchLayouts } from "../layouts_bundle.mjs";
+let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
+const M = 1 / 121600, at = (x, y) => [43 + y * M, -89 + (x * M) / Math.cos((43 * Math.PI) / 180)], Y = { red: [380, 165, 510, 410, 350, 180, 395, 540, 430], white: [520, 400, 360, 150, 430, 390, 200, 345, 500], blue: [330, 530, 175, 440, 385, 410, 560, 160, 370] };
+// each nine goes up and down beside itself, 60 yards from green to tee, and comes back to the house
+const nine = (name, x0, yards) => { const out = []; let x = x0, y = 0, up = 1; yards.forEach((d, i) => { const a = at(x, y); y += up * d; out.push({ id: `${name}${i + 1}`, num: i + 1, says: null, line: [a, at(x, y)] }); x += 60; up = y > 600 ? -1 : y < 200 ? 1 : -up; }); return out; };
+const card = (name, yards) => ({ name, holes: yards.map((d, i) => ({ num: i + 1, par: d < 230 ? 3 : d < 480 ? 4 : 5, yards: [d + ((i * 7) % 5) - 2, d - 25, d - 70] })) });
+const ids = (r) => r.holes.map((h) => h.lines[0]).join(), want = (n, k) => Array.from({ length: k }, (_, i) => `${n}${i + 1}`).join();
+const red = nine("red", 0, Y.red), white = nine("white", 900, Y.white), blue = nine("blue", -1200, Y.blue), three = [card("White", Y.white), card("Blue", Y.blue), card("Red", Y.red)], mixed = [...blue, ...red, ...white].sort((a, b) => a.id.charCodeAt(1) - b.id.charCodeAt(1));
+{ const r = matchLayouts(mixed, three); ok(r.verdict === "whole" && ids(r) === [want("white", 9), want("blue", 9), want("red", 9)].join(), `three nines that all count from 1: each hole to its own nine (${r.verdict}, ${r.open})`); }
+{ const r = matchLayouts(mixed.filter((l) => l.id !== "blue5"), three); ok(r.verdict === "short" && r.open.length >= 1 && r.holes.every((h) => h.lines[0] !== "blue5"), `a hole that is not drawn is missing, and no other is put in its place (${r.verdict}: ${r.open})`); }
+{ const r = matchLayouts(red, [card("", Y.red)]); ok(r.verdict === "whole" && r.holes.every((h) => h.margin === null), "nine numbers, nine holes: nothing to choose"); }
+{ const r = matchLayouts(red.map((l) => (l.num === 4 ? { ...l, num: null } : l)), [card("", Y.red)]); ok(r.verdict === "whole" && r.holes[3].lines[0] === "red4", `one line without a number, and it is as long as the hole that is left (${r.verdict})`); }
+{ const r = matchLayouts(red.map((l) => (l.num === 2 ? { ...l, num: null } : l)), [card("", Y.red.map((d, i) => (i === 1 ? 480 : d)))]); ok(r.verdict !== "whole", `but not when its length is another (${r.verdict}: ${r.open})`); }
+{ const r = matchLayouts(red, [card("", Y.red.map((d, i) => (i === 6 ? 250 : d)))]); ok(r.verdict === "open" && r.open.join() === "7", `a drawn hole that is not as long as the card prints is named (${r.open})`); }
+{ const same = nine("gold", 900, Y.red), r = matchLayouts([...red, ...same], [card("Red", Y.red), card("Gold", Y.red)]); ok(r.verdict === "open" && r.open.length === 18, `two nines with the same lengths cannot be told apart, and it says so (${r.verdict}, ${r.open.length})`); }
+{ const r = matchLayouts([...red, { id: "red4b", num: 4, says: null, line: [at(200, 20), red[3].line[1]] }], [card("", Y.red)]); ok(r.verdict === "whole" && r.holes[3].lines.includes("red4"), `a second tee to the same green is the same hole (${r.holes[3].lines})`); }
+{ const r = matchLayouts([...red, ...white.map((l) => ({ ...l, num: l.num + 9 }))], [card("Front", Y.red), card("Back", Y.white)]); ok(r.verdict === "whole" && ids(r) === `${want("red", 9)},${want("white", 9)}`, `a club whose map counts on, 1 to 18, for two nines (${r.verdict})`); }
+console.log(`course_layouts: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

@@ -248,6 +248,7 @@ bundle src/lib/compContext.ts        ctx9_bundle.mjs   # CTX9
 bundle worker/_p13nav_entry.ts       p13nav_bundle.mjs # P13 addresses + Course Management figures
 bundle worker/_cup9_entry.ts         cup9_bundle.mjs   # CUP9
 bundle src/lib/opsReport.ts           ops_report_bundle.mjs     # P18 the club's day, week and month
+bundle tools/courses/layouts.ts       layouts_bundle.mjs --platform=node   # P18A which hole of the map is which hole of the card
 bundle src/lib/courseToday.ts         course_today_bundle.mjs  # P18 the course as it is today
 bundle src/lib/holeAssoc.ts           assoc_bundle.mjs  # P12 course measurement + hole association
 bundle worker/_rv1_entry.ts           rv1_bundle.mjs --alias:react=./worker/_mock_react.mjs   # RV1
@@ -542,6 +543,7 @@ run "P18A: staff permission is the last thing read before an answer leaves" "nod
 run "P18A: a temporary change belongs to one hole of one course, on the map it was placed on" "node" worker/p18a_today_test.mjs
 run "P18A: starter and ranger record real groups, once, and a correction apart" "node" worker/p18a_field_test.mjs
 run "P18A: the club report: every event the club runs, on the days it was played, nothing on too few" "node" worker/p18a_report_test.mjs
+run "P18A: several nines on one map, holes without a number, holes that are not drawn" "node" worker/course_layouts_test.mjs
 run "Scorecard rows: a tee's own, the women's, two printed values, pairs of nines; 19 club cards" "node" worker/card_scope_test.mjs
 run "Prepared courses: preview, one record each, nothing written over, taken back" "node" worker/course_package_test.mjs
 run "Prepared course data: administrators only, no file of the app carries it, batches as a file" "node" worker/prepared_data_test.mjs
