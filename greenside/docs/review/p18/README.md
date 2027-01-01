@@ -95,6 +95,12 @@ still only a set of proposals. Heights are shown for comparison only.
 
 No new service, key, table migration or subscription. The server's file grew from 0.62 to 0.94 MB compressed because it holds the prepared data; golfers do not download any of it.
 
+## Checks
+
+Once each on the candidate: 290 server suites, 172 checks of the running app, accessibility (294 passed, no serious fault), premium design (10,800 passed), data engine (10 of 10), types. Six app checks and one server check failed at first. Three were real faults and are corrected:
+the button for marking by GPS covered the map where a person taps; with wide letters the course today was cut and pushed the page past 320 px; a button in Live Course was 2 px too narrow. One was a jump of the Stats page on a slow phone that was there before; it is gone. The others
+were checks that still expected the old menu or did not know the new route, and now do. The accessibility check opened three Course Management places and now opens five; the first look at Live Course found a button whose spoken name did not match, corrected. Everything that failed was run again alone and passed.
+
 ## The owner decides
 
 1. **Deployment** of this candidate. `4724b6d` should not be deployed: it would make the prepared data public.

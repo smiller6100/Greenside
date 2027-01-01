@@ -177,7 +177,7 @@ const KEY = [
 // Tournament (list + organizer hub), Course Management (overview, outings, reports, staff) and History (round
 // review), each in all three appearances (the WS-H screens above stay as they were).
 const clickText = (sel, text, ms = 500) => async (page) => { await page.locator(sel, { hasText: text }).first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(ms); };
-const cmSection = (label) => async (page) => { await page.locator(".cm-side .cm-nav button", { hasText: label }).first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(700); };
+const cmSection = (label, part) => async (page) => { await page.locator(".cm-side .cm-nav button", { hasText: label }).first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(700); if (part) { await page.locator(".cc-switch button", { hasText: part }).first().click({ timeout: 4000 }); await page.waitForTimeout(500); } };
 // Course Data Admin, signed in: a section, and there the first course at one of its three tabs.
 const cdaIn = (section, tab) => async (page) => { await page.locator(".admin-pw").first().fill("k"); await page.getByRole("button", { name: "Log in" }).click(); await page.waitForTimeout(1200);
   if (section) { await page.locator(".cda-nav button", { hasText: section }).click(); await page.waitForTimeout(900); }
@@ -192,9 +192,11 @@ KEY.push(
   ["leagues (list)", "#/leagues", { init: leagueInit, wait: 1500 }],
   ["tournaments (list)", "#/tournaments", { wait: 1500 }],
   ["course management (overview)", "#/org", { wait: 1800, expect: { sel: ".cm-top h1", text: "Overview" } }],
-  ["course management (outings) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Outings"), expect: { sel: ".cm-top h1", text: "Outings" } }],
-  ["course management (reports) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Reports"), expect: { sel: ".cm-top h1", text: "Reports" } }],
-  ["course management (staff) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Staff"), expect: { sel: ".cm-top h1", text: "Staff" } }],
+  ["course management (outings) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Events", "Outings"), expect: { sel: ".cm-top h1", text: "Outings" } }],
+  ["course management (live course) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Live Course"), expect: { sel: ".cm-top h1", text: "Live Course" } }],
+  ["course management (course setup) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Course Setup"), expect: { sel: ".cm-top h1", text: "Course Setup" } }],
+  ["course management (intelligence) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Intelligence"), expect: { sel: ".cm-top h1", text: "Intelligence" } }],
+  ["course management (management) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Management"), expect: { sel: ".cm-top h1", text: "Staff" } }],
   ["history (round review)", "#/history", { init: histInit, wait: 1300, before: async (page) => { await page.locator(".hist-open").first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(700); }, expect: { sel: ".rd-title" } }],  // P12 — the new History actions and the full-screen Course Data Admin workspace
   ["history (delete confirmation)", "#/history", { init: histInit, wait: 1300, before: async (page) => { await page.locator(".hist-act").last().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(500); }, expect: { sel: '[data-testid="m9-ask-confirm"]' } }],
   ["Course Data Admin (sign in)", "#/admin", { wait: 1200, expect: { sel: ".cda-authcard" } }],
