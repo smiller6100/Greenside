@@ -22,7 +22,7 @@ adds and publishes in Course Data Admin, Statewide Imports. No state, club or co
 | 12 | `order.py` | 10 and 7 | `go` in 7: what can be published together, and in which order |
 | 13 | `aerial.py`, `aerial_net.py`, `aerial_ground.py` | public aerial photographs, 1 | greens and tees of courses the map does not have, as places to look at in Build Course (`src/courses/ground/`) |
 | 14 | `pack.py` | 6, 7, 8, 13 | one file with what the server does not have yet, for Statewide Imports, Add a course file. No release needed |
-| 15 | `coverage.py` | 2, 7, 8 | how many courses have both a whole map and a card read twice, by state |
+| 15 | `layouts.ts`, `coverage.py` | 2, 7, 8 | is every hole of every course on the card its own hole on the map (`--layouts`); then how many courses are complete, by state, and what each of the others lacks |
 | | `card_identity.py` | part of 5 | whose card a document is: its own signs, or yardages that follow the holes mapped there, against every neighbour |
 | | `card_accuracy.py` | 5 and checked cards | how often the reader is right: precision, completeness and false certainty, by field |
 | | `elevation.py` | public heights | an offline experiment, `docs/review/p17/aerial_and_elevation.md` |

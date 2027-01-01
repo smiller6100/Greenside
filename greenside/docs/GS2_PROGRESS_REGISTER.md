@@ -35,6 +35,8 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 - **Both a whole map and a card read twice:** 391 of 2,396 courses (16.3 %; 122 before the cards, 347 at `4724b6d`). Goal 75 % = 1,799. The map alone is whole on 904. 0 published, 0 compared by a person, 0 checked on the ground.
 - **Build Course** places more holes, asks the most telling question first, says what it is least sure of; a tee or green can be marked by standing on it.
 - **Course Management** in six places with starter, ranger and superintendent; Live Course sends groups off; the course as it is today, for golfers too; a report for a day, a week or a month.
+- **18A, corrections before release** (owner, 2027-01-01): staff rights read last before every club answer; today's pins and greens bound to one hole of one drawing; starter and ranger only for real groups, once; the report counts every event on its day. Courses are now counted
+  hole by hole against the card: 440 of 2,396 (18.4 %) where the older rule said 391. **Do not deploy `33c0f48`.**
 - Not done: pace history, recurring outings, league sign-up, shot maps for clubs (M6), routing diagrams, iPhone, a person's comparison of any card.
 - Report, numbers and the owner's decisions: `docs/review/p18/README.md`. No migration, key, cost or new service. **Rollback: `87bffc1`.**
 

@@ -14,6 +14,23 @@ What was built after `4724b6d`, what was measured, and what is not done. Product
 | M5 Course Setup, superintendent, reports | Done |
 | M6 event engagement, shot analytics | Not started |
 
+## Package 18A: corrections before release
+
+| Found on `33c0f48` | Now | Test: before, after |
+|---|---|---|
+| A staff member removed while an answer was being put together still got it: board, pairings, displays, reports, files | The role is read last, right before every club answer, in one place (`worker/lastRole.ts`). Not confirmed means refused. A viewer gets no exact position and no ranger's note, a golfer who stopped sharing is gone from the same answer | `p18a_access_test`: 23 of 59 fail, 59 pass |
+| Today's pin or temporary green was kept by hole number and position only: a pin stayed after its green was drawn anew 30 m away; two holes with one number could take each other's | Each change belongs to one physical hole of one course, nine and drawing of the map. A pin must lie on its green. Doubtful or out of date: not shown. The published map is never written | `p18a_today_test` 44, `p18_today_app_test` 35 |
+| The starter's and ranger's taps were stored for groups and holes that do not exist, twice when tapped twice or on two phones | Only real groups of this club's event, once; taking back is its own act and both stay on record | `p18a_field_test`: 18 of 30 fail, 30 pass |
+| The report left out leagues and Cups, counted an event on the day it was made, and a round twice | Every event the club runs, on the day it was played, each once | `p18a_report_test`: leagues and Cups missing, 14 pass |
+
+- **Upgrade and rollback:** data written by the live release `87bffc1`, this version on it, `87bffc1` again, then this one: nothing lost, and the live release gives a role it does not know (starter, ranger, superintendent) nothing at all (`p18_rollback_test`, 19).
+- **Unpublished course data:** only a signed-in GS2 administrator gets it (`prepared_data_test`), and a built app holds none of it.
+
+**How courses are counted has changed (18A).** Before, a course counted when it had as many holes on the map as on a card. That let in nine facilities with cards for more holes than are drawn, eighteen whose map numbers its holes otherwise than the card, and it left out clubs
+with several courses of which each fits. Now every hole of every course on the card has to be its own hole on the map (`tools/courses/layouts.ts`), the card read twice with the same result. Checked on 330 real courses with known answers: 449 called whole, none wrong; 6,850 holes called
+sure, 3 wrong. Recounted with the same cards: **440 of 2,396 (18.4 %)** against 391 (16.3 %) by the old rule. Wisconsin 108, Michigan 137, Illinois 106, Minnesota 89. Of the rest, 813 are drawn whole and lack only the card, 58 have both but a person has to say which hole is which,
+35 lack one to three holes. 75 % is 1,799.
+
 ## Course data
 
 **Unpublished data.** In `4724b6d` the prepared scorecards and lists were files of the app that anybody could open by address. Never live: `87bffc1` has none. Now the server gives them to a signed-in GS2 administrator only, a new batch is added as a
