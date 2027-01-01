@@ -4,6 +4,7 @@
 // the labeled test-only simulated position gives distances from the tee, mid-hole and near the green.
 // An ordinary golfer's search never offers the course.
 // Run: npx vite build && (bundles) && node ux/p12_sandbox_app_test.mjs
+import { tapPin } from "./pin_tap.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
@@ -267,12 +268,11 @@ const signInUi = async (pg, user) => { if (!/#\/profile/.test(pg.url())) await p
   const saves = []; pg.on("response", async (r) => { if (r.url().endsWith("/api/savehole")) { try { saves.push(await r.json()); } catch { /* */ } } });
   const m0 = await holeMode(pg, RA, "Ann");
   // Ann pins the green of hole 1 by tapping the map, then saves
-  const box = await pg.locator(".glmap-wrap, .glmap, .maplibregl-map").first().boundingBox().catch(() => null);
-  if (box) await pg.mouse.click(box.x + box.width / 2, box.y + box.height * 0.3);
-  const canSave = await pg.waitForFunction(() => { const b = document.querySelector(".cap-save"); return b && !b.disabled; }, null, { timeout: 8000 }).then(() => true).catch(() => false);
+  const canSave = await tapPin(pg, 0.5, 0.3);
   if (canSave) await pg.locator(".cap-save").click();
   for (let i = 0; i < 80 && !saves.length; i++) await pg.waitForTimeout(100);
-  const keysA = await pinKeys(pg); const mineKey = `gs:mypins:a:${PA.id}:${PKEY}`;
+  const mineKey = `gs:mypins:a:${PA.id}:${PKEY}`, stored = (k) => pg.waitForFunction((x) => localStorage.getItem(x) != null, k, { timeout: 8000 }).catch(() => {}); // the phone stores the pin once it has read the answer
+  await stored(mineKey); const keysA = await pinKeys(pg);
   ok(m0 === "capture" && canSave && saves[0]?.ok === true && keysA.join() === mineKey, `Ann pins the green of an unmapped hole in the running app; it is saved on the device under HER account only (${keysA.join() || "nothing saved"})`);
   const mA = await holeMode(pg, RA, "Ann");
   ok(mA === "mapped", `Ann now sees hole 1 as mapped by her own pin (${mA})`);
@@ -286,10 +286,9 @@ const signInUi = async (pg, user) => { if (!/#\/profile/.test(pg.url())) await p
   const mB = await holeMode(pg, RB, "Bob");
   ok(mB === "capture", `Bob signs in on the same device and opens his own round on the same course: Ann's pin is not shown to him (${mB})`);
   if (SHOT) await pg.screenshot({ path: join(SHOTS, "pins_account_b_390.png") });
-  const box2 = await pg.locator(".glmap-wrap, .glmap, .maplibregl-map").first().boundingBox().catch(() => null);
-  if (box2) await pg.mouse.click(box2.x + box2.width * 0.3, box2.y + box2.height * 0.22);
-  await pg.waitForFunction(() => { const b = document.querySelector(".cap-save"); return b && !b.disabled; }, null, { timeout: 8000 }).catch(() => {});
+  await tapPin(pg, 0.3, 0.22);
   const nS = saves.length; await pg.locator(".cap-save").click().catch(() => {}); for (let i = 0; i < 80 && saves.length === nS; i++) await pg.waitForTimeout(100);
+  await stored(`gs:mypins:a:${PB.id}:${PKEY}`);
   const all = await pg.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith("gs:mypins:")).map((k) => [k, localStorage.getItem(k)])));
   const bKey = `gs:mypins:a:${PB.id}:${PKEY}`;
   ok(!!all[bKey] && !!all[mineKey] && all[bKey] !== all[mineKey] && JSON.parse(all[mineKey])["1"].hole.greenC.join() !== JSON.parse(all[bKey])["1"].hole.greenC.join(), "Bob's own pin is stored under his account and leaves Ann's untouched (two separate records for the same course)");

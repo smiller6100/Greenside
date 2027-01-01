@@ -10,6 +10,7 @@
 //      on an out-of-date pin until they confirm, and accepts Ann's pin with a reason. Only then does every golfer
 //      see hole 5.
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/p12r3_pins_app_test.mjs
+import { tapPin } from "./pin_tap.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
@@ -139,9 +140,7 @@ let annPins = "";
 const { ctx, pg } = await newPage(A);
 { const h4 = await openHole(pg, RA, "Ann", 4), h5 = await openHole(pg, RA, "Ann", MISSING);
   ok(h4.at === 4 && h4.mode === "mapped" && h5.at === MISSING && h5.offered === true && h5.mode === "capture", `Ann: hole 4 comes from the shared map; hole ${MISSING} is not pinned by default and opens for pinning from its optional link (${h4.mode} / ${h5.mode})`);
-  const box = await pg.locator(".glmap-wrap, .glmap, .maplibregl-map").first().boundingBox().catch(() => null);
-  if (box) await pg.mouse.click(box.x + box.width / 2, box.y + box.height * 0.3);
-  const canSave = await pg.waitForFunction(() => { const b = document.querySelector(".cap-save"); return b && !b.disabled; }, null, { timeout: 8000 }).then(() => true).catch(() => false);
+  const canSave = await tapPin(pg, 0.5, 0.3);
   // the connection drops while the pin is being saved: the golfer is told, nothing is recorded, and Save works again
   await ctx.route("**/api/savehole", (r) => r.abort("internetdisconnected"));
   if (canSave) await pg.locator(".cap-save").click();
@@ -174,9 +173,7 @@ const { ctx, pg } = await newPage(A);
   const b5 = await openHole(pg, RB, "Bob", MISSING);
   ok(b5.at === MISSING && b5.mode === "capture", `Bob signs in on the same phone: hole ${MISSING} is not mapped for him either (${b5.mode})`);
   if (SHOT) await pg.screenshot({ path: join(SHOTS, "pins_overlay_account_b_390.png") });
-  const n0 = saves.length; const box = await pg.locator(".glmap-wrap, .glmap, .maplibregl-map").first().boundingBox().catch(() => null);
-  if (box) await pg.mouse.click(box.x + box.width * 0.32, box.y + box.height * 0.22);
-  await pg.waitForFunction(() => { const b = document.querySelector(".cap-save"); return b && !b.disabled; }, null, { timeout: 8000 }).catch(() => {});
+  const n0 = saves.length; await tapPin(pg, 0.32, 0.22);
   await pg.locator(".cap-save").click().catch(() => {}); await until(() => saves.length > n0);
   await pg.waitForFunction((k) => localStorage.getItem(k) != null, keyB, { timeout: 8000 }).catch(() => {}); // stored once the phone has read the answer
   const all = await pg.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith("gs:mypins:")).map((k) => [k, localStorage.getItem(k)])));
