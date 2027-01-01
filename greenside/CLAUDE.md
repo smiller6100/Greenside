@@ -116,6 +116,8 @@ A screenshot the owner sends is an example of a problem, not its boundary: fix t
   A suggestion weighs every hazard, never the first one found. A point shown as a hazard's edge lies on its mapped outline. No share of shots ("8 of 10") is claimed. Distance arcs are optional, off by default, and give way to every control.
 - **A mapped shape is drawn only if a golf hole can have it** (`src/lib/holeShapes.ts`, one rule for every map, stored, new or on the phone). A lake is built whole,
   with its islands. Never judge by size, never name a course; what is held back goes to a person, and a verified map is never edited by it.
+- **A map is judged hole by hole** (`assocReport`, `src/lib/holeAssoc.ts`). Holes that conflict with the scorecard are kept back and go to Needs Review by number; the others are shown when they prove the map by themselves, on the measured
+  yardages. Nobody has to verify a map that proves itself, and a draft never changes what golfers get. Another course's card still shows nothing: a change to the rule is measured against real wrong cards first (`worker/hole_apart_test.mjs`, `qa4_parorder_test.mjs`).
 - **An automatic map never takes a person's place.** Every automatic save names the version it was built from (`expect`); `/savemap` checks version, author and
   completeness in the same step as the write. An answer the map service sent only in part is `partial`: shown for now, never stored, never a task.
 - **GPS counts only at the course** (`src/lib/courseRange.ts`): more than a mile from every mapped point of the round's holes, a hole measures from the mapped tee and says so. Never decide it from

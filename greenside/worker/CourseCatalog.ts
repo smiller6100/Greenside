@@ -14,7 +14,7 @@ import { openPars } from "../src/lib/cardScope";
 import { cardLevel } from "../src/lib/cardLevel"; // P13
 import { asked, mark, planCourse, type HaveCourse } from "./coursePackage"; // courses prepared from the clubs' own cards
 import { clubCard, clubCourses, clubKey, type ClubCard } from "../src/lib/clubCard";
-import { geoMeters, assocReport, identityKey, identityFor, cardFromRecord, measureHole, holesToHold, wholeCourseMap, adminPublished, cardRevOf, geoSigOf, geoSigV1Of, geoSigMatches, validationCurrent, activeResolutions, ASSOC_ENGINE, declaredUnit, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
+import { geoMeters, assocReport, identityKey, identityFor, unplacedKey, type Identity, cardFromRecord, measureHole, holesToHold, wholeCourseMap, adminPublished, cardRevOf, geoSigOf, geoSigV1Of, geoSigMatches, validationCurrent, activeResolutions, ASSOC_ENGINE, declaredUnit, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
 import { pinPlausibility, samePin, PIN_CAPS, farNewGeometry, validCoord, GEO_OVERRIDE_MIN, type FarGeo } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { adminAuthDO } from "./adminAuth"; // P12R3
 import { entitlementDO } from "./entitlements"; // P12 final (H)
@@ -365,14 +365,14 @@ export class CourseCatalog implements DurableObject {
   // P12 round 3 — the scorecard a shared map of this course is judged against, with its content revision. `card` is
   // non-null only for an AUTHORITATIVE whole-course scorecard with at least three holes; every other state is "not
   // validated" (never "valid"): absent, golfer-created, a selection of nines, or too little to judge.
-  // QA4 — the identity key of a catalog course (see holeAssoc identityFor): its name and coordinate, and only when
-  // the coordinate was NOT derived from the name (a geocode, an estimate, or a legacy record that does not say): a
-  // place found by looking the name up cannot confirm the name. A selection of nines has no key (its loops are assigned).
+  // QA4 — the identity key of a catalog course (see holeAssoc identityFor): its name and coordinate. When the
+  // coordinate may have been derived from the name (a geocode, an estimate, or an older record that does not say), the
+  // key says so (unplacedKey): a place found by looking the name up cannot confirm the name. A selection of nines has no key (its loops are assigned).
   idKeyOf(cid: string, layout: string | null = null): string | null {
     if (layout) return null;
     const r: any = this.ctx.storage.sql.exec("SELECT name,lat,lng,coord_src FROM courses WHERE id = ?", cid).toArray()[0];
-    if (!r || r.lat == null || r.lng == null || !["admin", "geometry", "provider", "user"].includes(String(r.coord_src || ""))) return null;
-    return identityKey(r.name, r.lat, r.lng);
+    if (!r || r.lat == null || r.lng == null) return null; const key = identityKey(r.name, r.lat, r.lng);
+    return ["admin", "geometry", "provider", "user"].includes(String(r.coord_src || "")) ? key : unplacedKey(key); // (the source was not recorded before 2026-12: the name still counts, the place does not)
   }
   /** P13 (owner: no written explanation for a routine correction) — what an administrator typed, or a plain factual
    *  description of the action. Who, when, the values before and after and the revision are recorded in every case. It
@@ -392,7 +392,7 @@ export class CourseCatalog implements DurableObject {
     sql.exec("UPDATE holemaps SET resolved = ? WHERE coordkey = ?", JSON.stringify(next), key); return it.hold;
   }
   /** assocReport options for a stored / incoming map of a catalog identity. */
-  assocOpt(cid: string, layout: string | null, map: any): { numberedFromCard: boolean; identity: boolean | "person" } {
+  assocOpt(cid: string, layout: string | null, map: any): { numberedFromCard: boolean; identity: Identity } {
     return { numberedFromCard: !!(map?.numbering && map.numbering.by === "card"), identity: identityFor(map, this.idKeyOf(cid, layout)) };
   }
   cardInfo(cid: string, layout: string | null): { state: "authoritative" | "not-authoritative" | "absent" | "layout"; card: CardHole[] | null; cardRev: string | null; n: number; auth: boolean } {
@@ -456,7 +456,7 @@ export class CourseCatalog implements DurableObject {
     const idFor = () => identityFor(map, this.idKeyOf(idn.cid, idn.layout));
     if (!ci.card) validated = !verified && ci.state !== "layout" && wholeCourseMap(map, idFor()); // no scorecard: the map stands on its own identity evidence
     else {
-      if (stamp === "current" && typeof stored.status === "string" && Array.isArray(stored.hold) && !(stored.ident && !verified && !this.assocOpt(idn.cid, idn.layout, map).identity)) { status = stored.status; conflict = stored.hold.map(Number); validated = stored.validated === true; }
+      if (stamp === "current" && typeof stored.status === "string" && Array.isArray(stored.hold) && !(stored.ident && !verified && ![true, "person"].includes(this.assocOpt(idn.cid, idn.layout, map).identity as any))) { status = stored.status; conflict = stored.hold.map(Number); validated = stored.validated === true; }
       else { const rep = assocReport(holes, ci.card, verified ? undefined : this.assocOpt(idn.cid, idn.layout, map)); status = rep.status; conflict = holesToHold(rep); validated = rep.validated === true; }
     }
     let rl: HoleResolution[] = []; try { rl = row.resolved ? JSON.parse(row.resolved) : []; } catch { rl = []; }
