@@ -315,9 +315,12 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
     const histStart = Date.now() - 6 * 3600000;
     ok((await post(`/api/org/${orgId}/outing/${code}/schedule`, owner, { startsAt: histStart, tz: "America/Chicago" })).ok, "outing rescheduled into the past for the history seed");
     const mins = PARS.map((p) => 255 * p / 72); const hist = {};
-    for (let g = 1; g <= 5; g++) {
+    // P18A: a hole is called a bottleneck only after five groups were held up there, so the first group is stopped there and five wait behind it.
+    ws.send(JSON.stringify({ type: "addPlayer", id: "hist6", name: "Hist Six", hcp: 9, group: "6" }));
+    for (let i = 0; i < 100 && !got.some((m) => m.type === "session" && m.pid === "hist6"); i++) await sleep(20);
+    for (let g = 1; g <= 6; g++) {
       const tee = histStart + (g - 1) * 10 * 60000; let t = tee + 60000; const h = { "1": { gf: t } };
-      for (let n = 1; n <= 18; n++) { t += (mins[n - 1] + (n === 7 && g === 2 ? 11 : 0)) * 60000; const front = g > 1 ? hist[String(g - 1)].h[String(n)].c : 0; t = Math.max(t, front + 2 * 60000); h[String(n)] = { ...(h[String(n)] || {}), c: Math.round(t) }; }
+      for (let n = 1; n <= 18; n++) { t += (mins[n - 1] + (n === 7 && g === 1 ? 45 : 0)) * 60000; const front = g > 1 ? hist[String(g - 1)].h[String(n)].c : 0; t = Math.max(t, front + 2 * 60000); h[String(n)] = { ...(h[String(n)] || {}), c: Math.round(t) }; }
       hist[String(g)] = { h };
     }
     ws.send(JSON.stringify({ type: "__test_prog", groups: hist }));

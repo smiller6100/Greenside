@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { ChevronDown, Eye } from "lucide-react";
+import { deviceTz, toDatetimeLocalInTz } from "../lib/tz";
 import { fetchCourseIntel, type IntelAsk } from "../lib/org";
 import type { By, CourseIntel as Intel, Fig } from "../lib/courseIntel";
 import { fmtDuration } from "../lib/pace";
@@ -61,10 +62,10 @@ function Holes({ d }: { d: Intel }) {
   </section>;
 }
 
-export default function CourseIntel({ orgId }: { orgId: string }) {
+export default function CourseIntel({ orgId, tz }: { orgId: string; tz?: string | null }) {
   const [ask, setAsk] = useState<IntelAsk>({ days: 90, by: "week" }), [dates, setDates] = useState(false);
-  const { res, stale, busy, again } = useStaffReport(orgId, JSON.stringify(ask), () => fetchCourseIntel(orgId, ask));
-  const d = res?.intel, set = (x: IntelAsk) => setAsk((c) => ({ ...c, ...x })), isoOf = (t: number) => { const x = new Date(t); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+  const { res, stale, busy, again } = useStaffReport(orgId, JSON.stringify([ask, tz]), () => fetchCourseIntel(orgId, ask, tz));
+  const d = res?.intel, set = (x: IntelAsk) => setAsk((c) => ({ ...c, ...x })), isoOf = (t: number) => toDatetimeLocalInTz(t, tz || deviceTz()).slice(0, 10);
   const pick = (v: string) => { if (v !== "dates") { setDates(false); setAsk(({ from: _f, to: _t, ...c }) => ({ ...c, days: Number(v) })); return; } setDates(true); setAsk(({ days: _d, ...c }) => ({ ...c, from: isoOf(res?.from || Date.now() - 90 * 86400000), to: isoOf(Date.now()) })); };
   const Pick = ({ id, label, value, list, on }: { id: string; label: string; value: string; list: { key: string; label: string }[]; on: (v: string) => void }) => (list.length < 2 ? null
     : <label>{label}<select className="cm-input" data-testid={"coi-f-" + id} value={value} onChange={(e) => on(e.target.value)}>{list.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select></label>);

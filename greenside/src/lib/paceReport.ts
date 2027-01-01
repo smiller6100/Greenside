@@ -28,7 +28,7 @@ const bucket = (xs: number[], edges: number[], fmt: (lo: number, hi: number | nu
   return out;
 };
 
-type GroupRec = { event: string; facility: string; group: string; teeAt: number | null; tl: Timeline; geo: ReturnType<typeof geoOf>; anchorAt: number | null; holes: number; src: PaceSource };
+type GroupRec = { event: string; facility: string; group: string; teeAt: number | null; tl: Timeline; geo: ReturnType<typeof geoOf>; anchorAt: number | null; holes: number; src: PaceSource; staffFinish?: boolean };
 
 export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings, audit: RangerAuditRow[], window: { from: number; to: number }) {
   const s = normPaceSettings(settingsIn);
@@ -37,23 +37,32 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
   const staff = new Map<string, { out?: number; in?: number }>(); // when staff sent a group off and saw it finish: a start without a phone, and a finish without a last score
   for (const a of [...(audit || [])].sort((x, y) => x.at - y.at)) { const k = `${a.code}:${a.group}`, r = staff.get(k) || {}; if (a.action === "out") staff.set(k, { out: a.at }); else if (a.action === "notout") staff.delete(k); else if (a.action === "in") staff.set(k, { ...r, in: a.at }); else if (a.action === "notin") staff.set(k, { out: r.out }); }
   const events: any[] = [];
+  // Visits are players in groups that went out. Different golfers are told apart by the account they played with; somebody without one is one golfer in
+  // one event. Golfers of a round its host shared are counted as visits and never compared with anybody (they agreed to pace, not to being recognized).
+  const known = new Set<string>(), guests = new Set<string>(); let seats = 0, shared = 0;
+  const people = (rnd: any, members: any[]) => { const mine = !rnd.paceOnly || rnd._club, ev = String(rnd.code).replace(/^([A-Z0-9]{3,12})R[2-8]$/, "$1"); for (const m of members) { seats++; if (!mine) { shared++; continue; } const t = rnd._ids?.[m.id]; if (t) known.add(String(t)); else guests.add(`${rnd._ev ? rnd._ref : ev}:${m.id}`); } };
   for (const rnd of rounds) {
     const src = normSource(rnd.src);
     const rows = fieldGroupRows(rnd);
     const ins = roundPaceInputs(rnd, rows.map((r) => ({ key: r.key, groupId: r.groupId, label: r.label, thru: r.thru, done: r.done, gpsHole: 0 })), s);
-    const evRecs: GroupRec[] = [];
+    const evRecs: GroupRec[] = []; let played = 0, golfers = 0;
+    for (const r of rows) if (r.thru > 0 || rnd.progress?.[r.groupId]?.first || Object.keys(rnd.progress?.[r.groupId]?.h || {}).length || staff.get(`${rnd.code}:${r.groupId}`)?.out) { played++; golfers += r.members.length; people(rnd, r.members); }
     for (const g of ins) {
       const by = staff.get(`${rnd.code}:${g.groupId}`) || {}; if (!g.prog && !(by.out && by.in)) continue;
       const geo = geoOf(g, s);
       const tl0 = groupTimeline(g.prog, geo.nums, geo.pids, by.out ?? g.teeAt), tl = { ...tl0, finishAt: tl0.finishAt ?? by.in ?? null };
       const anchorAt = by.out ?? (g.teeAt == null ? null : (tl.startAt != null && tl.startAt > g.teeAt ? tl.startAt : g.teeAt));
-      const rec = { event: rnd.code, facility: rnd.facility || facilityKey(rnd.state, rnd.code), group: g.groupId, teeAt: g.teeAt, tl, geo, anchorAt, holes: geo.holes, src };
+      const rec = { event: rnd.code, facility: rnd.facility || facilityKey(rnd.state, rnd.code), group: g.groupId, teeAt: g.teeAt, tl, geo, anchorAt, holes: geo.holes, src, staffFinish: tl0.finishAt == null && by.in != null };
       recs.push(rec); evRecs.push(rec);
     }
-    const rt = evRecs.filter((r) => r.anchorAt != null && r.tl.finishAt != null).map((r) => (r.tl.finishAt! - r.anchorAt!) / 60000).filter((m) => m > 30 && m < 600);
+    const x18 = evRecs.every((r) => r.holes === evRecs[0].holes), rt = evRecs.filter((r) => x18 && r.anchorAt != null && r.tl.finishAt != null).map((r) => (r.tl.finishAt! - r.anchorAt!) / 60000).filter((m) => m > 30 && m < 600);
     const fins = evRecs.map((r) => r.tl.finishAt).filter((x): x is number => x != null);
-    events.push({ code: rnd.code, src, srcLabel: SOURCE_LABEL[src], facility: rnd.facility || facilityKey(rnd.state, rnd.code), name: rnd.name || rnd.state?.courseName || rnd.code, startsAt: rnd.startsAt ?? null, groups: rows.length, golfers: rows.reduce((t, r) => t + r.members.length, 0), finished: rows.filter((r) => r.done).length, measuredGroups: evRecs.filter((r) => r.tl.measured >= r.holes / 2).length, medianRoundMin: r1(median(rt)), finishSpreadMin: fins.length >= 2 ? r1((Math.max(...fins) - Math.min(...fins)) / 60000) : null });
+    // a league's week is many scoring objects and one event; a Ryder Cup is one event in several sessions
+    const key = String((rnd as any)._ev || rnd.code); const ev = { key, id: String((rnd as any)._ev || rnd.code).replace(/^([A-Z0-9]{3,12})R[2-8]$/, "$1"), played, rt, fins, holes: layoutOf(rnd.state?.course).holes.length || 18, code: rnd.code, src, srcLabel: SOURCE_LABEL[src], facility: rnd.facility || facilityKey(rnd.state, rnd.code), name: rnd.name || rnd.state?.courseName || rnd.code, startsAt: rnd.startsAt ?? null, groups: rows.length, golfers, finished: rows.filter((r) => r.done).length, measuredGroups: evRecs.filter((r) => r.tl.measured >= r.holes / 2).length }; const same = (rnd as any)._ev ? events.find((e) => e.key === key && e.src === src) : null;
+    if (!same) events.push(ev); else { for (const k of ["played", "groups", "golfers", "finished", "measuredGroups"] as const) same[k] += ev[k]; same.rt.push(...rt); same.fins.push(...fins); same.startsAt ??= ev.startsAt; }
   }
+  // (the first and the last finish say something only when every group that went out has one)
+  for (const e of events) { e.roundN = e.rt.length; e.medianRoundMin = r1(median(e.rt)); e.finishSpreadMin = e.fins.length >= 2 && e.fins.length >= e.played ? r1((Math.max(...e.fins) - Math.min(...e.fins)) / 60000) : null; delete e.rt; delete e.fins; }
 
   // ---- waits: time on a hole beyond its allowance that is explained by the group in front ----
   // A group is "held" on a hole when it completed it within HELD_MS of the group in front completing it (it
@@ -105,7 +114,10 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
     rec.tl.holes.forEach((h, i) => { if (h.durMin == null) return; const w = waitOf.get(`${rec.event}|${rec.group}|${i}`) || 0; wait += w; play += h.durMin - w; n++; });
     if (n >= Math.max(3, rec.holes / 2)) { playTotals.push((play / n) * rec.holes); waitTotals.push((wait / n) * rec.holes); }
   }
-  const roundMins = recs.filter((r) => r.anchorAt != null && r.tl.finishAt != null).map((r) => (r.tl.finishAt! - r.anchorAt!) / 60000).filter((m) => m > 30 && m < 600);
+  // Eighteen and nine holes are two lengths of round: one median over both is the time of neither.
+  const timed = recs.filter((r) => r.anchorAt != null && r.tl.finishAt != null).map((r) => ({ r, min: (r.tl.finishAt! - r.anchorAt!) / 60000 })).filter((x) => x.min > 30 && x.min < 600), long = timed.filter((x) => x.r.holes === 18), nine = timed.filter((x) => x.r.holes === 9).map((x) => x.min);
+  const roundMins = long.map((x) => x.min), from = (x: GroupRec) => staff.get(`${x.event}:${x.group}`) || {};
+  const basis = { startStaff: timed.filter((x) => from(x.r).out).length, startTee: timed.filter((x) => !from(x.r).out).length, finishStaff: timed.filter((x) => x.r.staffFinish).length, finishScore: timed.filter((x) => !x.r.staffFinish).length };
 
   // ---- recurring bottlenecks: holes where groups waited (>= 2 min) in more than one event ----
   const bn = new Map<string, { facility: string; pid: string; num: number; events: Set<string>; waits: number[]; srcs: Set<PaceSource> }>();
@@ -129,9 +141,11 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
   // ---- ranger intervention effectiveness: pace lost per hole before vs after a contact ----
   const deltaAt = (rec: GroupRec, i: number) => rec.anchorAt == null || rec.tl.holes[i]?.completeAt == null || rec.tl.holes[i].batch ? null : (rec.tl.holes[i].completeAt! - rec.anchorAt) / 60000 - rec.geo.cum[i + 1];
   const recBy = new Map(recs.map((r) => [`${r.event}:${r.group}`, r]));
-  const contacts = (audit || []).filter((a) => a.action === "contacted" && a.at >= window.from && a.at <= window.to);
+  // a contact that was taken back (Undo) was none; what is on record about a round that is not in this report is not counted here
+  const inRep = new Set(rounds.map((r) => r.code)), rows = (audit || []).filter((a) => a.at >= window.from && a.at <= window.to && inRep.has(a.code)).sort((x, y) => x.at - y.at), contacts: RangerAuditRow[] = [];
+  for (const a of rows) { if (a.action === "contacted") contacts.push(a); else if (a.action === "clear") { const i = contacts.map((c) => `${c.code}:${c.group}`).lastIndexOf(`${a.code}:${a.group}`); if (i >= 0) contacts.splice(i, 1); } }
   // WS-F — staff sightings in the window (physical observations; provenance "observed").
-  const sightings = (audit || []).filter((a) => a.action === "seen" && a.at >= window.from && a.at <= window.to).length;
+  const sightings = rows.filter((a) => a.action === "seen").length;
   let notEvaluable = 0;
   const changes: number[] = []; let improved = 0, unchanged = 0, worsened = 0;
   for (const c of contacts) {
@@ -171,11 +185,13 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
   return {
     window: { from: window.from, to: window.to },
     events,
+    people: { visits: seats, shared, known: known.size, guests: guests.size },
     coverage: { events: events.length, groups: totalGroups, measuredGroups: withTl, holeCompletions: holeCells, batchShare: holeCells ? r1(batchCells / holeCells) : null, gpsGroups, confidence, bySource, arrivals },
     provenance,
     facilities: [...new Set(recs.map((r) => r.facility))],
     holes,
-    rounds: { n: roundMins.length, conf: confOf(roundMins.length, CONF_RULES.rounds[0], CONF_RULES.rounds[1]), medianMin: r1(median(roundMins)), p25: r1(pct(roundMins, 0.25)), p75: r1(pct(roundMins, 0.75)), targetMin18: s.targetMin18,
+    nine: { n: nine.length, conf: confOf(nine.length, CONF_RULES.rounds[0], CONF_RULES.rounds[1]), medianMin: r1(median(nine)), p25: r1(pct(nine, 0.25)), p75: r1(pct(nine, 0.75)), targetMin: s.targetMin18 / 2 },
+    rounds: { basis, n: roundMins.length, conf: confOf(roundMins.length, CONF_RULES.rounds[0], CONF_RULES.rounds[1]), medianMin: r1(median(roundMins)), p25: r1(pct(roundMins, 0.25)), p75: r1(pct(roundMins, 0.75)), targetMin18: s.targetMin18,
       buckets: bucket(roundMins, [0, 210, 240, 270, 300], (lo, hi) => hi == null ? `${Math.floor(lo / 60)}h ${lo % 60 || "00"}m +` : lo === 0 ? `under ${Math.floor(hi / 60)}h ${hi % 60 || "00"}m` : `${Math.floor(lo / 60)}h ${lo % 60 || "00"}m to ${Math.floor(hi / 60)}h ${hi % 60 || "00"}m`) },
     playWait: { n: playTotals.length, conf: confOf(playTotals.length, CONF_RULES.wait[0], CONF_RULES.wait[1]), medianPlayMin: r1(median(playTotals)), medianWaitMin: r1(median(waitTotals)),
       waitBuckets: bucket(waitTotals, [0, 5, 15, 30], (lo, hi) => hi == null ? `${lo}+ min` : `${lo} to ${hi} min`) },
@@ -186,6 +202,23 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
   };
 }
 export type PaceReport = ReturnType<typeof buildPaceReport>;
+
+/** Fewer than this many timed rounds, groups or contacts: no figure, in any view, event or file. */
+export const REPORT_MIN = 5;
+/** P18A — the report as it may leave the server: what rests on too few is not in it (null, with how many there were), so that no screen, paper or file can show it. */
+export function publishable(r: PaceReport): PaceReport {
+  const few = <T extends { n: number }>(x: T, n: number, keys: (keyof T)[]): T => (x.n >= n ? x : { ...x, ...Object.fromEntries(keys.map((k) => [k, null])) });
+  return { ...r, events: r.events.map((e) => (e.roundN >= REPORT_MIN ? e : { ...e, medianRoundMin: null })), holes: r.holes.map((h) => few(h.waitN >= REPORT_MIN ? h : { ...h, medianWaitMin: null, waitShare: null }, REPORT_MIN, ["medianMin", "p25", "p75", "overMin", "medianWaitMin", "waitShare"])),
+    rounds: few(r.rounds, REPORT_MIN, ["medianMin", "p25", "p75"]), nine: few(r.nine, REPORT_MIN, ["medianMin", "p25", "p75"]), playWait: few(r.playWait, REPORT_MIN, ["medianPlayMin", "medianWaitMin"]), spacing: few(r.spacing, CONF_RULES.spacing[0], ["medianGapMin", "p25", "p75"]),
+    bottlenecks: r.bottlenecks.filter((b) => b.waits >= REPORT_MIN), ranger: r.ranger.evaluated >= REPORT_MIN ? r.ranger : { ...r.ranger, medianChangePerHoleMin: null, p25ChangeMin: null, p75ChangeMin: null } };
+}
+/** When a round belongs to: the time it was set for, else when its first score came in, else when it was made. Null: never played and never set, so it is no part of any report. */
+export function playedAt(r: FieldRound): number | null {
+  const ok = (x: any) => (Number(x) > 0 ? Number(x) : null), set = ok(r.startsAt); if (set) return set;
+  const first = Object.values(r.progress || {}).map((p: any) => ok(p?.first) ?? ok(Math.min(...Object.values<any>(p?.h || {}).flatMap((h) => [ok(h?.c), ok(h?.s)].filter((x): x is number => x != null))) )).filter((x): x is number => x != null && Number.isFinite(x));
+  if (first.length) return Math.min(...first);
+  return Object.values<any>(r.state?.scores || {}).some((x) => Object.keys(x || {}).length) || Object.values<any>(r.state?.teamScores || {}).some((x) => Object.keys(x || {}).length) ? ok(r.scoredAt ?? r.createdAt ?? r.state?.createdAt) : null;
+}
 
 // ---------------------------------------------------------------- F2: scoring statistics per course ----
 // Historical scoring by hole from ELIGIBLE individual cards only:

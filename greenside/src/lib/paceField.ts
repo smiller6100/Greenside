@@ -8,7 +8,7 @@ import { computePace, roundPaceInputs, normSource, TV_KEEP_MS, type PaceSettings
 // `src` labels where the round comes from; `facility` (set by resolveFacilities) is the physical-course key
 // shared by every round played on the same course; `paceOnly` marks a round shared with the club by its host /
 // commissioner (everyday, league, Cup): staff see its pace, never its golfers' names, scores or coordinates.
-export type FieldRound = { code: string; name?: string; startsAt?: number | null; state?: any; positions?: Record<string, any>; progress?: Record<string, GroupProg> | null; src?: PaceSource; facility?: string; paceOnly?: boolean; createdAt?: number | null };
+export type FieldRound = { code: string; name?: string; startsAt?: number | null; state?: any; positions?: Record<string, any>; progress?: Record<string, GroupProg> | null; src?: PaceSource; facility?: string; paceOnly?: boolean; createdAt?: number | null; /** when the first score came in, where no hole was timed */ scoredAt?: number | null };
 export type FieldRow = { key: string; groupId: string; label: string; thru: number; done: boolean; holes: number; gps: GpsEvidence; members: any[]; eventCode: string; eventName: string; src: PaceSource };
 
 export const groupKey = (code: string, group: string) => `${code}:${group}`;
@@ -127,7 +127,7 @@ export function cupFieldRounds(cup: any, progress: Record<string, GroupProg> | n
     if (!players.length) continue;
     out.push({ code, name: `${cup.name || "Ryder Cup"} · ${sess.name || "Session"}`, startsAt: null, src: "cup", paceOnly: true,
       state: { course, players, scores, groupNames, courseName: snap?.name || "", lat: snap?.lat ?? undefined, lng: snap?.lng ?? undefined, cupTeamBall: teamBall, courseWhere: snap?.where || "", courseLayout: snap?.layout ?? null, nines: snap?.nines ?? null, ...(snap?.catalogCourseId ? { courseId: String(snap.catalogCourseId) } : {}) }, // [INTEL8] courseId: physical course identity
-      positions: {}, progress: prog, createdAt: cup.createdAt ?? null });
+      positions: {}, progress: prog, createdAt: cup.createdAt ?? null, ...(Number(sess.courseLockedAt) > 0 ? { scoredAt: Number(sess.courseLockedAt) } : {}) }); // (a session's card is locked by its first score)
   }
   return out;
 }

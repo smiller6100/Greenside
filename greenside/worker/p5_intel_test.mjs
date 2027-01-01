@@ -379,7 +379,7 @@ const G = (over) => { const g = { eventCode: "EVT", groupId: "1", courseKey: "C1
   ok(rp.facilities.length === 2 && rp.holes.filter((h) => h.num === 2).length === 2 && new Set(rp.holes.filter((h) => h.num === 2).map((h) => h.facility)).size === 2, "two courses of one club: hole 2 reported once per course, never merged");
   ok(rp.coverage.bySource.map((b) => b.src).join(",") === "outing,league" && rp.events.find((e) => e.code === "L1").srcLabel === "League", "coverage and events carry their source");
   ok(rp.provenance.waiting === "est-wait" && [].concat(rp.provenance.roundTimes).includes("score-time") && !JSON.stringify(rp.provenance).includes("gps") && [].concat(rp.provenance.playing).includes("est-wait"), "report provenance: waiting is estimated; times are score submission times; playing is never measured (WS-F)");
-  ok(rp.rounds.n === 6, "round time only for groups with a known start (the league round has no tee time)");
+  ok(rp.nine.n === 6 && rp.rounds.n === 0, "nine-hole rounds are timed by themselves, never in the eighteen-hole figure (P18A); round time only for groups with a known start (the league round has no tee time)");
 
   // ---- scoring statistics: eligible individual cards only ----
   const st9 = (code, extra) => ({ code, src: "outing", state: { lat: 43, lng: -89, courseName: "North", course: PARS.slice(0, 9).map((par, i) => ({ num: i + 1, par })), players: [], scores: {}, ...extra } });

@@ -61,6 +61,16 @@ export function wallClockExists(s: string, tz: string): boolean {
   return toDatetimeLocalInTz(utc, tz) === s.slice(0, 16);
 }
 
+/** The days of a club are the days where it is: the zone most of its events were set in (the latest of them decides a tie). Null: none has one yet. */
+export function clubTz(events: { tz?: string; createdAt?: number }[] | null | undefined): string | null {
+  const n = new Map<string, [number, number]>(); for (const e of events || []) if (e?.tz && validTz(e.tz)) { const x = n.get(e.tz) || [0, 0]; n.set(e.tz, [x[0] + 1, Math.max(x[1], Number(e.createdAt) || 0)]); }
+  return [...n].sort((a, b) => b[1][0] - a[1][0] || b[1][1] - a[1][1])[0]?.[0] || null;
+}
+/** The calendar day it is at `t` in that zone. */
+export function dayIn(t: number, tz: string): { y: number; m: number; d: number } { const [y, m, d] = toDatetimeLocalInTz(t, tz).slice(0, 10).split("-").map(Number); return { y, m, d }; }
+/** Midnight of that day there; a day or month out of range runs on into the next, as with Date. */
+export function midnightIn(y: number, m: number, d: number, tz: string): number { const x = new Date(Date.UTC(y, m - 1, d)); return zonedWallClockToUtc(x.getUTCFullYear(), x.getUTCMonth() + 1, x.getUTCDate(), 0, 0, tz); }
+
 export function deviceTz(): string {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; }
 }

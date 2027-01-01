@@ -120,7 +120,7 @@ console.log("WS-F — course intelligence phase 3 (unit)");
   const one = buildPaceReport([mk("DDD", 1, [85], 14)], DEFAULT_PACE, [], { from: NOW - 30 * 86400000, to: NOW });
   const bnOne = one.bottlenecks.find((b) => b.num === 7);
   ok(bnOne && bnOne.events === 1 && bnOne.waits >= CONF_RULES.bottleneck[1] && bnOne.conf === "partial", `a bottleneck from one event stays indicative however many waits (${bnOne?.waits} waits, ${bnOne?.conf})`);
-  ok(rep.ranger.contacts === 3 && rep.ranger.evaluated === 2 && rep.ranger.notEvaluable === 1 && rep.ranger.conf === "low", `ranger effectiveness: evaluated vs not evaluable, confidence low (${JSON.stringify(rep.ranger)})`);
+  ok(rep.ranger.contacts === 2 && rep.ranger.evaluated === 2 && rep.ranger.notEvaluable === 0 && rep.ranger.conf === "low", `ranger effectiveness: only contacts with groups of this report (P18A), evaluated, confidence low (${JSON.stringify(rep.ranger)})`);
   ok(rep.ranger.sightings === 1 && [].concat(rep.provenance.ranger).includes("observed"), "ranger section counts sightings and labels them observed");
   ok([].concat(rep.provenance.playing).includes("est-wait") && rep.provenance.waiting === "est-wait" && rep.provenance.bottlenecks === "est-wait", "playing, waiting and bottlenecks are labelled as estimates");
   ok(!JSON.stringify(rep.provenance).includes("gps"), "no figure is labelled a measured GPS observation");

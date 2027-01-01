@@ -95,6 +95,7 @@ const stats0 = await adm("/api/admin/stats");
 const t0 = Date.now();
 const started = await sim(SBO, SHOP, { action: "start", groups: 5, speed: 60 });
 ok(started.s === 200 && started.ok === true && started.sim.on === true && started.sim.running === true && started.sim.groups === 5 && started.sim.speed === 60 && started.sim.by === SHOP.id && started.sim.startedAt >= t0, "C: pro-shop staff of the test club start 5 simulated groups at 60x");
+{ const rp = await J(await get(`/api/org/${SBO}/reports?days=7`, STAFF)); ok(rp.s === 200 && !/GS2SIM|Simulated/.test(JSON.stringify(rp)) && rp.report.people.visits === 0, "C: and never in a report (P18A): a report is what was played"); }
 { const b = await board(SBO, STAFF); const r = (b.rounds || []).find((x) => x.code === "GS2SIM");
   ok(!!r && r.name === "Simulated outing" && r.simulated === true && r.state.simulated === true && ["everyday", "league", "outing"].every((x) => b.rounds.some((y) => y.src === x && y.simulated === true && /^Simulated /.test(y.name))) && r.state.players.length >= 4 && r.state.players.every((p) => /^Sim /.test(p.name)) && r.state.courseName === NAME, `C: the test club's board carries the simulated field, labelled as simulated (${r && r.state.players.length} golfers)`);
   ok(!!r && Object.keys(r).every((k) => !k.startsWith("_")) && Object.values(r.positions).every((p) => p.simulated === true && Math.abs(p.lat - 43.2204) < 0.02), "C: its positions are on the test course and marked simulated; no server-only field leaves");

@@ -212,7 +212,15 @@ function OutingDetailBody(p: any) {
   const [brandOpen, setBrandOpen] = useState(false), [inviting, setInviting] = useState(false);
   const rc = regCounts || {};
   const notArrived = regCounts ? Math.max(0, (rc.registered || 0) - (rc.checkedIn || 0)) : null;
-  useEffect(() => { if (/\/registration$/.test(location.hash)) document.getElementById("od-registration")?.scrollIntoView({ block: "start" }); }, [!regCounts, inGroups == null]); // the starter's "Check-in"
+  // The starter's "Check-in" opens here at the golfers. Panels above them fill in as they load, so the place is held
+  // until the page has settled, or until the person moves it themselves.
+  useEffect(() => {
+    if (!/\/registration$/.test(location.hash)) return;
+    const at = document.getElementById("od-registration"); if (!at?.parentElement) return; // (the body keeps the screen's height: the page that grows is the panels' own)
+    const go = () => at.scrollIntoView({ block: "start" }), seen = new ResizeObserver(go), by = ["pointerdown", "wheel", "touchstart", "keydown"];
+    const stop = () => { seen.disconnect(); clearTimeout(t); by.forEach((e) => removeEventListener(e, stop)); }, t = setTimeout(stop, 8000);
+    go(); seen.observe(at.parentElement); by.forEach((e) => addEventListener(e, stop, { passive: true })); return stop;
+  }, []);
   const goTo = (id: string) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
   return (
     <>

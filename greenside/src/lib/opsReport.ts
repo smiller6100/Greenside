@@ -2,22 +2,22 @@
 // (lib/paceReport) and the course's own log (worker/courseToday.ts) already hold; nothing is stored for it. The screen, the paper and the file show the same lines.
 import { fmtDuration, SOURCE_LABEL } from "./pace";
 import { CART, COND, MARK, type CartRule, type Cond, type MarkKind } from "./courseToday";
-import type { PaceReport } from "./paceReport";
+import { REPORT_MIN, type PaceReport } from "./paceReport";
+import { dayIn, deviceTz, midnightIn } from "./tz";
 
 export type Span = "day" | "week" | "month";
 /** Fewer than this many timed rounds or groups: no figure. */
-export const OPS_MIN = 5;
-const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-/** The days of the span that holds `at`, on this device's calendar. A week runs Monday to Sunday, so that a weekend stays whole. */
-export function spanOf(span: Span, at: Date): { from: Date; to: Date; label: string } {
-  const d = midnight(at), y = d.getFullYear(), m = d.getMonth(), from = span === "month" ? new Date(y, m, 1) : span === "week" ? new Date(y, m, d.getDate() - ((d.getDay() + 6) % 7)) : d;
-  const next = span === "month" ? new Date(y, m + 1, 1) : new Date(from.getFullYear(), from.getMonth(), from.getDate() + (span === "week" ? 7 : 1)), last = new Date(next.getTime() - 1), f = (x: Date, o: Intl.DateTimeFormatOptions) => x.toLocaleDateString(undefined, o);
-  return { from, to: last, label: span === "month" ? f(from, { month: "long", year: "numeric" }) : span === "day" ? f(from, { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : `${f(from, { month: "short", day: "numeric" })} \u2013 ${f(last, { month: "short", day: "numeric", year: "numeric" })}` };
+export const OPS_MIN = REPORT_MIN;
+/** The days of the span that holds `at`, where the club is (`tz`; the device's own zone until the club has one). A week runs Monday to Sunday, so that a weekend stays whole. */
+export function spanOf(span: Span, at: Date, tz = deviceTz()): { from: Date; to: Date; label: string } {
+  const { y, m, d } = dayIn(at.getTime(), tz), wd = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7, d0 = span === "month" ? 1 : span === "week" ? d - wd : d, n = span === "day" ? 1 : 7;
+  const from = midnightIn(y, m, d0, tz), last = (span === "month" ? midnightIn(y, m + 1, 1, tz) : midnightIn(y, m, d0 + n, tz)) - 1, f = (x: number, o: Intl.DateTimeFormatOptions) => new Date(x).toLocaleDateString(undefined, { ...o, timeZone: tz });
+  return { from: new Date(from), to: new Date(last), label: span === "month" ? f(from, { month: "long", year: "numeric" }) : span === "day" ? f(from, { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : `${f(from, { month: "short", day: "numeric" })} \u2013 ${f(last, { month: "short", day: "numeric", year: "numeric" })}` };
 }
-export const step = (span: Span, at: Date, n: number): Date => { const { from } = spanOf(span, at); return span === "month" ? new Date(from.getFullYear(), from.getMonth() + n, 1) : new Date(from.getFullYear(), from.getMonth(), from.getDate() + n * (span === "week" ? 7 : 1)); };
+export const step = (span: Span, at: Date, n: number, tz = deviceTz()): Date => { const { y, m, d } = dayIn(spanOf(span, at, tz).from.getTime(), tz); return new Date(span === "month" ? midnightIn(y, m + n, 1, tz) : midnightIn(y, m, d + n * (span === "week" ? 7 : 1), tz)); };
 
 export type Line = { label: string; value: string | null; /** what it rests on, or why there is no figure */ note: string };
-export type Ops = { facts: Line[]; pace: Line[]; slow: Line[]; events: { name: string; kind: string; at: number | null; groups: number; golfers: number; finished: number; round: number | null }[]; setup: { at: number; course: string; text: string }[] | null; missing: string[] };
+export type Ops = { facts: Line[]; pace: Line[]; /** how the times came about: entered, seen by staff, or estimated */ basis: string; slow: Line[]; events: { name: string; kind: string; at: number | null; groups: number; played: number; golfers: number; finished: number; round: number | null; rounds: number }[]; setup: { at: number; course: string; text: string }[] | null; missing: string[] };
 const n = (x: number, w: string) => `${x.toLocaleString()} ${w}${x === 1 ? "" : "s"}`;
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -30,21 +30,24 @@ export function logWords(what: string): string | null {
   if (what.startsWith("notice: ")) return `Notice: ${what.slice(8)}`; return what === "notice off" ? "Notice ended" : null;
 }
 
-export function buildOps(rep: PaceReport, setup: { course: string; log: [number, string][] }[] | null | undefined, capped?: { shown: number; of: number } | null): Ops {
-  const ev = rep.events as any[], sum = (k: string) => ev.reduce((t, e) => t + (Number(e[k]) || 0), 0), groups = sum("groups"), c = rep.coverage, missing: string[] = [];
-  const day = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+export function buildOps(rep: PaceReport, setup: { course: string; log: [number, string][] }[] | null | undefined, capped?: { shown: number; of: number } | null, more: { tz?: string; unsure?: number } = {}): Ops {
+  const ev = rep.events as any[], sum = (k: string) => ev.reduce((t, e) => t + (Number(e[k]) || 0), 0), groups = sum("groups"), played = sum("played"), c = rep.coverage, p = rep.people, missing: string[] = [], tz = more.tz || deviceTz();
+  const day = (t: number) => { const d = dayIn(t, tz); return `${d.y}-${d.m}-${d.d}`; }, ids = (l: any[]) => new Set(l.map((e) => e.id || e.key || e.code)).size, kinds = [...new Set(ev.map((e) => e.src))].map((s) => `${SOURCE_LABEL[s as keyof typeof SOURCE_LABEL]} ${ids(ev.filter((e) => e.src === s))}`), none = groups > 0 && !played; // on the tee sheet, and not one score: what happened is not known, and that is not zero
   const facts: Line[] = [
-    { label: "Events and rounds", value: String(ev.length), note: ev.length ? Object.entries(ev.reduce((a: Record<string, number>, e) => { a[e.srcLabel || SOURCE_LABEL[e.src as keyof typeof SOURCE_LABEL]] = (a[e.srcLabel || SOURCE_LABEL[e.src as keyof typeof SOURCE_LABEL]] || 0) + 1; return a; }, {})).map(([k, v]) => `${k} ${v}`).join(", ") : "" },
-    { label: "Groups", value: String(groups), note: groups ? `${sum("finished")} finished` : "" },
-    { label: "Golfers in GS2", value: String(sum("golfers")), note: "" },
+    { label: "Events and rounds", value: String(ids(ev)), note: kinds.join(", ") },
+    { label: "Groups", value: none ? null : String(played), note: none ? `${n(groups, "group")} set, no scores` : played ? `${sum("finished")} finished` : "" },
+    { label: "Player visits", value: none ? null : String(p.visits), note: p.visits ? "One for each golfer in each round" : "" },
+    ...(p.visits ? [{ label: "Different golfers", value: p.known + p.guests ? (p.guests && ids(ev) > 1 ? "Up to " : "") + String(p.known + p.guests) : null, note: [p.guests ? `${p.guests} without an account, counted once in each event` : "", p.shared ? `${n(p.shared, "visit")} in shared rounds not included` : ""].filter(Boolean).join("; ") }] : []),
   ];
-  const need = (have: number, w: string) => (have ? `${have} of ${OPS_MIN} ${w} needed` : `No timed ${w}`);
+  const need = (have: number, w: string) => (have ? `${have} of ${OPS_MIN} ${w} needed` : `No timed ${w}`), has = (x: number, v: number | null) => x >= OPS_MIN && v != null;
   const pace: Line[] = [
-    { label: "Median round", value: rep.rounds.n >= OPS_MIN && rep.rounds.medianMin != null ? fmtDuration(rep.rounds.medianMin) : null, note: rep.rounds.n >= OPS_MIN ? `${n(rep.rounds.n, "round")}, target ${fmtDuration(rep.rounds.targetMin18)}` : need(rep.rounds.n, "rounds") },
-    { label: "Waiting per round (estimate)", value: rep.playWait.n >= OPS_MIN && rep.playWait.medianWaitMin != null ? `${Math.round(rep.playWait.medianWaitMin)} min` : null, note: rep.playWait.n >= OPS_MIN ? n(rep.playWait.n, "group") : need(rep.playWait.n, "groups") },
-    { label: "Ranger contacts", value: String(rep.ranger.contacts), note: rep.ranger.evaluated ? `${rep.ranger.improved} of ${rep.ranger.evaluated} groups faster after it` : "" },
+    ...(rep.rounds.n || !rep.nine.n ? [{ label: "Median round", value: has(rep.rounds.n, rep.rounds.medianMin) ? fmtDuration(rep.rounds.medianMin!) : null, note: has(rep.rounds.n, rep.rounds.medianMin) ? `${n(rep.rounds.n, "round")}, target ${fmtDuration(rep.rounds.targetMin18)}` : need(rep.rounds.n, "rounds") }] : []),
+    ...(rep.nine.n ? [{ label: "Median nine holes", value: has(rep.nine.n, rep.nine.medianMin) ? fmtDuration(rep.nine.medianMin!) : null, note: has(rep.nine.n, rep.nine.medianMin) ? `${n(rep.nine.n, "round")}, target ${fmtDuration(rep.nine.targetMin)}` : need(rep.nine.n, "rounds") }] : []),
+    { label: "Waiting per round (estimate)", value: has(rep.playWait.n, rep.playWait.medianWaitMin) ? `${Math.round(rep.playWait.medianWaitMin!)} min` : null, note: has(rep.playWait.n, rep.playWait.medianWaitMin) ? n(rep.playWait.n, "group") : need(rep.playWait.n, "groups") },
+    { label: "Ranger contacts", value: String(rep.ranger.contacts), note: rep.ranger.evaluated >= OPS_MIN ? `${rep.ranger.improved} of ${rep.ranger.evaluated} groups faster after it` : "" },
   ];
-  const slow = rep.holes.filter((h) => h.n >= OPS_MIN && (h.overMin || 0) >= 1).sort((a, b) => (b.overMin || 0) - (a.overMin || 0)).slice(0, 5).map((h) => ({ label: `Hole ${h.pid.includes(":") ? h.pid.split(":").join(" ") : h.num}`, value: `${(h.medianMin || 0).toFixed(0)} min`, note: `${(h.overMin || 0).toFixed(0)} over its target, ${n(h.n, "group")}` }));
+  const b = rep.rounds.basis, a = c.arrivals, holesT = a.score + a.gps + a.start, basis = [b.finishScore + b.finishStaff ? `Rounds are timed from ${[b.startStaff && `a start seen by staff (${b.startStaff})`, b.startTee && `the tee time or a phone (${b.startTee})`].filter(Boolean).join(" or ")} to ${[b.finishScore && `the last score (${b.finishScore})`, b.finishStaff && `a finish seen by staff (${b.finishStaff})`].filter(Boolean).join(" or ")}.` : "", holesT ? `Holes are timed from ${[a.score && `scores (${a.score.toLocaleString()})`, a.gps + a.start && `phone location (${(a.gps + a.start).toLocaleString()})`].filter(Boolean).join(" and ")}.` : ""].filter(Boolean).join(" ");
+  const slow = rep.holes.filter((h) => has(h.n, h.medianMin) && (h.overMin || 0) >= 1).sort((a, b) => (b.overMin || 0) - (a.overMin || 0)).slice(0, 5).map((h) => ({ label: `Hole ${h.pid.includes(":") ? h.pid.split(":").join(" ") : h.num}`, value: `${(h.medianMin || 0).toFixed(0)} min`, note: `${(h.overMin || 0).toFixed(0)} over its target, ${n(h.n, "group")}` }));
   let lines: Ops["setup"] = null;
   if (setup) {
     lines = []; const many = setup.length > 1; let pins = 0, tasks = 0; const days = new Set<string>();
@@ -52,17 +55,19 @@ export function buildOps(rep: PaceReport, setup: { course: string; log: [number,
     facts.push({ label: "Pins set", value: String(pins), note: pins ? `On ${n(days.size, "day")}` : "" }, { label: "Tasks done", value: String(tasks), note: "" });
   }
   if (ev.length) missing.push("Golfers who did not use GS2 are not in this report.");
-  if (groups > c.measuredGroups) missing.push(`${n(groups - c.measuredGroups, "group")} of ${groups} without hole times.`);
+  if (groups > played && played) missing.push(`${n(groups - played, "group")} on a tee sheet without a score or a start.`);
+  if (played > c.measuredGroups) missing.push(`${n(played - c.measuredGroups, "group")} of ${played} without hole times.`);
   if (c.batchShare) missing.push(`${Math.round(c.batchShare * 100)}% of the holes were entered together and are not timed.`);
+  if (more.unsure) missing.push(`${n(more.unsure, "group")} may be in this report twice: the same golfers in two rounds at the same time.`);
   if (capped) missing.push(`Only the latest ${capped.shown} of ${capped.of} events are counted.`);
-  return { facts, pace, slow, setup: lines, missing, events: [...ev].sort((a, b) => (a.startsAt || 0) - (b.startsAt || 0)).map((e) => ({ name: e.name, kind: e.srcLabel, at: e.startsAt, groups: e.groups, golfers: e.golfers || 0, finished: e.finished || 0, round: e.medianRoundMin })) };
+  return { facts, pace, basis, slow, setup: lines, missing, events: [...ev].sort((a, b) => (a.startsAt || 0) - (b.startsAt || 0)).map((e) => ({ name: e.name, kind: e.srcLabel, at: e.startsAt, groups: e.groups, played: e.played, golfers: e.golfers || 0, finished: e.finished || 0, round: (e.roundN || 0) >= OPS_MIN ? e.medianRoundMin : null, rounds: e.roundN || 0 })) };
 }
 
 /** A spreadsheet must read a name as text, whatever it begins with. */
 const cell = (x: string | number | null | undefined) => { let s = x == null ? "" : String(x); if (/^[=+\-@\t\r]/.test(s) && typeof x !== "number") s = "'" + s; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-export function opsCsv(club: string, period: string, o: Ops): string {
-  const t = (x: number | null) => (x == null ? "" : new Date(x).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })), rows: (string | number | null)[][] = [["Club", club], ["Period", period], [], ["Figure", "Value", "Based on"], ...[...o.facts, ...o.pace, ...o.slow].map((l) => [l.label, l.value ?? "Not enough yet", l.note]),
-    [], ["Event or round", "Kind", "Start", "Groups", "Golfers in GS2", "Groups finished", "Median round (min)"], ...o.events.map((e) => [e.name, e.kind, t(e.at), e.groups, e.golfers, e.finished, e.round]),
-    ...(o.setup?.length ? [[], ["Course setup", "When", "Course"], ...o.setup.map((s) => [s.text, t(s.at), s.course])] : []), ...(o.missing.length ? [[], ["Not in this report"], ...o.missing.map((m) => [m])] : [])];
+export function opsCsv(club: string, period: string, o: Ops, tz = deviceTz()): string {
+  const t = (x: number | null) => (x == null ? "" : new Date(x).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short", timeZone: tz })), rows: (string | number | null)[][] = [["Club", club], ["Period", period], ["Time zone", tz], [], ["Figure", "Value", "Based on"], ...[...o.facts, ...o.pace, ...o.slow].map((l) => [l.label, l.value ?? "Not enough yet", l.note]),
+    [], ["Event or round", "Kind", "Start", "Groups set", "Groups played", "Player visits", "Groups finished", "Timed rounds", "Median round (min)"], ...o.events.map((e) => [e.name, e.kind, t(e.at), e.groups, e.played || "Not recorded", e.played ? e.golfers : "Not recorded", e.played ? e.finished : "Not recorded", e.rounds, e.round ?? "Not enough yet"]),
+    ...(o.basis ? [[], ["How it was timed"], [o.basis]] : []), ...(o.setup?.length ? [[], ["Course setup", "When", "Course"], ...o.setup.map((s) => [s.text, t(s.at), s.course])] : []), ...(o.missing.length ? [[], ["Not in this report"], ...o.missing.map((m) => [m])] : [])];
   return "\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 }

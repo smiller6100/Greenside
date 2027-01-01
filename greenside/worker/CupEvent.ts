@@ -658,14 +658,15 @@ export class CupEvent implements DurableObject {
   async cupProg(mt: CupState["matches"][number], hole: number, epochIn?: number): Promise<void> {
     const epoch = Number.isFinite(epochIn) ? Number(epochIn) : await this.paceEpoch();
     if (this._paceAttach === undefined) this._paceAttach = (await this.ctx.storage.get<any>("paceAttach")) || null;
-    if (!this._paceAttach && !Number.isFinite(epochIn)) return;
+    // P18A — a Ryder Cup the club itself runs is timed as its leagues are: when a hole was scored, never by whom or what.
+    const club = ownerOf("cup", { owner: await this.ctx.storage.get("owner") }).kind === "facility"; if (!this._paceAttach && !club && !Number.isFinite(epochIn)) return;
     const teamBall = mt.format === "foursomes" || mt.format === "scramble";
     const slots = teamBall ? ["A", "B"] : [...mt.sideA, ...mt.sideB];
     const complete = slots.length > 0 && slots.every((sl) => mt.scores[sl]?.[hole] != null);
     const k = "cprog:" + mt.id, key = String(hole + 1), now = Date.now();
     await this.progChain(async () => {
       const att = await this.ctx.storage.get<any>("paceAttach"), wd = await this.ctx.storage.get<any>("paceWd");
-      if (!att || (wd ? Number(wd.epoch) || 0 : 0) !== epoch || (wd && wd.pending)) return;
+      if ((!att && !club) || (wd ? Number(wd.epoch) || 0 : 0) !== epoch || (wd && wd.pending)) return;
       const rec = (await this.ctx.storage.get<any>(k)) || { h: {} };
       const h = (rec.h[key] ||= {}); let ch = false;
       if (!h.s) { h.s = now; ch = true; }

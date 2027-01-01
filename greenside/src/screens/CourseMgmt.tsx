@@ -1,3 +1,4 @@
+import { clubTz } from "../lib/tz";
 import { openReport } from "../lib/diag"; // P16
 import { testRoundState } from "../lib/testRound";
 import ArchivedFold from "../components/ui/ArchivedFold"; import { listsVersion, sinceRead } from "../lib/archive"; // P15
@@ -47,6 +48,8 @@ import ClaimCourse, { myClaims, CLAIM_STATUS, type MyClaim } from "../components
 import GsLoading from "../components/GsLoading"; // LOAD9 — the shared branded loader
 
 const DROP_MS = 120000;   // after this long with no successful poll, sensitive precise state is cleared
+/** Why an action for a group on the course was not recorded. */
+const FIELD_NO: Record<string, string> = { "no-group": "That group is no longer in this event.", "not-found": "That event is no longer on your course.", "bad-hole": "That hole is not part of this round.", over: "This event is over.", withdrawn: "That round is no longer shared with your club.", finished: "Already recorded as finished.", "not-started": "This group has not started yet.", changed: "A colleague changed this since. Nothing was taken back." };
 const ROLES: OrgRole[] = ["admin", "manager", "proshop", "superintendent", "starter", "ranger", "viewer"];
 const roleLabel: Record<OrgRole, string> = { owner: "Owner", admin: "Administrator", manager: "Event manager", proshop: "Pro shop", starter: "Starter", ranger: "Ranger", superintendent: "Superintendent", viewer: "Viewer" };
 
@@ -125,6 +128,7 @@ export default function CourseMgmt() {
   const [orgId, setOrgId] = useState<string>("");
   const orgRef = useRef("");
   const [viewRead, setView] = useState<OrgView | null>(null), listsVer = listsVersion();
+  const homeTz = useMemo(() => clubTz(viewRead?.events), [viewRead]);
   const view = useMemo(() => (viewRead ? { ...viewRead, events: sinceRead(viewRead.events || [], viewRead.readAt ?? listsVer) } : null), [viewRead, listsVer]); // what was just archived or deleted is gone from the lists at once
   const [msg, setMsg] = useState("");
   // P13 (workstream D) — simulated course activity controls (test club only)
@@ -432,13 +436,14 @@ export default function CourseMgmt() {
   const doSignout = async () => { const r = await rotateSecret(); setMsg(r.ok ? "Signed out of all other devices." : (r.error || "Couldn't sign out other devices.")); };
 
   // What staff do for a group on the course. Shown only once the server has it.
-  const doField = async (eventCode: string, groupId: string, action: FieldAct, more?: { hole?: number; text?: string; groups?: string[] }) => {
-    if (!orgId) return; const k = `${eventCode}:${groupId}`; setRangerBusy(k);
+  const doField = async (eventCode: string, groupId: string, action: FieldAct, more?: { hole?: number; text?: string; groups?: string[]; was?: number }) => {
+    if (!orgId) return null; const k = `${eventCode}:${groupId}`; setRangerBusy(k);
     const r = await markRanger(orgId, eventCode, groupId, action, more);
     setRangerBusy("");
-    if (!r.ok) setMsg(r.status === 403 ? "Your role can see the course but not change this." : (r.error || "Couldn't save that."));
+    if (!r.ok) setMsg(r.status === 403 ? "Your role can see the course but not change this." : (FIELD_NO[r.error || ""] || r.error || "Couldn't save that.")), ["no-group", "not-found", "over", "withdrawn"].includes(r.error || "") && poll();
     else if (action === "contacted" || action === "clear") setRanger((m) => { const n = { ...m }; if (r.mark) n[k] = r.mark; else delete n[k]; return n; });
-    else setSeenMap((m) => ({ ...m, ...(r.all || (r.seen ? { [k]: r.seen } : {})) }));
+    if (action !== "contacted" && action !== "clear" && (r.all || r.seen)) setSeenMap((m) => ({ ...m, ...(r.all || { [k]: r.seen! }) }));
+    return r;
   };
   const doPaceSave = async () => {
     if (!orgId || !paceForm) return;
@@ -757,7 +762,7 @@ export default function CourseMgmt() {
             </>)}
             {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : live())}
             {section === "clubhouse" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : PaceBoard())}
-            {section === "reports" && (noOrg ? <Empty icon={BarChart3} title="Select or create a club first." sub2="Head to Overview." /> : <Reports orgId={orgId} club={view?.org?.branding?.displayName || view?.org?.name || ""} />)}
+            {section === "reports" && (noOrg ? <Empty icon={BarChart3} title="Select or create a club first." sub2="Head to Overview." /> : <Reports orgId={orgId} club={view?.org?.branding?.displayName || view?.org?.name || ""} tz={homeTz} />)}
             {section === "course" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : sets(role || "") ? <CmCourse key={orgId} orgId={orgId} canCard={canStaff} /> : <Empty icon={Building2} title="Your role does not set up the course." />)}
             {(section === "staff" || section === "settings") && canStaff && <SectionSwitch label="Management" items={[{ id: "staff", label: "Staff", Icon: Users }, { id: "settings", label: "Settings", Icon: SettingsIcon }]} cur={section} go={(x) => go(x)} />}
             {section === "staff" && (noOrg ? <Empty icon={Users} title="Select or create a club first." sub2="Head to Overview." /> : <Staff />)}

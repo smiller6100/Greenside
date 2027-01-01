@@ -23,7 +23,7 @@ const Bar = ({ v, max, label }: { v: number; max: number; label: string }) => (
   <span className="pr-bar" title={label} aria-hidden="true"><span style={{ width: `${max > 0 ? Math.max(2, (v / max) * 100) : 0}%` }} /></span>
 );
 
-export default function PaceReports({ orgId }: { orgId: string }) {
+export default function PaceReports({ orgId, tz }: { orgId: string; tz?: string | null }) {
   const [days, setDays] = useState(30);
   const [src, setSrc] = useState<PaceSource[]>([]); // empty = every source
   const { res, stale, busy } = useStaffReport(orgId, [days, src.join(",")].join("|"), () => fetchPaceReport(orgId, days, src)); // P16: who may still see it, and what a failed reading leaves on screen
@@ -60,7 +60,7 @@ export default function PaceReports({ orgId }: { orgId: string }) {
         <ProvLegend only={[...new Set<Prov>([...(Object.values(rep.provenance || {}) as (Prov | Prov[])[]).flat(), "scheduled"])]} note="Hole and round times are when scores reached the server, not when shots were played." />
 
         <div className="cm-stats pr-stats">
-          <div className="cm-stat" data-sec="rounds"><div className="lab">Median round</div><div className="num">{rep.rounds.medianMin != null ? fmtDuration(rep.rounds.medianMin) : "—"}</div><div className="h">target {fmtDuration(rep.rounds.targetMin18)}</div><div className="pr-meta"><ConfChip n={rep.rounds.n} conf={rep.rounds.conf} unit="rounds" /><ProvTags list={rep.provenance.roundTimes as any} /></div></div>
+          <div className="cm-stat" data-sec="rounds"><div className="lab">Median round</div><div className="num">{rep.rounds.medianMin != null ? fmtDuration(rep.rounds.medianMin) : "—"}</div><div className="h">target {fmtDuration(rep.rounds.targetMin18)}{rep.nine.medianMin != null ? ` · nine holes ${fmtDuration(rep.nine.medianMin)}` : ""}</div><div className="pr-meta"><ConfChip n={rep.rounds.n} conf={rep.rounds.conf} unit="rounds" /><ProvTags list={rep.provenance.roundTimes as any} /></div></div>
           <div className="cm-stat" data-sec="wait"><div className="lab">Waiting per round</div><div className="num">{rep.playWait.medianWaitMin != null ? `~${Math.round(rep.playWait.medianWaitMin)} min` : "—"}</div><div className="h">{rep.playWait.medianPlayMin != null ? `${fmtDuration(rep.playWait.medianPlayMin)} between scores, less waiting` : "median, scaled to a full round"}</div><div className="pr-meta"><ConfChip n={rep.playWait.n} conf={rep.playWait.conf} unit="groups" /><ProvTags list={rep.provenance.waiting as any} /></div></div>
           <div className="cm-stat" data-sec="spacing"><div className="lab">Group spacing</div><div className="num">{m1(rep.spacing.medianGapMin)}</div><div className="h">median gap · scheduled {rep.spacing.scheduledMin} min</div><div className="pr-meta"><ConfChip n={rep.spacing.n} conf={rep.spacing.conf} unit="gaps" /><ProvTags list={rep.provenance.spacing as any} /></div></div>
           <div className="cm-stat" data-sec="ranger"><div className="lab">Ranger contacts</div><div className="num">{rep.ranger.contacts}</div><div className="h">{rep.ranger.evaluated ? `${rep.ranger.improved} improved · ${rep.ranger.unchanged} unchanged · ${rep.ranger.worsened} worse` : "none with enough hole times to evaluate"}</div><div className="pr-meta"><ConfChip n={rep.ranger.evaluated} conf={rep.ranger.conf} unit="evaluated contacts" /><ProvTags list={rep.provenance.ranger as any} /></div></div>
@@ -82,7 +82,7 @@ export default function PaceReports({ orgId }: { orgId: string }) {
 
         <div className="pr-grid">
           <div className="cm-panel"><h3>Recurring bottlenecks</h3>
-            {rep.bottlenecks.length === 0 ? <p className="cm-help">No hole had groups waiting two minutes or more.</p> : (
+            {rep.bottlenecks.length === 0 ? <p className="cm-help">No hole has had five groups waiting two minutes or more.</p> : (
               <table className="cm-gtable"><thead><tr><th>Hole</th><th>Events</th><th>Median wait (est.)</th><th>Confidence</th></tr></thead>
                 <tbody>{rep.bottlenecks.map((b) => <tr key={b.facility + "|" + b.pid} data-conf={b.conf}><td>{multiFac ? `${facName(b.facility)} · ` : ""}{b.num}{b.recurring && <span className="pr-tag">recurring</span>}</td><td>{b.events}</td><td>{b.medianWaitMin == null ? "—" : `~${b.medianWaitMin.toFixed(1)} min`}</td><td><ConfChip n={b.waits} conf={b.conf} unit="waits" /></td></tr>)}</tbody></table>
             )}
@@ -114,7 +114,7 @@ export default function PaceReports({ orgId }: { orgId: string }) {
         <div className="cm-panel"><h3>Events in this period</h3>
           {rep.events.length === 0 ? <p className="cm-help">No events from the selected sources in this period.</p> : (
             <div style={{ overflowX: "auto" }}><table className="cm-gtable"><thead><tr><th>Event</th><th>Source</th><th>Date</th><th>Groups</th><th>Timed groups</th><th>Median round</th><th>Finish spread</th></tr></thead>
-              <tbody>{rep.events.map((e: any, i: number) => <tr key={e.code + ":" + i} data-src={e.src}><td>{e.name}</td><td><span className={"pz-src pz-src-" + e.src}>{e.srcLabel}</span></td><td>{e.startsAt ? new Date(e.startsAt).toLocaleDateString([], { month: "short", day: "numeric" }) : "Not scheduled"}</td><td>{e.groups}</td><td>{e.measuredGroups}</td><td>{e.medianRoundMin != null ? fmtDuration(e.medianRoundMin) : "—"}</td><td>{m(e.finishSpreadMin)}</td></tr>)}</tbody></table></div>
+              <tbody>{rep.events.map((e: any, i: number) => <tr key={e.code + ":" + i} data-src={e.src}><td>{e.name}</td><td><span className={"pz-src pz-src-" + e.src}>{e.srcLabel}</span></td><td>{e.startsAt ? new Date(e.startsAt).toLocaleDateString([], { month: "short", day: "numeric", ...(tz ? { timeZone: tz } : {}) }) : "Not scheduled"}</td><td>{e.groups}</td><td>{e.measuredGroups}</td><td>{e.medianRoundMin != null ? fmtDuration(e.medianRoundMin) : "—"}</td><td>{m(e.finishSpreadMin)}</td></tr>)}</tbody></table></div>
           )}
         </div>
 

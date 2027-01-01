@@ -112,7 +112,7 @@ export async function setOutingSchedule(orgId: string, code: string, startsAt: n
  *  (`runField` in worker/org.ts) and keeps its own time and who it was. `groups`: a shotgun, sent off at once. */
 export type FieldAct = "contacted" | "clear" | "seen" | "out" | "notout" | "in" | "notin" | "note";
 export type FieldSeen = { hole: number; at: number; by: string; out?: number; in?: number; note?: { text: string; at: number; by: string } };
-export async function markRanger(orgId: string, code: string, group: string, action: FieldAct, more: { hole?: number; text?: string; groups?: string[] } = {}): Promise<{ ok: boolean; key?: string; mark?: { at: number; by: string } | null; seen?: FieldSeen; all?: Record<string, FieldSeen>; error?: string; status?: number }> {
+export async function markRanger(orgId: string, code: string, group: string, action: FieldAct, more: { hole?: number; text?: string; groups?: string[]; was?: number } = {}): Promise<{ ok: boolean; /** it was on record already: nothing was added */ already?: boolean; fresh?: string[]; key?: string; mark?: { at: number; by: string } | null; seen?: FieldSeen; all?: Record<string, FieldSeen>; error?: string; status?: number }> {
   try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/ranger`, { method: "POST", headers: hj(), body: JSON.stringify({ code, group, action, ...more }) }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok, status: r.status }; }
   catch { return { ok: false, error: "Couldn't reach the server." }; }
 }
@@ -142,7 +142,7 @@ export async function fetchPaceReport(orgId: string, days: number, src?: string[
   catch { return { ok: false, error: "Couldn't reach the server." }; }
 }
 /** The same report for named days (P18: a day, a week or a month on one page). */
-export async function fetchOpsReport(orgId: string, from: number, to: number): Promise<{ ok: boolean; report?: any; from?: number; to?: number; capped?: { shown: number; of: number } | null; setup?: { course: string; log: [number, string][] }[] | null; error?: string; status?: number }> {
+export async function fetchOpsReport(orgId: string, from: number, to: number): Promise<{ ok: boolean; report?: any; from?: number; to?: number; capped?: { shown: number; of: number } | null; dedup?: { uncertain?: number } | null; setup?: { course: string; log: [number, string][] }[] | null; error?: string; status?: number }> {
   const base = `/api/org/${encodeURIComponent(orgId)}`, get = async (u: string) => { const r = await fetch(u, { headers: authHeaders(), cache: "no-store" }); return { status: r.status, d: (await r.json().catch(() => ({}))) as any }; };
   // what was set on the course is for those who keep it; to anybody else the server says no, and the report leaves that part out
   const setup = async () => { try { const l = await get(base + "/course-data"); if (l.status === 403 || !l.d.ok) return null; const out = []; for (const c of l.d.courses as { id: string; name: string }[]) { const x = await get(`${base}/course-data/${encodeURIComponent(c.id)}/today?from=${from}&to=${to}`); if (!x.d.ok) return null; out.push({ course: c.name, log: x.d.log || [] }); } return out; } catch { return null; } };
@@ -151,8 +151,8 @@ export async function fetchOpsReport(orgId: string, from: number, to: number): P
 }
 // P16 — Course Intelligence: totals about the club's own course (lib/courseIntel). Dates are the phone's own days.
 export type IntelAsk = { days?: number; from?: string; to?: string; course?: string; layout?: string; src?: string; event?: string; by?: string };
-export async function fetchCourseIntel(orgId: string, ask: IntelAsk): Promise<{ ok: boolean; intel?: CourseIntel; from?: number; to?: number; capped?: { shown: number; of: number } | null; error?: string; status?: number }> {
-  let tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { /* the server falls back to UTC */ }
+export async function fetchCourseIntel(orgId: string, ask: IntelAsk, home?: string | null): Promise<{ ok: boolean; intel?: CourseIntel; from?: number; to?: number; capped?: { shown: number; of: number } | null; error?: string; status?: number }> {
+  let tz = home || ""; try { tz ||= Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { /* the server falls back to UTC */ }
   const q = new URLSearchParams({ tz, off: String(new Date().getTimezoneOffset()) }); for (const [k, v] of Object.entries(ask)) if (v) q.set(k, String(v));
   try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/intel?${q}`, { headers: authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: r.ok && !!d.ok && !!d.intel, status: r.status }; }
   catch { return { ok: false, error: "offline" }; }

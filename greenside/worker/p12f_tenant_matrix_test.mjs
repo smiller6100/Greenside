@@ -44,7 +44,7 @@ const send = async (method, p, a, body, h = {}) => {
 const acct = async (n) => { const d = (await send("POST", "/api/account/create", null, { name: n })).j; return { id: d.accountId, secret: d.secret, name: n }; };
 
 // ---------------------------------------------------------------- 1. enumerate the route patterns from the source
-const SRC = ["worker/index.ts", "worker/facilityRoutes.ts", "worker/tournamentRoutes.ts", "worker/tourShareRoutes.ts", "worker/spectRoutes.ts", "worker/tourT6Routes.ts", "worker/tourLive.ts", "worker/registration.ts", "worker/storeRelease.ts", "worker/compDelete.ts", "worker/courseAccess.ts"];
+const SRC = ["worker/lastRole.ts", "worker/index.ts", "worker/facilityRoutes.ts", "worker/tournamentRoutes.ts", "worker/tourShareRoutes.ts", "worker/spectRoutes.ts", "worker/tourT6Routes.ts", "worker/tourLive.ts", "worker/registration.ts", "worker/storeRelease.ts", "worker/compDelete.ts", "worker/courseAccess.ts"];
 const found = new Map(); // pattern source -> [files]
 for (const f of SRC) {
   let txt = ""; try { txt = readFileSync(process.cwd() + "/" + f, "utf8"); } catch { continue; }

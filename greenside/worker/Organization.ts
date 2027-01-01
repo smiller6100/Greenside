@@ -52,6 +52,7 @@ type RangerSeenRec = { hole: number; at: number; by: string; out?: number; in?: 
 //                                     while a screen may still show it, and nothing links it to the round.
 // The round's own progression stamps are deleted at the round's / Cup's object (see pace-attach / detach).
 const WITHDRAWN = "WITHDRAWN";
+const SAME_MS = 60_000; // the same thing said again within a minute is said once
 const RANGER_KEEP_MS = 24 * 3600 * 1000;
 const lastMark = (r?: RangerSeenRec) => Math.max(r?.at || 0, r?.out || 0, r?.in || 0, r?.note?.at || 0);
 const RANGER_AUDIT_CAP = 2000;
@@ -606,7 +607,7 @@ export class Organization implements DurableObject {
     if (path.endsWith("/ranger") && request.method === "POST") {
       if (!can(actorRole, "runField")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
-      const code = String(b?.code || "").toUpperCase(), okGroup = (g: string) => /^[A-Za-z0-9\u2014 _-]{1,12}$/.test(g);
+      const code = String(b?.code || "").toUpperCase(), okGroup = (g: string) => /^[A-Za-z0-9\u2014 _-]{1,40}$/.test(g);
       const action = b?.action === "clear" ? "clear" : b?.action === "contacted" ? "contacted" : b?.action === "seen" ? "seen" : STAFF_ACTS.includes(b?.action) ? (b.action as StaffAct) : "";
       const all = action === "out" && Array.isArray(b?.groups) ? [...new Set<string>(b.groups.map(String))].slice(0, 90) : null, group = all ? all[0] || "" : String(b?.group ?? ""); // a shotgun goes off at once
       if (!code || !action || !okGroup(group) || (all && !all.every(okGroup))) return this.bad("missing");
@@ -617,9 +618,16 @@ export class Organization implements DurableObject {
       // F2 — any round on this club's pace board: owned outings / tournaments, or rounds shared with the club.
       // [INTEL-NAV] a multi-round tournament's later rounds (`<code>R<n>`) are the club's own event too.
       const tourChildOf = (c: string) => { const m = c.match(/^([A-Z0-9]{3,12})R([2-8])$/); return m && events.some((e) => e.code === m[1] && e.type === "tournament"); };
-      if (!events.some((e) => e.code === code && PACE_TYPES.has(e.type)) && !links.some((l) => l.code === code) && !tourChildOf(code) && !(await this.simCode(code, meta))) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      if (!events.some((e) => e.code === code && PACE_TYPES.has(e.type)) && !links.some((l) => l.code === code) && !tourChildOf(code) && !(b?.known?.club === true) && !(await this.simCode(code, meta))) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
       // WS-CID consent — a withdrawn round (tombstoned) can never receive a new contact mark or sighting.
       if (((await this.ctx.storage.get<WdMap>("paceWd")) || {})[code]) return Response.json({ ok: false, error: "withdrawn" }, { status: 410 });
+      // P18A — the groups and holes of that event as the Worker has just read them (worker/index.ts sets `known` itself, whatever a phone sent). Without
+      // them, or for a group, a hole or an event that is not there, nothing is recorded and nothing enters the audit.
+      const known: { groups: string[]; holes: number[]; started: string[]; over?: boolean } | null = b?.known && Array.isArray(b.known.groups) ? b.known : null, back = action === "clear" || action === "notout" || action === "notin" || action === "note";
+      if (!known) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      if (!(all || [group]).every((g) => known.groups.includes(g))) return Response.json({ ok: false, error: "no-group" }, { status: 404 });
+      if (action === "seen" && !known.holes.includes(hole)) return this.bad("bad-hole");
+      if (known.over && !back) return Response.json({ ok: false, error: "over" }, { status: 409 });
       const now = Date.now();
       const ranger = (await this.ctx.storage.get<Record<string, RangerMark>>("ranger")) || {};
       for (const k of Object.keys(ranger)) if (now - (ranger[k]?.at || 0) > RANGER_KEEP_MS) delete ranger[k];
@@ -629,6 +637,8 @@ export class Organization implements DurableObject {
         // WS-F — physical observation: latest sighting per group (server time + actor), plus the audit row.
         const seen = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
         for (const k of Object.keys(seen)) if (now - lastMark(seen[k]) > RANGER_KEEP_MS) delete seen[k];
+        // the same hole again within moments is one sighting: two phones, or a second tap
+        if (seen[key]?.hole === hole && now - seen[key].at < SAME_MS) return Response.json({ ok: true, key, seen: seen[key], already: true });
         seen[key] = { ...seen[key], hole, at: now, by: actor };
         audit.push({ code, group, action, at: now, by: actor, hole });
         await this.ctx.storage.put("rangerSeen", seen);
@@ -638,17 +648,27 @@ export class Organization implements DurableObject {
       if (action !== "contacted" && action !== "clear") { // one record for each group: its place, its start, its finish, its note
         const seen = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {}, done: Record<string, RangerSeenRec> = {};
         for (const k of Object.keys(seen)) if (now - lastMark(seen[k]) > RANGER_KEEP_MS) delete seen[k];
+        // P18A — the first start and the first finish stay. The same tap again (a second phone, a request sent twice) changes nothing and is not on record a
+        // second time; taking one back is its own action, names the time it takes back (`was`), and does not touch one somebody recorded since.
+        const fresh: string[] = [], turned: string[] = [], was = Number(b?.was) || 0;
         for (const g of all || [group]) {
-          const k = `${code}:${g}`, was: RangerSeenRec = seen[k] || { hole: 0, at: now, by: actor }, r: RangerSeenRec = { ...was, at: was.hole ? was.at : now }; // (a sighting keeps its own time)
-          if (action === "out") { if (was.out) { done[k] = was; continue; } r.out = now; delete r.in; } // sent off already, by somebody else: the first time stays
-          else if (action === "notout") { delete r.out; delete r.in; } else if (action === "in") r.in = now; else if (action === "notin") delete r.in;
-          else { const text = String(b?.text || "").replace(/\s+/g, " ").trim().slice(0, NOTE_MAX); if (text) r.note = { text, at: now, by: actor }; else delete r.note; }
-          seen[k] = done[k] = r; audit.push({ code, group: g, action: action as StaffAct, at: now, by: actor });
+          const k = `${code}:${g}`, old: RangerSeenRec | null = seen[k] || null, text = action === "note" ? String(b?.text || "").replace(/\s+/g, " ").trim().slice(0, NOTE_MAX) : "", r: RangerSeenRec = old ? { ...old } : { hole: 0, at: now, by: actor }; if (!r.hole) r.at = now; // (a sighting keeps its own time)
+          if (action === "out" && old?.in) { turned.push("finished"); done[k] = old; continue; }
+          if (action === "in" && !old?.out && !old?.in && !known.started.includes(g)) { turned.push("not-started"); continue; }
+          if ((action === "notout" && old?.out && was && was !== old.out) || (action === "notin" && old?.in && was && was !== old.in)) { turned.push("changed"); done[k] = old!; continue; }
+          const same = action === "out" ? !!old?.out : action === "in" ? !!old?.in : action === "notout" ? !old?.out && !old?.in : action === "notin" ? !old?.in : (old?.note?.text || "") === text;
+          if (same) { if (old) done[k] = old; continue; }
+          if (action === "out") r.out = now; else if (action === "in") r.in = now; else if (action === "notin") delete r.in; else if (action === "notout") { delete r.out; delete r.in; }
+          else if (text) r.note = { text, at: now, by: actor }; else delete r.note;
+          if (!r.hole && !r.out && !r.in && !r.note) { delete seen[k]; done[k] = r; } else seen[k] = done[k] = r;
+          fresh.push(g); audit.push({ code, group: g, action: action as StaffAct, at: now, by: actor });
         }
+        if (!fresh.length) return turned.length ? Response.json({ ok: false, error: turned[0], key, seen: done[key], all: done }, { status: 409 }) : Response.json({ ok: true, key, seen: done[key], all: done, already: true });
         await this.ctx.storage.put("rangerSeen", seen);
         await this.ctx.storage.put("rangerAudit", audit.slice(-RANGER_AUDIT_CAP));
-        return Response.json({ ok: true, key, seen: done[key], all: done });
+        return Response.json({ ok: true, key, seen: done[key], all: done, fresh });
       }
+      if (action === "contacted" ? now - (ranger[key]?.at || 0) < SAME_MS : !ranger[key]) return Response.json({ ok: true, key, mark: ranger[key] || null, already: true });
       if (action === "contacted") ranger[key] = { at: now, by: actor }; else delete ranger[key];
       audit.push({ code, group, action, at: now, by: actor });
       await this.ctx.storage.put("ranger", ranger);

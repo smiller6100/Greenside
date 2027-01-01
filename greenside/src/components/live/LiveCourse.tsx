@@ -14,7 +14,7 @@ import { validCourseId, courseMapIdent, idMapKey } from "../../lib/courseMapIden
 import { useCourseDisplay } from "../../lib/courseDisplay";
 import { bottleneckText, fmtDuration, isBehind, needsAttention, paceLabel, SOURCE_LABEL, type RangerMark } from "../../lib/pace";
 import { drawingCovers, filterBoard, liveCounts, liveLeaderboards, placeGroups, type LiveBoard } from "../../lib/liveBoard";
-import type { FieldAct } from "../../lib/org";
+import type { FieldAct, markRanger } from "../../lib/org";
 import { plural } from "../../lib/spectStatus";
 import { askText } from "../ui/ask9";
 const CourseMapGL = lazy(() => import("../CourseMapGL"));
@@ -24,7 +24,7 @@ type LL = [number, number];
 type Props = {
   orgId: string; board: LiveBoard; intel: any; ranger: Record<string, RangerMark | null>; seen: Record<string, any>;
   tab: LiveTab; setTab: (t: LiveTab) => void; event: string; setEvent: (e: string) => void;
-  canBoard: boolean; canCheck: boolean; busy: string; act: (code: string, group: string, action: FieldAct, more?: { hole?: number; text?: string; groups?: string[] }) => void; byWho: (m?: RangerMark | null) => string;
+  canBoard: boolean; canCheck: boolean; busy: string; act: (code: string, group: string, action: FieldAct, more?: { hole?: number; text?: string; groups?: string[]; was?: number }) => Promise<Awaited<ReturnType<typeof markRanger>> | null>; byWho: (m?: RangerMark | null) => string;
   updated: number | null; connErr: string; refresh: () => void; now: number;
   sim: { on: boolean; can: boolean; busy: boolean; start: () => void } | null;
 };
@@ -64,9 +64,10 @@ export default function LiveCourse(p: Props) {
   const wide = useMediaQuery("(min-width: 720px)");
   const [courseKey, setCourseKey] = useState(""); const [loc, setLoc] = useState<"all" | "on" | "off">("all"); const [people, setPeople] = useState(false);
   const [open, setOpen] = useState(false); const [sel, setSel] = useState<string | null>(null);
-  const [last, setLast] = useState<{ x: any; act: "out" | "in"; keys: string[] } | null>(null); // the last start or finish, which one more tap takes back
-  const go = (x: any, act: "out" | "in", groups?: string[]) => { p.act(x.eventCode, x.groupId, act, groups ? { groups } : undefined); setLast({ x, act, keys: groups || [x.groupId] }); };
-  const back = () => { if (!last) return; for (const k of last.keys) p.act(last.x.eventCode, k, last.act === "out" ? "notout" : "notin"); setLast(null); };
+  const [last, setLast] = useState<{ x: any; act: "out" | "in"; keys: string[]; at: Record<string, number> } | null>(null); // the last start or finish recorded HERE, which one more tap takes back
+  const go = async (x: any, act: "out" | "in", groups?: string[]) => { const r = await p.act(x.eventCode, x.groupId, act, groups ? { groups } : undefined), keys = r?.ok && !r.already ? r.fresh || [] : []; // (what a colleague recorded first is theirs to take back)
+    setLast(keys.length ? { x, act, keys, at: Object.fromEntries(keys.map((g) => [g, r!.all?.[`${x.eventCode}:${g}`]?.[act] || 0])) } : null); };
+  const back = () => { if (!last) return; for (const k of last.keys) void p.act(last.x.eventCode, k, last.act === "out" ? "notout" : "notin", { was: last.at[k] }); setLast(null); };
   const [fs, setFs] = useState(false); const fsRef = useRef<HTMLDivElement>(null);
   useOverlay({ open: fs, onClose: () => setFs(false), panel: fsRef, lockScroll: false, trapFocus: false });
 

@@ -41,9 +41,10 @@ import {
   clientAddr,
 } from "./security";
 import { normEnv, can } from "./org";
+import { roundOver } from "../src/lib/liveNow";
 import { computeField, computeLiveField, groupKey, cupFieldRounds, leagueFieldRound, paceOnlyState, resolveFacilities, tvKeys } from "../src/lib/paceField";
-import { tvPayload, normPaceSettings, TV_KEEP_MS, PACE_SOURCES, type PaceSource } from "../src/lib/pace";
-import { buildPaceReport, buildScoringStats } from "../src/lib/paceReport";
+import { tvPayload, normPaceSettings, TV_KEEP_MS, PACE_SOURCES, layoutOf, type PaceSource } from "../src/lib/pace";
+import { buildPaceReport, buildScoringStats, playedAt, publishable } from "../src/lib/paceReport"; import { midnightIn, validTz } from "../src/lib/tz";
 import { buildCourseIntel } from "../src/lib/courseIntel";
 import { validateCard, geometryVsCard } from "../src/lib/courseQA";
 import { assessCard, yardageAlerts } from "../src/lib/scorecardTrust"; // PAR9
@@ -3303,7 +3304,7 @@ const app = {
       const d: any = await r.json().catch(() => null);
       return d?.ok ? d : null;
     };
-    const loadOrgRounds = async (orgId: string, orgEnv: string, events: any[], opt: { positions: boolean; progress: boolean; links?: any[]; since?: number; sim?: any }) => {
+    const loadOrgRounds = async (orgId: string, orgEnv: string, events: any[], opt: { positions: boolean; progress: boolean; links?: any[]; since?: number; until?: number; sim?: any }) => {
       const now = Date.now();
       const STALE_MS = 120000, FRESH_MS = 45000; // F2 freshness: >STALE dropped; ≤FRESH shown "live"
       // [INTEL-NAV] each scoring object once, even when the event index lists its code twice (outing + tournament).
@@ -3374,7 +3375,7 @@ const app = {
           if (!d?.ok) return null;
           const rs0 = cupFieldRounds(d.state, d.progress || {}, code);
           const cupIds = cupIdentTokens(rs0);
-          const rs = rs0.map((x: any) => ({ ...x, _ref: `cup:${code}#${x.name}`, _auth: 2, _ids: cupIds, _club: true }));
+          const rs = rs0.map((x: any) => ({ ...x, createdAt: x.createdAt ?? e.createdAt ?? null, _ref: `cup:${code}#${x.name}`, _auth: 2, _ids: cupIds, _club: true }));
           return opt.since ? rs.filter((r) => (Number(r.createdAt) || 0) >= opt.since! || Object.values<any>(r.progress || {}).some((p) => (Number(p?.upd) || 0) >= opt.since!) || Object.keys(r.state?.scores || {}).length > 0) : rs;
         } catch { return null; }
       }));
@@ -3384,7 +3385,7 @@ const app = {
       const lgSince = Math.max(opt.since || 0, opt.positions ? now - 24 * 3600_000 : 0);
       const clubLeagues = await Promise.all([...new Set(events.filter((e: any) => e.type === "league").map((e: any) => String(e.code || "").toUpperCase()))].slice(0, 20).map(async (code) => {
         try {
-          const d: any = await (await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/__live", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ since: lgSince }) })).json().catch(() => null);
+          const d: any = await (await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/__live", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ since: lgSince, until: opt.until }) })).json().catch(() => null);
           const o = d?.ok ? normOwner(d.owner) : null;
           if (!o || o.kind !== "facility" || o.facilityId !== orgId || (d.env === "test" ? "test" : "prod") !== orgEnv) return null;
           const read = await Promise.all((d.rounds || []).map(async (x: any) => { try { return { x, pk: await paceRead(env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(x.code))), { positions: false, progress: true }) }; } catch { return { x, pk: null }; } }));
@@ -3395,7 +3396,7 @@ const app = {
             const tag = "L" + (await sha256Hex("lglive:" + orgId + ":" + x.code)).slice(0, 5).toUpperCase(), first = next[x.eventId] || 1;
             const r = leagueFieldRound({ league: code, name: [d.name || "League", st.lgStart?.eventName || st.lgStart?.date].filter(Boolean).join(" · "), tag, first, state: st, progress: (pk!.progress || {}).groups || {} });
             next[x.eventId] = first + r.groups;
-            out.push({ ...r.round, ...(pk!.ended ? { ended: true } : {}), _ref: String(x.code).toUpperCase(), _ev: `lg:${code}:${x.eventId}`, _auth: 2, _club: true, _ids: identTokens((pk!.progress || {}).idents) });
+            out.push({ ...r.round, ...(pk!.ended ? { ended: true } : {}), _ref: String(x.code).toUpperCase(), _ev: `lg:${code}:${x.eventId}`, _auth: 2, _club: true, _ids: { ...(x.ids || {}), ...identTokens((pk!.progress || {}).idents) } });
           }
           return out;
         } catch { return null; }
@@ -3489,6 +3490,18 @@ const app = {
       } catch { return { may: null, role: null, rounds: rounds.filter((r: any) => !r.paceOnly || r._club) }; } // re-check unavailable: fail closed for shared rounds
     };
     const notStaff = (may: boolean | null) => (may === true ? null : may === false ? Response.json({ ok: false, error: "forbidden" }, { status: 403, headers: { "cache-control": "no-store" } }) : Response.json({ ok: false, error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } }));
+    /** P18A — the event a staff action names, as the board has it: its groups, its holes, which groups have started. Null: no such event on this club's
+     *  course. The same loader as the board, so ownership, environment and consent are the same rules. */
+    const knownField = async (orgId: string, acct: string, b: any): Promise<any> => {
+      const code = String(b?.code || "").toUpperCase(), par = (/^([A-Z0-9]{3,12})R[2-8]$/.exec(code) || [])[1]; if (!code) return null;
+      const v: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": acct } })).json().catch(() => null); if (!v?.ok || !can(v.role, "runField")) return null; // (the club refuses it in its own words)
+      const ev: any[] = v.events || [], mine = ev.filter((e) => { const c = String(e?.code || "").toUpperCase(); return c === code || c === par; }), links = (v.paceLinks || []).filter((l: any) => { const c = String(l?.code || "").toUpperCase(); return c === code || c === par; });
+      const all = await loadOrgRounds(orgId, v.org?.env || "prod", mine, { positions: false, progress: true, links, since: links.length || mine.some((e) => e.type !== "league") ? undefined : Date.now() - 24 * 3600_000, sim: v.sim }), here = all.filter((r: any) => String(r.code || "").toUpperCase() === code); if (!here.length) return null;
+      const g = new Set<string>(), on = new Set<string>(), h = new Set<number>(), asked = new Set<string>((Array.isArray(b?.groups) ? b.groups : [b?.group]).map(String)), over: boolean[] = [];
+      for (const r of here) { const st = r.state || {}, own = new Set<string>(); for (const p of st.players || []) { const k = p?.group != null && p.group !== "" ? String(p.group) : "\u2014"; own.add(k); g.add(k); if (r.progress?.[k]?.first || Object.keys(r.progress?.[k]?.h || {}).length || Object.keys(st.scores?.[p.id] || {}).length) on.add(k); }
+        if ([...own].some((k) => asked.has(k))) { const nums = layoutOf(st.course).holes.map((x) => x.num); for (const n of nums.length ? nums : Array.from({ length: 18 }, (_, i) => i + 1)) h.add(n); over.push(roundOver(r)); } }
+      return { groups: [...g], started: [...on], holes: [...h], over: over.length > 0 && over.every(Boolean), club: here.some((r: any) => r._club === true) };
+    };
     /** What was read or numbered before the re-check, without the rounds the re-check took out: a round that has left
      *  leaves no mark, sighting, tracking number or link in the same answer either. Keys are "<code>:<group>". */
     const leftOut = (before: any[], after: any[]) => { const left = new Set(after.map((r: any) => r?.code)), out = new Set<string>(before.map((r: any) => String(r?.code || "")).filter((c) => c && !left.has(c)));
@@ -4599,21 +4612,24 @@ const app = {
       const srcQ = String(url.searchParams.get("src") || "").split(",").map((x) => x.trim()).filter((x) => (PACE_SOURCES as string[]).includes(x)) as PaceSource[];
       const srcs = new Set<PaceSource>(srcQ.length ? srcQ : PACE_SOURCES);
       const when = (e: any) => Number(e.startsAt ?? e.createdAt) || 0;
-      const owned0 = (view.events || []).filter((e: any) => (e.type === "outing" && srcs.has("outing")) || (e.type === "tournament" && srcs.has("tournament"))); const inTime = owned0.filter((e: any) => when(e) >= from && when(e) <= to).sort((x: any, y: any) => when(y) - when(x)), owned = inTime.slice(0, 40);
-      const links = (view.paceLinks || []).filter((l: any) => (l.type === "cup" ? srcs.has("cup") : (srcs.has("everyday") || srcs.has("league"))) && (Number(l.at) || 0) <= to);
-      const roundsAll = await loadOrgRounds(orgId, String(view.org?.env || "prod"), owned, { positions: false, progress: true, links, since: from, sim: view.sim });
-      const rounds0: any = roundsAll.filter((r: any) => srcs.has(r.src)); rounds0._dedup = (roundsAll as any)._dedup; // [INTEL-NAV]
+      // P18A — every event the club runs is read, leagues and Ryder Cups as well, and a round counts in the days it was played: a tournament may go on for two weeks,
+      // and an event without a time is found by its scores. Made-up activity of the test club is never in a report.
+      const evs: any[] = view.events || [], near = (e: any) => (e.startsAt ? when(e) >= from - (e.type === "tournament" ? 14 * 86400000 : 0) : when(e) >= from - 186 * 86400000) && when(e) <= to, CAP = 80;
+      const owned0 = evs.filter((e: any) => ((e.type === "outing" && srcs.has("outing")) || (e.type === "tournament" && srcs.has("tournament"))) && near(e)).sort((x: any, y: any) => when(y) - when(x)), owned = owned0.slice(0, CAP), others = evs.filter((e: any) => (e.type === "league" && srcs.has("league")) || (e.type === "cup" && srcs.has("cup")));
+      const links = (view.paceLinks || []).filter((l: any) => (l.type === "cup" ? srcs.has("cup") : (srcs.has("everyday") || srcs.has("league") || srcs.has("outing") || srcs.has("tournament"))) && (Number(l.at) || 0) <= to);
+      const roundsAll = await loadOrgRounds(orgId, String(view.org?.env || "prod"), [...owned, ...others], { positions: false, progress: true, links, since: from, until: to });
+      const rounds0: any = roundsAll.filter((r: any) => { const t = srcs.has(r.src) && !r.simulated && r.state?.retired !== true && r.state?.tourStatus !== "cancelled" ? playedAt(r) : null; return t != null && t >= from && t <= to; }); rounds0._dedup = (roundsAll as any)._dedup; // [INTEL-NAV]
       const au: any = await (await orgStub(orgId).fetch("https://do/ranger-audit", { headers: { "x-actor": a.id } })).json().catch(() => ({}));
       const amapR = await aliasMap(orgId, view.paceLinks || [], view.events); // [INTEL-NAV]
       const { rounds, may } = await lastCheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request, { acct: a.id }); // [WS-CID consent] last wait before the answer (P15)
       const no = notStaff(may); if (no) return no;
-      const report = buildPaceReport(rounds, normPaceSettings(view.pace), Array.isArray(au?.audit) ? au.audit : [], { from, to });
+      const report = publishable(buildPaceReport(rounds, normPaceSettings(view.pace), Array.isArray(au?.audit) ? au.audit : [], { from, to }));
       // Scoring statistics are aggregates over eligible individual cards only (computed here, server-side);
       // no card, name or single golfer's score is returned.
       // P16 — only the club's own events. A shared round, a club league round still in play and a Ryder Cup are here for pace
       // ("never names, scores or locations", PaceShare): their scores are not read, not even for an average.
       const scoring = buildScoringStats(rounds.filter((r: any) => !r.paceOnly && !r._club));
-      return Response.json(scrubCodes({ ok: true, days, sources: [...srcs], from, to, capped: inTime.length > owned.length ? { shown: owned.length, of: inTime.length } : null, report, scoring, dedup: (rounds0 as any)._dedup || null }, amapR), { headers: { "cache-control": "no-store" } });
+      return Response.json(scrubCodes({ ok: true, days, sources: [...srcs], from, to, capped: owned0.length > owned.length ? { shown: owned.length, of: owned0.length } : null, report, scoring, dedup: (rounds0 as any)._dedup || null }, amapR), { headers: { "cache-control": "no-store" } });
     }
 
     // P16 — Course Intelligence: totals about the club's own course from its own events (rules in lib/courseIntel). Read
@@ -4625,8 +4641,8 @@ const app = {
       const orgId = ointel[1], q = url.searchParams;
       const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
       if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-      const orgEnv = String(view.org?.env || "prod"), now = Date.now(), DAYMS = 86400000, MAXDAYS = 400;
-      const day = (v: string | null, end: boolean) => { const t = /^\d{4}-\d{2}-\d{2}$/.test(v || "") ? Date.parse(v + "T00:00:00Z") : NaN; return Number.isFinite(t) ? t + (end ? DAYMS - 1 : 0) + (Math.max(-840, Math.min(840, Number(q.get("off")) || 0))) * 60000 : null; };
+      const orgEnv = String(view.org?.env || "prod"), now = Date.now(), DAYMS = 86400000, MAXDAYS = 400, home = String(q.get("tz") || "").slice(0, 64);
+      const day = (v: string | null, end: boolean) => { const t = /^\d{4}-\d{2}-\d{2}$/.test(v || "") ? Date.parse(v + "T00:00:00Z") : NaN; if (Number.isFinite(t) && validTz(home)) { const x = new Date(t); return midnightIn(x.getUTCFullYear(), x.getUTCMonth() + 1, x.getUTCDate() + (end ? 1 : 0), home) - (end ? 1 : 0); } return Number.isFinite(t) ? t + (end ? DAYMS - 1 : 0) + (Math.max(-840, Math.min(840, Number(q.get("off")) || 0))) * 60000 : null; };
       const to = Math.min(day(q.get("to"), true) ?? now, now), from = Math.max(day(q.get("from"), false) ?? to - Math.max(1, Math.min(MAXDAYS, Number(q.get("days")) || 90)) * DAYMS, to - MAXDAYS * DAYMS);
       const when = (e: any) => Number(e.startsAt ?? e.createdAt) || 0, inAt = (e: any) => when(e) >= from && when(e) <= to;
       const CAP = 80, mine = (view.events || []).filter((e: any) => (e.type === "outing" || e.type === "tournament") && inAt(e)).sort((x: any, y: any) => when(y) - when(x)), others = (view.events || []).filter((e: any) => e.type === "cup" || e.type === "league");
@@ -4846,11 +4862,11 @@ const app = {
         const rv: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json().catch(() => ({}));
         if (b.code) b.code = await unaliasKey(orgId, rv?.paceLinks || [], String(b.code));
         if (b.eventCode) b.eventCode = await unaliasKey(orgId, rv?.paceLinks || [], String(b.eventCode));
-        const rr = await orgFwd(orgId, "/ranger", a.id, b);
+        const rr = await orgFwd(orgId, "/ranger", a.id, { ...b, known: await knownField(orgId, a.id, b) });
         const rd: any = await rr.json().catch(() => ({}));
         return Response.json(scrubCodes(rd, await aliasMap(orgId, rv?.paceLinks || [], rv?.events)), { status: rr.status });
       }
-      const r0 = await orgFwd(orgId, "/" + action, a.id, b);
+      const r0 = await orgFwd(orgId, "/" + action, a.id, action === "ranger" ? { ...b, known: await knownField(orgId, a.id, b) } : b);
       if (action === "pace-settings") { // P15: the club stopped accepting: every round it had also stops recording for it
         const pd: any = await r0.json().catch(() => ({ ok: false })), ended: any[] = Array.isArray(pd.ended) ? pd.ended : [];
         for (let i = 0; i < ended.length; i += 20) await Promise.all(ended.slice(i, i + 20).map((x) => paceDetach(env, x.type, String(x.code), orgId)));

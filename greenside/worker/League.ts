@@ -331,11 +331,12 @@ export class League implements DurableObject {
     // [P15-LIVE] Worker-internal: the rounds started from this league's weeks since `since` (codes only, for the club that
     // owns the league; the Worker checks owner and environment, and each round names this league itself).
     if (url.hostname === "do" && path.endsWith("/__live") && request.method === "POST") {
-      const since = Number((await request.json<any>().catch(() => ({})))?.since) || 0; const seen = new Map<string, any>();
+      const b = await request.json<any>().catch(() => ({})), since = Number(b?.since) || 0, until = Number(b?.until) || Infinity; const acct = new Map<string, string>((await this.members()).map((m: any) => [m.id, m.accountId || ""])); // who a seat is, for the Worker alone: the same golfer in two weeks is one golfer (P18A)
+      const seen = new Map<string, any>();
       for (const [k, recs] of await this.ctx.storage.list<Record<string, any>>({ prefix: "lgs:" })) {
-        for (const r of Object.values<any>(recs || {})) if (r && r.roundCode && Number(r.at) >= since && !seen.has(r.roundCode)) seen.set(String(r.roundCode), { code: String(r.roundCode), eventId: k.slice(4), at: Number(r.at) });
+        for (const [mid, r] of Object.entries<any>(recs || {})) if (r && r.roundCode && Number(r.at) >= since && Number(r.at) <= until) { const x = seen.get(r.roundCode) || seen.set(String(r.roundCode), { code: String(r.roundCode), eventId: k.slice(4), at: Number(r.at), ids: {} }).get(String(r.roundCode)); if (r.playerId) x.ids[String(r.playerId)] = acct.get(mid) ? `a:${acct.get(mid)}` : `m:${meta.code}:${mid}`; }
       }
-      return J({ ok: true, owner: ownerOf("league", meta), env: meta.env === "test" ? "test" : "prod", name: meta.name || "", code: meta.code, rounds: [...seen.values()].sort((a, b) => a.at - b.at || a.code.localeCompare(b.code)).slice(-60) });
+      return J({ ok: true, owner: ownerOf("league", meta), env: meta.env === "test" ? "test" : "prod", name: meta.name || "", code: meta.code, rounds: [...seen.values()].sort((a, b) => a.at - b.at || a.code.localeCompare(b.code)).slice(until < Infinity ? -200 : -60) });
     }
     // P16 — Worker-internal: the cards of this league's FINAL weeks, for the owning club's course totals (lib/courseIntel). The
     // Worker checks owner and environment, and only totals leave it. Pending cards, substitutes awaiting approval and
