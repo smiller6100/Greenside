@@ -13,7 +13,7 @@ import type { Env } from "./GolfRound";
 import type { InviteDeps } from "./invites";
 
 type S = DurableObjectStorage;
-export type EventRow = { key: string; kind: "outing" | "tournament" | "league" | "cup"; title: string; sub?: string; date: string; until?: string; time?: string | null; course?: string | null; hash: string | null; status?: string; /** when a place opened for this golfer, who had been waiting */ opened?: number };
+export type EventRow = { key: string; kind: "outing" | "tournament" | "league" | "cup"; title: string; sub?: string; date: string; until?: string; time?: string | null; course?: string | null; hash: string | null; status?: string; /** when a place opened for this golfer, who had been waiting */ /** only for the notice: not a date in the schedule */ quiet?: true; opened?: number };
 const J = (b: any, status = 200) => Response.json(b, { status, headers: { "cache-control": "no-store" } });
 const DATE = /^\d{4}-\d\d-\d\d$/, CODE = /^[A-Z0-9]{3,12}$/, KEY = /^[A-Za-z0-9_.:-]{3,120}$/;
 const EVT_MAX = 40, SEEN_MAX = 300, DAY = 86400000;
@@ -78,7 +78,9 @@ async function gone(a: Acct, kind: string, code: string): Promise<null> { await 
 async function league(env: Env, a: Acct, code: string, day: string): Promise<Got> {
   const l = await ask(env.LEAGUE.get(env.LEAGUE.idFromName(code)), "/__sched", { accountId: a.id, from: day, to: plus(day, 90) });
   if (!l?.ok) return l?.error === "deleted" ? gone(a, "league", code) : l ? null : undefined;
-  return (l.events as any[]).map((e) => ({ key: `league:${code}:${e.id}`, kind: "league", title: l.name, sub: e.name || "", date: e.date, ...(e.until && e.until !== e.date ? { until: e.until } : {}), course: e.course || null, hash: `#/leagues/${code}`, ...(e.cancelled ? { status: "Cancelled" } : {}) }));
+  // P18 M6: a place in the league itself is told once; it has no date of its own, so it is not a line of the schedule
+  const spot: EventRow[] = l.opened ? [{ key: `league:${code}`, kind: "league", title: l.name, date: day, hash: `#/leagues/${code}`, opened: Number(l.opened), quiet: true }] : [];
+  return spot.concat((l.events as any[]).map((e) => ({ key: `league:${code}:${e.id}`, kind: "league", title: l.name, sub: e.name || "", date: e.date, ...(e.until && e.until !== e.date ? { until: e.until } : {}), course: e.course || null, hash: `#/leagues/${code}`, ...(e.cancelled ? { status: "Cancelled" } : {}) })));
 }
 async function cup(env: Env, a: Acct, code: string): Promise<Got> {
   const c = await ask(env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code)), "/sched", { accountId: a.id });
@@ -109,9 +111,9 @@ function noticesOf(me: any, plans: any[], invites: any[], events: EventRow[], da
     if (!p.organizer && mine?.old && !p.started) add({ id: `ch:${p.id}:${p.rev}`, kind: "changed", at: p.upd || 0, needs: "always", ...base });
     if (p.date === day && mine?.reply && mine.reply !== "out") add({ id: `day:${p.id}:${day}`, kind: "today", at: Date.parse(day + "T00:00:00Z"), ...base, mine: p.organizer, started: p.started, code: p.code || null });
   }
-  for (const e of events) if (e.date === day && e.status !== "Cancelled") add({ id: `day:${e.key}:${day}`, kind: "today", at: Date.parse(day + "T00:00:00Z"), title: e.title, sub: e.sub || "", time: e.time || null, course: e.course || null, hash: e.hash });
+  for (const e of events) if (!e.quiet && e.date === day && e.status !== "Cancelled") add({ id: `day:${e.key}:${day}`, kind: "today", at: Date.parse(day + "T00:00:00Z"), title: e.title, sub: e.sub || "", time: e.time || null, course: e.course || null, hash: e.hash });
   const told = new Set<string>(); // (a tournament of several rounds says it once)
-  if (spots) for (const e of events) if (e.opened && !e.status) { const id = `in:${e.key.replace(/\.\d+$/, "")}:${e.opened}`; if (!told.has(id)) { told.add(id); add({ id, kind: "spot", at: e.opened, title: e.title, date: e.date, time: e.time || null, course: e.course || null, hash: e.hash }); } }
+  if (spots) for (const e of events) if (e.opened && !e.status) { const id = `in:${e.key.replace(/\.\d+$/, "")}:${e.opened}`; if (!told.has(id)) { told.add(id); add({ id, kind: "spot", at: e.opened, title: e.title, date: e.quiet ? null : e.date, time: e.time || null, course: e.course || null, hash: e.hash }); } }
   for (const f of me.asked) add({ id: `ok:${f.id}:${f.since}`, kind: "accepted", at: f.since, who: f.name, from: f.id });
   return out.sort((x, y) => Number(y.needs) - Number(x.needs) || y.at - x.at).slice(0, 60);
 }
@@ -137,5 +139,5 @@ export async function handleGolfFeed(env: Env, request: Request, path: string, u
   const p: any = pr && pr.ok ? await json(pr) : null;
   if (!me?.ok || !p?.ok) return J({ ok: false, error: "busy" }, 503);
   const events = await eventsOf(env, a, me, day, d), notices = noticesOf(me, p.plans, p.invites, events, day, url.searchParams.get("spots") === "1"); // (an app from before this notice existed does not ask for it)
-  return J({ ok: true, day, plans: p.plans, invites: p.invites, events, notices, count: notices.filter((n) => n.needs || !n.seen).length });
+  return J({ ok: true, day, plans: p.plans, invites: p.invites, events: events.filter((e) => !e.quiet), notices, count: notices.filter((n) => n.needs || !n.seen).length });
 }

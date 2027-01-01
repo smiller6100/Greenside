@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { joinHeld, joinLook, joinLeave, joinView, cleanRule, fillFromList, answerWaiting, waiting } from "./leagueReg";
 import {
   cleanSeason, cleanHcp, cleanCourse, normName, DATE_RE, resultFromRound, assignFlights,
   eventLeaderboard, eventMatches, seasonStandings, takeLock, lockedMember, rescoreResult, seedFlights, reflightAll, weekBasis, seasonIndexes, flightBasisOf,
@@ -202,6 +203,7 @@ export class League implements DurableObject {
       members: all.map((m: any) => ({ ...m, ...(admin ? this.publicMember(members.find((x) => x.id === m.id) || m, true) : {}) })),
       seasons, events: outEvents, computed,
       // Integrity 3: the league-level history (identity events, deleted weeks/seasons with what they held) — admin only.
+      ...(admin ? await joinView(this.ctx.storage, meta) : {}), // P18 M6
       ...(admin ? { leagueHistory: ((await this.ctx.storage.get<any[]>("audit")) || []).slice(-100) } : {}),
       ...leagueCommishView(await this.ctx.storage.get<any>("commish"), members, acct, admin, meta), // [COMMISH] (+ club mode)
       ...(await leagueStartView(this, member, admin, events, acct)), // LGDASH9 — my started rounds (no keys), who has started
@@ -291,13 +293,14 @@ export class League implements DurableObject {
     if (url.hostname === "do" && path === "/__sched" && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({})), id = String(b.accountId || "");
       if (!id || !(await this.members()).some((m) => m.accountId === id && !m.removedAt)) return J({ ok: false }, 403);
+      const opened = Number((await this.members()).find((m) => m.accountId === id && !m.removedAt)?.openedAt) || 0; // P18 M6: a place opened for this golfer, who had asked or waited
       const evs = (await this.events()).filter((e) => !e.finalizedAt && (e.windowEnd || e.date) >= String(b.from) && (e.windowStart || e.date) <= String(b.to)).sort((x, y) => x.date.localeCompare(y.date)).slice(0, 16);
-      return J({ ok: true, name: meta.name, events: evs.map((e) => ({ id: e.id, name: e.name || "", date: e.playMode === "day" ? e.date : e.windowStart || e.date, until: e.playMode === "day" ? null : e.windowEnd || null, course: (e.course as any)?.name || null, cancelled: e.status === "cancelled" })) });
+      return J({ ok: true, name: meta.name, ...(opened > Date.now() - 14 * 86400000 ? { opened } : {}), events: evs.map((e) => ({ id: e.id, name: e.name || "", date: e.playMode === "day" ? e.date : e.windowStart || e.date, until: e.playMode === "day" ? null : e.windowEnd || null, course: (e.course as any)?.name || null, cancelled: e.status === "cancelled" })) });
     }
     // P15-E — Worker-internal: does this account belong here (its own list may name this league)?
     if (url.hostname === "do" && path === "/__who" && request.method === "POST") {
       const id = String((await request.json<any>().catch(() => ({}))).accountId || "");
-      return J({ ok: true, club: ownerOf("league", meta).kind === "facility", on: !!id && ((await this.members()).some((m) => m.accountId === id && !m.removedAt) || isCommishAcct(await this.ctx.storage.get<any>("commish"), id)) });
+      return J({ ok: true, club: ownerOf("league", meta).kind === "facility", on: !!id && ((await this.members()).some((m) => m.accountId === id && !m.removedAt) || (await waiting(this.ctx.storage)).some((w) => w.accountId === id) || isCommishAcct(await this.ctx.storage.get<any>("commish"), id)) });
     }
     if (url.hostname === "do" && path === "/__delete" && request.method === "POST") return this.deleteLeague(request, meta);
     // Public: league name + member count only (no roster names — minimal disclosure).
@@ -407,6 +410,9 @@ export class League implements DurableObject {
       const asStaff = ownerOf("league", meta).kind === "facility" && (isGrantToken(request.headers.get("x-league-admin")) || request.headers.get("x-gs-ctx") === "mgmt");
       const staffNo = () => J({ ok: false, error: "staff-context", message: "Course Management runs this league. To play in it, join from Leagues with your own golfer account." }, 403);
       const active = members.filter((m) => !m.removedAt);
+      // P18 M6: how joining stands for this account (the page behind the league's link), and taking a request back.
+      if (b.look === true) return J(await joinLook(this.ctx.storage, meta, members, accountId));
+      if (b.leave === true) return J({ ok: !!accountId && await joinLeave(this.ctx.storage, accountId) });
       // 1) Admin-issued claim credential: the ONLY way to take an existing roster position on a new device.
       if (b.claim && b.attachOnly !== true) {
         if (asStaff) return staffNo();
@@ -427,13 +433,14 @@ export class League implements DurableObject {
         if (ex) { if (!ex.token) ex.token = tok(); await this.ctx.storage.put("members", members); return J({ ok: true, memberId: ex.id, memberToken: ex.token, name: ex.name }); }
       }
       // WSF — "attach only" (a signed-in account opening its league on another device): it never creates a position.
-      if (b.attachOnly === true) return J({ ok: false, error: "not_member" }, 404);
+      if (b.attachOnly === true) { const l = await joinLook(this.ctx.storage, meta, members, accountId); return J({ ok: false, error: "not_member", ...(l.mine ? { mine: l.mine, place: l.place, name: l.name } : {}) }, 404); }
       if (asStaff) return staffNo();
       if (meta.archivedAt) return J({ ok: false, error: "archived" }, 409); // P15: finished and put away; its golfers still open it
       // 3) Otherwise joining creates a NEW position. A name already on the roster is never taken over by name.
       const name = String(b.name || "").trim().replace(/\s+/g, " ").slice(0, 40); if (!name) return J({ ok: false, error: "name_required" }, 400);
       const same = active.find((m) => normName(m.name) === normName(name));
       if (same) return J({ ok: false, error: same.token ? "name_taken" : "claim_required" }, 409);
+      const held = await joinHeld(this.ctx.storage, meta, members, { accountId, name, hcp }, () => rid("w_")); if (held) return J({ ok: false, ...held }, 409); // P18 M6: ask first, full or closed
       const m = { id: rid("m_"), name, accountId, hcp, hcpSource: hcp != null ? "gs2" : null, flight: null, joined: Date.now(), token: tok() };
       members.push(m); await this.ctx.storage.put("members", members);
       return J({ ok: true, memberId: m.id, memberToken: m.token, name: m.name });
@@ -621,6 +628,7 @@ export class League implements DurableObject {
         m.removedAt = Date.now(); m.token = null; m.claimHash = null; m.claimExp = null;
         await this.ctx.storage.put("members", members);
         await this.leagueAudit({ at: Date.now(), by: ADM, op: "member.remove", memberId: m.id });
+        for (const g of await fillFromList(this.ctx.storage, meta, members, () => rid("m_"))) await this.leagueAudit({ at: Date.now(), by: "system", op: "join.opened", memberId: g.id });
       } else if (op === "member.restore") {
         const m = members.find((x) => x.id === b.memberId && x.removedAt); if (!m) return err("No such former member");
         if (active.some((x) => normName(x.name) === normName(m.name))) return err(`${m.name} is already on the roster`);
@@ -741,6 +749,14 @@ export class League implements DurableObject {
         if (r instanceof Response) return r; if (!r) return err("Unknown action");
         if (op === "schedule.preview") return r as any;
         extra = r.extra;
+      } else if (op === "join.set") { // P18 M6 — who may join by the code, and how many places
+        const rule = cleanRule(b); if (!rule) return err("Places: a whole number from 2 to 500, or none");
+        meta.join = rule; await this.ctx.storage.put("meta", meta);
+        await this.leagueAudit({ at: Date.now(), by: ADM, op: "join.set", detail: rule.how + (rule.cap ? `, ${rule.cap} places` : "") });
+        for (const g of await fillFromList(this.ctx.storage, meta, members, () => rid("m_"))) await this.leagueAudit({ at: Date.now(), by: "system", op: "join.opened", memberId: g.id });
+      } else if (op === "join.answer") {
+        const a = await answerWaiting(this.ctx.storage, members, String(b.id || ""), b.yes === true, () => rid("m_")); if (!a) return err("That golfer is no longer waiting");
+        await this.leagueAudit({ at: Date.now(), by: ADM, op: b.yes === true ? "join.accept" : "join.decline", memberId: a.member?.id, detail: b.yes === true ? undefined : a.name });
       } else if (op === "league.rename") {
         const name = String(b.name || "").trim().slice(0, 60); if (!name) return err("League name is required");
         meta.name = name; await this.ctx.storage.put("meta", meta);

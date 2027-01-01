@@ -21,6 +21,18 @@
 | 13 | At the course, send a group off and look at Live Course outside, in the sun, with gloves | Everything can be read and hit |
 | 14 | A round that is not shared with any club, at a course GS2 knows | The club sees nothing of it |
 
+## Package 18, M6: the club's events
+
+**Not live, and not in the candidate above.** About 8 minutes, two phones.
+
+| # | Do this | It passes if |
+|---|---|---|
+| 1 | Open an outing, Repeat, every week, four times | Four outings with their dates, once, even when tapped twice |
+| 2 | An outing with one place, Waitlist Automatic. Two golfers sign up, then remove the first | The second has the place, and hears it once in the bell |
+| 3 | A league, Share, Ask first. Open its link on the other phone | One button, Ask to join. After Accept the league is in that phone's list by itself |
+| 4 | Places 2, Open, with two members. The other phone opens the link | It says every place is taken and offers the waiting list |
+| 5 | Intelligence, Report, Week | Each figure has the week before beside it, where there was one |
+
 ## Phase A
 
 **Live since 2026-12-29.** About 15 minutes, from the GS2 icon. If a step fails, send Claude a screenshot and the step number.

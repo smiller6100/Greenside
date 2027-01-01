@@ -7665,3 +7665,13 @@ html { overscroll-behavior-y:contain; } /* no browser reload under the app's own
 
 /* Map workspace: the green or the tee is where the administrator stands */
 .mw-tool.mw-here { position: absolute; right: 8px; bottom: 52px; z-index: 4; min-height: 48px; padding: 0 11px; white-space: nowrap; box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
+
+/* P18 M6 — joining a league: the rule in the invite sheet, and who waits above the roster */
+.lgj-rule { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 14px; }
+.lgj-cap { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; color: var(--ink); }
+.lgj-cap .lgx-in { width: 96px; text-align: center; }
+.lgj-row { margin-bottom: 8px; }
+.lgj-row > span { min-width: 0; flex: 1 1 120px; overflow-wrap: anywhere; }
+.lgj-row > div { display: flex; gap: 6px; flex: none; }
+.lgj-row .lgx-btn.sm { min-height: 44px; margin: 0; width: auto; }
+@media (max-width: 359px) { .lgj-row { flex-wrap: wrap; padding: 8px 8px 8px 12px; } }

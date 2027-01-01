@@ -12,7 +12,7 @@ What was built after `4724b6d`, what was measured, and what is not done. Product
 | M3 one Course Management, navigation, roles | Done: six places, eight roles |
 | M4 Live Course, starter, ranger, pace | Live Course, starter and ranger done. Pace history unchanged |
 | M5 Course Setup, superintendent, reports | Done |
-| M6 event engagement, shot analytics | Not started |
+| M6 event engagement, shot analytics | Three steps built, after the release candidate and not part of it (below). Shot maps for clubs not started |
 
 ## Package 18A: corrections before release
 
@@ -106,7 +106,15 @@ still only a set of proposals. Heights are shown for comparison only.
 - **Privacy corrected:** the reading role received exact GPS positions; it does not any more. Golfers past 200 were left out of the club's list; an ownership transfer could not be finished. Both work.
 - Removed: a second course screen nobody could reach, a second live board, three lists of "groups out".
 
-**Left of M4 to M6:** pace history against the evidence rule, recurring outings, league sign-up and waiting list, returning golfers, shot maps for clubs. Shot maps need a golfer's own permission first and stay unavailable.
+### M6, step by step
+
+In the places that were there; no new screen in the menu, no new cost.
+
+1. **Outings repeated and waiting lists:** Repeat on an outing makes it again, every week, two weeks or month, with its own settings and without its golfers. An outing's waiting list can fill an opening by itself, in order, and tells the golfer once.
+2. **The report beside the days before:** the week beside the week before (a day beside the same weekday, a month beside the month), up to the same time while it is not over. How many golfers with an account came back, as a number and only from five up. The busiest day and hour. A repeated outing says how many more or fewer than last time. Totals only: nobody is named, and no golfer's rounds are shown.
+3. **Who may join a league by its code:** open, ask first, or closed; a number of places; a waiting list that moves up by itself. In the league's Invite sheet and above its roster. A league that never used it is as before.
+
+**Left of M4 to M6:** pace history against the evidence rule; shot maps, common landing areas and missed fairways for clubs. These need a golfer's own permission, asked for that purpose, off until given, and enough golfers that no one can be recognized; they stay unavailable until that is built and reviewed.
 
 ## What it costs to run
 

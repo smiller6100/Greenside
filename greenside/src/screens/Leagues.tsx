@@ -24,6 +24,7 @@ import { SCORING_FORMATS, hcpBasisOf, flightBasisOf, eventRulesOf, everFinal, ty
 import { DEFAULT_MATCH_POINTS, defaultAllowance, type Pairing } from "../lib/leagueMatch";
 import Scorecard from "../components/Scorecard";
 import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
+import { LeagueJoinCard, LeagueJoinRule, LeagueWaiting } from "../components/league/LeagueJoin"; // P18 M6
 import AddGolfers, { nameKey, type PickedGolfer } from "../components/AddGolfers";
 import CommishPanel from "../components/CommishPanel"; // [COMMISH]
 import { leagueCommish, leagueCommishUrl } from "../lib/commish"; // [COMMISH]
@@ -62,7 +63,7 @@ const joinError = (e: string, name: string) => e === "claim_required" ? `${name}
   : e === "deleted" ? "This league was deleted."
   : e === "archived" ? "This league has finished and takes no new golfers."
   : e === "staff-context" ? "Course Management runs this league but doesn't play in it. Join from your own Leagues page."
-  : e === "account_in_use" ? "Your account is already linked to another spot in this league." : "Couldn't join. Try again.";
+  : e === "account_in_use" ? "Your account is already linked to another spot in this league." : e === "closed" ? "This league is not taking new golfers." : e === "asked" ? "You asked to join. The league will answer." : e === "waiting" ? "You are on the league's waiting list." : "Couldn't join. Try again.";
 function seasonSummary(s: Season): string {
   const parts = [fmtLabel(s.format), fmtRange(s.start, s.end)];
   if (s.format === "match") parts.push(`${fmtPts(s.matchPoints?.hole ?? DEFAULT_MATCH_POINTS.hole)} per hole + ${fmtPts(s.matchPoints?.match ?? DEFAULT_MATCH_POINTS.match)} per match`);
@@ -148,7 +149,7 @@ export default function Leagues() {
   // Invite link: #/leagues/claim/CODE/KEY (admin-issued; opens one roster spot on this device).
   const claimM = location.hash.match(/^#\/leagues\/claim\/([A-Za-z0-9]+)\/([A-Za-z0-9-]+)/);
   const [newName, setNewName] = useState("");
-  const [joinCode, setJoinCode] = useState("");
+  const [joinCode, setJoinCode] = useState(""), [joinCard, setJoinCard] = useState(""); // P18 M6: the league whose own join card is shown
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const { hcp, seed } = useHandicap();
@@ -166,6 +167,7 @@ export default function Leagues() {
     const c = joinCode.trim().toUpperCase(); if (c.length < 4) return; setBusy(true); setMsg("");
     const l = await joinLeagueByCode(c, myName(), myIndex); setBusy(false);
     if (l && "code" in l) { setLeagues(getLeagues()); setJoinCode(""); open(l); }
+    else if (l && "error" in l && ["asked", "waiting", "closed"].includes(l.error)) location.hash = `#/leagues/${c}`; // P18 M6: the league's card says how it stands
     else if (l && "error" in l) setMsg(joinError(l.error, myName()));
     else if (await leagueTestOnly(c)) setMsg("That code belongs to a GS2 Test Golf Club league. It is open to the club's testers only.");
     else setMsg("No league found for that code.");
@@ -201,6 +203,8 @@ export default function Leagues() {
         {!getAccount() ? (
           <AccountRequired title="Sign in to start or join a league" returnTo={hashCode() ? `#/leagues/${hashCode()}` : "#/leagues"} testId="league-account-required" />
         ) : (<>
+        {hcode && !attaching && <LeagueJoinCard key={acctKey + hcode} code={hcode} name={myName()} hcp={myIndex} say={(e) => joinError(e, myName())} onState={(there) => setJoinCard(there ? hcode : "")} onJoined={(l) => { setLeagues(getLeagues()); setJoinCode(""); open(l); }} />}
+        {joinCard !== hcode || !hcode ? <>
         <section className="lgx-sec">
           <label className="lgx-lbl" htmlFor="lgx-new">Start a league</label>
           <div className="lgx-inrow">
@@ -216,6 +220,7 @@ export default function Leagues() {
           </div>
           <p className="lgx-help">You join as <b>{myName()}</b>{myIndex != null ? <> with {hcp ? "your GS2 handicap estimate" : "the index you entered"}, <b>{fmtIndex(myIndex)}</b></> : null}. Have an invite link? Open it instead.</p>
         </section>
+        </> : null}
         </>)}
         {msg && <p className="err" role="alert">{msg}</p>}
       </div>
@@ -427,7 +432,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
   const overviewCol = season && comp ? <LeagueOverview l={me} data={mine} season={season} comp={comp} events={events} wide={wide}
     onOpenWeek={(id) => setEventId(id)} onTab={(t) => setTab(t === "schedule" && wide ? "standings" : t)} onReload={() => load()} onJoin={l._mgmt ? undefined : relink}
     admin={admin ? { addEvent: () => setSheet({ kind: "event" }), editEvent: (e) => setSheet({ kind: "event", ev: e }), season: () => setSheet({ kind: "season", season }), invite: () => setSheet({ kind: "share" }), file: (e) => setSheet({ kind: "file", ev: e }) } : null} /> : null;
-  const rosterCol = <><RosterPanel members={members} formers={formers} season={season} comp={comp} admin={admin} meId={mine.me} cmIds={cmIds} onEdit={(id) => setSheet({ kind: "member", id })} onAdd={() => setSheet({ kind: "add" })}
+  const rosterCol = <>{admin && data.join && <LeagueWaiting join={data.join} members={members.length} act={act} />}<RosterPanel members={members} formers={formers} season={season} comp={comp} admin={admin} meId={mine.me} cmIds={cmIds} onEdit={(id) => setSheet({ kind: "member", id })} onAdd={() => setSheet({ kind: "add" })}
     onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) void askNotice(e); }} />{commishCol}{membershipCol}{delLeague}</>;
 
   return (
@@ -473,9 +478,12 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
       {sheet?.kind === "share" && (
         <Sheet title="Invite golfers" onClose={() => setSheet(null)}>
           <p className="lgx-help">For new golfers. A golfer already on the roster gets their own invite from the Roster.</p>
+          {admin && data.join && <LeagueJoinRule key={`${data.join.how}${data.join.cap}`} join={data.join} act={act} />}
+          {data.join?.how !== "closed" && <>
           <div className="lgx-code" aria-label={`League code ${l.code}`}>{l.code}</div>
           <button className="ag-cancel lgx-full" onClick={copyCode}>{copied ? "Copied" : "Copy code"}</button>
           <InvitePanel to={`#/leagues/${l.code}`} code={false} title={`Join ${l.name}`} text={`You're invited to join ${l.name} on GS2.`} />{/* P13-H */}
+          </>}
         </Sheet>
       )}
       {/* LGSCHED9: progressive season setup + schedule; event editor with windows, per-event rules, exceptions */}
@@ -605,6 +613,7 @@ const AUDIT_LABEL: Record<string, string> = {
   "event.finalize": "Finalized", "event.reopen": "Reopened", "pairings.set": "Pairings set", "start.round": "Round started", "start.release": "Round released", // LGDASH9
   // LGSCHED9
   "event.cancel": "Cancelled", "event.restore": "Restored", "event.rules": "Event rules set", "rules.lock": "Rules locked", "rules.correct": "Rules corrected", "play.exception": "Other dates allowed", "play.exception.clear": "Other dates removed",
+  "join.set": "Joining set", "join.accept": "Accepted", "join.decline": "Declined", "join.opened": "Place opened", // P18 M6
 };
 
 function EventPanel({ head, ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onPairings, onFile, onDelete, onRemoveResult, onRelock, onFinalize, onPending, onMine, onAutoPair }: {

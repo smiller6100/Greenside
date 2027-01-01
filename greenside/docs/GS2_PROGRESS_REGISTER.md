@@ -37,7 +37,8 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 - **Course Management** in six places with starter, ranger and superintendent; Live Course sends groups off; the course as it is today, for golfers too; a report for a day, a week or a month.
 - **18A, corrections before release** (owner, 2027-01-01): staff rights read last before every club answer; today's pins and greens bound to one hole of one drawing; starter and ranger only for real groups, once; the report counts every event on its day. Courses are now counted
   hole by hole against the card: 440 of 2,396 (18.4 %) where the older rule said 391. **Do not deploy `33c0f48`.**
-- Not done: pace history, recurring outings, league sign-up, shot maps for clubs (M6), routing diagrams, iPhone, a person's comparison of any card.
+- M6 begun on its own, not in the candidate: outings repeated, waiting lists that fill by themselves, the report beside the days before, league sign-up with places and a waiting list.
+- Not done: pace history, shot maps for clubs (M6), routing diagrams, iPhone, a person's comparison of any card.
 - Report, numbers and the owner's decisions: `docs/review/p18/README.md`. No migration, key, cost or new service. **Rollback: `87bffc1`.**
 
 ## Before that: `9d89e81` (Phase B, second part, below). Before it: `340eaa9` (first part), `38b5b68` (Phase A), then `fab7f60` (2026-12-28): Package 15 plus one privacy fix, owner authorized
