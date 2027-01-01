@@ -353,7 +353,7 @@ export async function migrateLegacyClubLeagues(): Promise<number> {
 // P18 M6 — how joining stands: for a golfer with the link, and for those who run the league.
 export type JoinLook = { name: string; how: "open" | "ask" | "closed"; full: boolean; mine?: "asked" | "waiting"; place?: number };
 export type JoinView = { how: "open" | "ask" | "closed"; cap: number | null; waiting: { id: string; name: string; hcp: number | null; at: number }[] };
-const joinAsk = async (code: string, body: any): Promise<any> => { try { const r = await compFetch(`/api/league/${code}/join`, { method: "POST", headers: { "content-type": "application/json", ...(getAccount() ? authHeaders() : {}), "x-gs-ctx": "golfer" }, body: JSON.stringify(body) }); return await r.json(); } catch { return null; } };
+const joinAsk = async (code: string, body: any): Promise<any> => { try { const r = await compFetch(`/api/league/${code}/join`, { method: "POST", headers: { "content-type": "application/json", ...(getAccount() ? authHeaders() : {}), "x-gs-ctx": "golfer" }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) }); return await r.json(); } catch { return null; } };
 export async function joinLook(code: string): Promise<JoinLook | null> { const d = await joinAsk(code, { look: true }); return d?.ok && d.how ? d : null; }
 export async function joinLeave(code: string): Promise<boolean> { const d = await joinAsk(code, { leave: true }); if (d?.ok) acctLeague("DELETE", code, ""); return !!d?.ok; }
 /** A league this golfer waits for is on the account's list, so that it opens by itself, on any phone, once there is a place. */

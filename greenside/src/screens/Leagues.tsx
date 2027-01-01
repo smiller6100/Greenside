@@ -203,8 +203,9 @@ export default function Leagues() {
         {!getAccount() ? (
           <AccountRequired title="Sign in to start or join a league" returnTo={hashCode() ? `#/leagues/${hashCode()}` : "#/leagues"} testId="league-account-required" />
         ) : (<>
-        {hcode && !attaching && <LeagueJoinCard key={acctKey + hcode} code={hcode} name={myName()} hcp={myIndex} say={(e) => joinError(e, myName())} onState={(there) => setJoinCard(there ? hcode : "")} onJoined={(l) => { setLeagues(getLeagues()); setJoinCode(""); open(l); }} />}
-        {joinCard !== hcode || !hcode ? <>
+        {hcode && !attaching && <LeagueJoinCard key={acctKey + hcode} code={hcode} name={myName()} hcp={myIndex} say={(e) => joinError(e, myName())} onState={(there) => setJoinCard(there ? hcode : "no " + hcode)} onJoined={(l) => { setLeagues(getLeagues()); setJoinCode(""); open(l); }} />}
+        {hcode && !attaching && joinCard !== hcode && joinCard !== "no " + hcode && <GsLoading label="Opening league" inline />}
+        {!hcode || attaching || joinCard === "no " + hcode ? <>
         <section className="lgx-sec">
           <label className="lgx-lbl" htmlFor="lgx-new">Start a league</label>
           <div className="lgx-inrow">
