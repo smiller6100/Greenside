@@ -45,6 +45,7 @@ function parseDetailHash(): { orgId: string; code: string } | null {
 }
 import { EventRow } from "../components/desk8/EventRow"; // [DESK8] one event row for every CM list
 import ClaimCourse, { myClaims, CLAIM_STATUS, type MyClaim } from "../components/ClaimCourse"; // GAP-4i
+import { nextFirst } from "../lib/repeat";
 import GsLoading from "../components/GsLoading"; // LOAD9 — the shared branded loader
 
 const DROP_MS = 120000;   // after this long with no successful poll, sensitive precise state is cleared
@@ -556,7 +557,7 @@ export default function CourseMgmt() {
             return <EventRow key={e.code} rowClass="od-row" icon={<Flag size={15} />} name={e.name || e.code} onOpen={() => openOutingDetail(e.code)}
               line={[(e as any).startsAt ? whenText({ at: (e as any).startsAt, day: null, tz: (e as any).tz }, nowB) : "Date to be set", `Code ${e.code}`].join(" · ")} chip={liveN ? { t: `${liveN} live`, k: "live" } : null}
               secondary={e.archivedAt || !liveN ? null : { label: "Live Course", onClick: () => openOutingLive(e.code) }} />;
-          }; const l = (view?.events || []).filter((e) => e.type === "outing"), old = l.filter((e) => e.archivedAt); return <>{l.filter((e) => !e.archivedAt).map(row)}<ArchivedFold n={old.length}>{old.map(row)}</ArchivedFold></>; })()}
+          }; const l = nextFirst((view?.events || []).filter((e) => e.type === "outing"), nowB), old = l.filter((e) => e.archivedAt); return <>{l.filter((e) => !e.archivedAt).map(row)}<ArchivedFold n={old.length}>{old.map(row)}</ArchivedFold></>; })()}
       </div>
     </>
   );

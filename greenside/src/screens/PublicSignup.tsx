@@ -17,7 +17,7 @@ type Policy = "off" | "optional" | "required";
 interface PublicConfig {
   mode: "individual" | "team" | "both"; teamSize: number;
   collectEmail: Policy; collectPhone: Policy; deadline: number | null;
-  waitlist: boolean; capacity: number | null; spotsRemaining: number | null;
+  waitlist: boolean; autoFill?: boolean; capacity: number | null; spotsRemaining: number | null;
   counts?: { registered: number; waitlisted: number }; formats?: string[]; courseName?: string | null;
 }
 interface EventInfo { orgId: string; pub: string; env: string; name: string; schedule: { startsAt: number | null; tz: string | null }; config: PublicConfig }
@@ -334,7 +334,7 @@ export default function PublicSignup() {
             {effKind === "team" && golfers.length < maxGolfers && (
               <button type="button" className="ps-add" onClick={() => setGolfers([...golfers, { name: "", email: "", phone: "" }])}>+ Add another golfer</button>
             )}
-            {waitlisting && <div className="ps-note">This outing is full. You can join the waitlist — staff will confirm your spot if one opens up.</div>}
+            {waitlisting && <div className="ps-note">This outing is full. You can join the waitlist — {cfg.autoFill ? "a place that opens goes to the first in line." : "staff will confirm your spot if one opens up."}</div>}
             {formErr && <div className="ps-err">{formErr}</div>}
             <button type="submit" className="ps-submit" disabled={submitting || full}>
               {full ? "Outing is full" : submitting ? "Submitting…" : waitlisting ? "Join the waitlist" : "Register"}
@@ -347,7 +347,7 @@ export default function PublicSignup() {
           <div className="ps-done">
             <div className="ps-check"><IconCheck /></div>
             <h2 className="ps-donetitle">{stored.status === "waitlisted" ? "You're on the waitlist" : "You're registered"}</h2>
-            <p className="ps-muted">{stored.status === "waitlisted" ? "Staff will confirm your spot if one opens up." : "Your spot is confirmed for this outing."}</p>
+            <p className="ps-muted">{stored.status === "waitlisted" ? cfg?.autoFill ? "The next place that opens goes to the first in line." : "Staff will confirm your spot if one opens up." : "Your spot is confirmed for this outing."}</p>
             {formErr && <div className="ps-err" role="alert">{formErr}</div>}
             <button className="ps-submit" onClick={() => refreshManage(stored)}>Manage my registration</button>
             <button className="ps-secondary" onClick={copyLink}>{copied ? "Link copied" : "Copy my management link"}</button>

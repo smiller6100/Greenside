@@ -50,6 +50,7 @@ export interface RegConfig {
   teamSize: number;              // configured team size (partial teams allowed; 1..8)
   capacity: number | null;       // max OCCUPIED (registered) golfers; null = uncapped
   waitlist: boolean;             // accept waitlisted registrations when full
+  autoFill: boolean;             // P18 M6: a place that opens goes to the first in line by itself (off for outings made before it existed)
   deadline: number | null;       // epoch ms after which NEW signups close (management still allowed)
   collectEmail: ContactPolicy;   // default optional
   collectPhone: ContactPolicy;   // default off
@@ -59,7 +60,7 @@ export interface RegConfig {
 }
 
 const DEFAULT_CONFIG: RegConfig = {
-  enabled: false, mode: "both", teamSize: 4, capacity: null, waitlist: false, deadline: null,
+  enabled: false, mode: "both", teamSize: 4, capacity: null, waitlist: false, autoFill: false, deadline: null,
   collectEmail: "optional", collectPhone: "off", signupSecretHash: null, signupNonce: 0, walkupMode: "staff",
 };
 
@@ -67,7 +68,7 @@ const DEFAULT_CONFIG: RegConfig = {
 // EXCLUDED (A.2b review F3): `enabled` is toggled ONLY through the signup-link lifecycle
 // (rotateSignupSecret enables + mints a fresh link; disableSignup disables + clears the hash), so an
 // ordinary config change can never re-enable registration or revive a dead link.
-const PATCHABLE: (keyof RegConfig)[] = ["mode", "teamSize", "capacity", "waitlist", "deadline", "collectEmail", "collectPhone", "walkupMode"];
+const PATCHABLE: (keyof RegConfig)[] = ["mode", "teamSize", "capacity", "waitlist", "autoFill", "deadline", "collectEmail", "collectPhone", "walkupMode"];
 
 const IDEM_TTL_MS = 48 * 60 * 60 * 1000; // idempotency records expire after 48h
 // A pending candidate reservation (unverified "this is me") only HOLDS a slot for this long; after it,
@@ -175,7 +176,7 @@ export type ConfigError =
 function validateConfigPatch(patch: Partial<RegConfig>): ConfigError | null {
   if ("mode" in patch && !["individual", "team", "both"].includes(patch.mode as string)) return "bad_mode";
   // Strict booleans (F4): reject truthy strings / numbers; only real booleans.
-  if ("waitlist" in patch && typeof patch.waitlist !== "boolean") return "bad_bool";
+  if (("waitlist" in patch && typeof patch.waitlist !== "boolean") || ("autoFill" in patch && typeof patch.autoFill !== "boolean")) return "bad_bool";
   if ("teamSize" in patch) {
     const t = patch.teamSize;
     if (!Number.isInteger(t) || (t as number) < 1 || (t as number) > MAX_TEAM) return "bad_teamSize";
@@ -296,6 +297,7 @@ export class RegStore {
     // tables exist for A.2d, but this keeps a dev-created claim table consistent). ADD COLUMN is cheap
     // and idempotent-guarded; it is NOT a Wrangler migration (purely in-DO SQLite DDL).
     this.addColumnIfMissing("claim", "bound_hash", "TEXT");
+    this.addColumnIfMissing("registration", "opened_at", "INTEGER"); // P18 M6: when a waiting golfer got the place (told once, in their own notices)
     // A.3 Phase A — account <-> slot ownership, additive on the golfer row (NOT a new DO class, NOT a
     // Wrangler migration). Ownership is separate from the scoring credential: account_id never implies a
     // credential. own_state: open | pending | claimed | guest. guest_hash holds a HASHED recovery token only
@@ -566,7 +568,7 @@ export class RegStore {
       const head = this.sql.exec("SELECT id FROM registration WHERE status='waitlisted' ORDER BY created_at,id LIMIT 1").toArray()[0] as any;
       const isHead = head && head.id === regId;
       if (!isHead && !opts.override) { result = { ok: false, error: "fifo" }; return; }
-      this.sql.exec("UPDATE registration SET status='registered' WHERE id=?1", regId);
+      this.sql.exec("UPDATE registration SET status='registered', opened_at=?2 WHERE id=?1", regId, opts.now || Date.now());
       const overridden = !isHead; // promoting a non-head entry is an override
       if (overridden) this.sql.exec("INSERT INTO reg_audit (action,actor,reg_id,detail,created_at) VALUES ('promote_override',?1,?2,?3,?4)",
         opts.actor || null, regId, JSON.stringify({ skippedHead: head?.id || null }), opts.now || Date.now());
@@ -586,10 +588,26 @@ export class RegStore {
       const head = this.sql.exec(
         "SELECT r.id, COUNT(g.id) AS n FROM registration r JOIN golfer g ON g.reg_id=r.id WHERE r.status='waitlisted' GROUP BY r.id ORDER BY r.created_at,r.id LIMIT 1").toArray()[0] as any;
       if (!head) return;
-      if (Number(head.n) <= remaining) { this.sql.exec("UPDATE registration SET status='registered' WHERE id=?1", head.id); out = { promoted: head.id, blocked: null }; }
+      if (Number(head.n) <= remaining) { this.sql.exec("UPDATE registration SET status='registered', opened_at=?2 WHERE id=?1", head.id, opts.now || Date.now()); out = { promoted: head.id, blocked: null }; }
       else out = { promoted: null, blocked: head.id };
     });
     return out;
+  }
+
+  /** P18 M6 — places that opened go to those who wait, in their order, while the outing says so. The same strict order as by hand: a group at the head of the
+   *  line that does not fit yet is never passed. Every one is written down. Returns how many got a place. */
+  fillOpenings(now = Date.now()): number {
+    const cfg = this.getConfig(); if (!cfg.autoFill || !cfg.waitlist) return 0;
+    for (let n = 0; ; n++) {
+      const r = n < 500 ? this.promoteNext({ now }) : null; if (!r?.promoted) return n;
+      this.sql.exec("INSERT INTO reg_audit (action,actor,reg_id,detail,created_at) VALUES ('filled',NULL,?1,NULL,?2)", r.promoted, now);
+    }
+  }
+  /** What this golfer's own calendar says about the entry: waiting, and when a place opened. By the claimed place, or by the entry made with this account. */
+  standing(accountId: string, regId: string | null): { wait: boolean; openedAt: number | null } | null {
+    const r = ((accountId && this.sql.exec("SELECT r.status, r.opened_at FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE g.account_id=?1 AND g.own_state='claimed' AND r.status!='cancelled' LIMIT 1", accountId).toArray()[0])
+      || (regId && this.sql.exec("SELECT status, opened_at FROM registration WHERE id=?1 AND status!='cancelled'", regId).toArray()[0])) as any;
+    return r ? { wait: r.status === "waitlisted", openedAt: r.status === "registered" && r.opened_at ? Number(r.opened_at) : null } : null;
   }
 
   auditLog(limit = 50): any[] {

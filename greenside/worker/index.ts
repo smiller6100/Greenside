@@ -65,6 +65,7 @@ import { isMapped, isPlayable, toFinish } from "../src/lib/courseReady"; // the 
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi, syncTournamentHistory } from "./tournamentRoutes";
 import { goneRes, handleCompDelete, healIndex, listRefusal } from "./compDelete"; // P15-E
+import { handleRepeat } from "./repeatOuting"; // P18 M6
 import { handleFacilityCompApi } from "./facilityRoutes"; // COURSE-COMP (FACSEC8: rotateFacilityKeys removed)
 import { ownerOf, golferOrganizer, organizerKey, normOwner, facilityMember } from "./facilityAuth.ts"; // [INTEL-NAV] club vs private competitions feed intelligence once
 import { tourRoundGet } from "./tourT6Routes"; // T6 — tournament round privacy
@@ -3523,6 +3524,7 @@ const app = {
     { const del = await handleCompDelete(request, env, ctx, path, { accountAuth }); if (del) return del; } // P15-E
     { const cr = await handleCourseData(path, request, env, { accountAuth: (r) => accountAuth(env, r), qa: (id) => courseQa(env, id, null, false), scan: () => readCourseCard(env, request, ctx),
         catalog: (p, b) => catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }), limited: async (key, windowMs, max) => (await rateLimited(env, [{ key, windowMs, max }], { required: true })).limited, map: (id, lay) => golferMap(env, ctx, id, lay) }); if (cr) return cr; } // the club's own course (worker/courseAccess.ts)
+    { const rp = await handleRepeat(request, env, ctx, path, { accountAuth, createRound, courseGate: competitionCourseGate, contained: env.CONTAINMENT === "1" }); if (rp) return rp; } // P18 M6
     { const fr = await handleFacilityCompApi(request, env, ctx, path, { accountAuth, createRound, courseGate: competitionCourseGate }); // COURSE-COMP — club leagues/Cups, private tournaments
       // [INTEL-NAV] the staff alias scrub covers the facility routes too: any golfer-shared code that ever reached a
       // facility response leaves as the club's alias (the club's own indexed codes are kept: the console needs them).
@@ -3591,7 +3593,7 @@ const app = {
         name: res.name || pc.outingName || pc.courseName || "Outing",
         schedule: { startsAt: res.startsAt ?? null, tz: res.tz ?? null },
         config: { mode: pc.mode, teamSize: pc.teamSize, collectEmail: pc.collectEmail, collectPhone: pc.collectPhone,
-          deadline: pc.deadline, waitlist: pc.waitlist, capacity: pc.capacity, spotsRemaining: pc.spotsRemaining,
+          deadline: pc.deadline, waitlist: pc.waitlist, autoFill: !!pc.autoFill, capacity: pc.capacity, spotsRemaining: pc.spotsRemaining,
           counts: pc.counts, formats: pc.formats, courseName: pc.courseName },
       } }, { headers: nostore });
     }

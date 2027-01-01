@@ -11,7 +11,7 @@ const OWN_LAST = /^(board|reports|intel|tv|display)$/;
 /** The club's own object answers these itself, role and data in one step; some of them change the caller's own role. */
 const ONE_STEP = /^(accept|revoke|setrole|transfer-initiate|transfer-accept|transfer-apply|invite|branding|pace-settings|reset)$/;
 /** Made and gone: the answer holds only the new code, and a refusal would have it made twice. */
-const MADE = /^(outing|tournament|league|cup)(\/[A-Za-z0-9]{3,12}\/delete)?$/;
+const MADE = /^(outing|tournament|league|cup)(\/[A-Za-z0-9]{3,12}\/(delete|repeat))?$/;
 
 /** TEST_MODE only: the answer waits here, so that a real request of somebody else can land while this one is being made. */
 export const testHold = async (env: any, req: Request) => { const ms = env?.TEST_MODE === "1" ? Number(req.headers.get("x-test-hold-last")) || 0 : 0; if (ms > 0) await new Promise((r) => setTimeout(r, Math.min(ms, 5000))); };

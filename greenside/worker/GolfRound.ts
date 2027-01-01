@@ -348,6 +348,8 @@ export class GolfRound implements DurableObject {
       // Public, PII-free snapshot for the signup page: no secret, no registrant data. Includes the
       // authoritative orgId/env/outing + scoring format + schedule inputs so the Worker can verify
       // isolation and show approved event info.
+      // P18 M6: a place that opens before the first score goes to the first in line; once golfers are out, staff decide
+      const fillUp = (): number => (st?.retired || Object.values(st?.scores || {}).some((x: any) => x && Object.keys(x).length) ? 0 : store.fillOpenings());
       if (seg === "public-config" && request.method === "GET") {
         const cfg = store.getConfig();
         const c = store.counts();
@@ -356,7 +358,7 @@ export class GolfRound implements DurableObject {
         return Response.json({
           enabled: cfg.enabled, mode: cfg.mode, teamSize: cfg.teamSize,
           collectEmail: cfg.collectEmail, collectPhone: cfg.collectPhone, deadline: cfg.deadline,
-          waitlist: cfg.waitlist, capacity: cfg.capacity, walkupMode: cfg.walkupMode,
+          waitlist: cfg.waitlist, autoFill: cfg.autoFill, capacity: cfg.capacity, walkupMode: cfg.walkupMode,
           counts: { registered: c.registered, waitlisted: c.waitlisted }, spotsRemaining,
           courseName: st?.courseName || null, outingName: st?.name || null,
           formats: fmtOn, teamMode: st?.teamMode || null,
@@ -547,7 +549,7 @@ export class GolfRound implements DurableObject {
       // P14-C — Worker-internal: does this account still have a place here (its own slot, or the group it signed up)?
       if (seg === "mine" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({})), st = await this.ctx.storage.get<any>("state"), own = store.holds(String(b.accountId || ""), null);
-        return Response.json({ ok: true, own, on: own || (!!b.regId && store.holds("", String(b.regId))), course: st?.courseName || null });
+        return Response.json({ ok: true, own, on: own || (!!b.regId && store.holds("", String(b.regId))), course: st?.courseName || null, ...(store.standing(String(b.accountId || ""), b.regId ? String(b.regId) : null) || {}) });
       }
       if (seg === "account-resume" && request.method === "POST") {
         const ncs = { "cache-control": "no-store" } as const;
@@ -593,7 +595,8 @@ export class GolfRound implements DurableObject {
       if (seg === "config-set" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
-        return Response.json(store.setConfig(b?.patch || {}));
+        const set = store.setConfig(b?.patch || {}); if (set.ok) fillUp();
+        return Response.json(set);
       }
       if (seg === "rotate" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
@@ -695,7 +698,7 @@ export class GolfRound implements DurableObject {
         const b = await request.json<any>().catch(() => ({}));
         const mgmtHash = await sha256Hex(String(b.mgmtSecret || ""));
         if (!b.regId || !store.authRegistration(String(b.regId), mgmtHash)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401, headers: { "cache-control": "no-store" } });
-        const changed = store.cancelRegistration(String(b.regId));
+        const changed = store.cancelRegistration(String(b.regId)); if (changed) fillUp();
         return Response.json({ ok: true, changed }, { headers: { "cache-control": "no-store" } });
       }
 
@@ -717,9 +720,9 @@ export class GolfRound implements DurableObject {
           case "updateTeam": return Response.json({ ok: store.updateTeamName(String(b.regId), b.teamName ?? null) }, { headers: nos });
           case "updateGolfer": return Response.json({ ok: store.updateGolfer(String(b.golferId), b.patch || {}) }, { headers: nos });
           case "addGolfer": return Response.json(store.addGolfer(String(b.regId), { name: String(b.name || ""), email: b.email ?? null, phone: b.phone ?? null }, now), { headers: nos });
-          case "removeGolfer": return Response.json(store.removeGolfer(String(b.golferId)), { headers: nos });
-          case "cancel": return Response.json({ ok: true, changed: store.cancelRegistration(String(b.regId)) }, { headers: nos });
-          case "delete": return Response.json({ ok: store.deleteRegistration(String(b.regId)) }, { headers: nos });
+          case "removeGolfer": { const r = store.removeGolfer(String(b.golferId)); return Response.json({ ...r, filled: r.ok ? fillUp() : 0 }, { headers: nos }); }
+          case "cancel": { const changed = store.cancelRegistration(String(b.regId)); return Response.json({ ok: true, changed, filled: changed ? fillUp() : 0 }, { headers: nos }); }
+          case "delete": { const ok = store.deleteRegistration(String(b.regId)); return Response.json({ ok, filled: ok ? fillUp() : 0 }, { headers: nos }); }
           case "promote": return Response.json(store.promoteRegistration(String(b.regId), { override: !!b.override, actor: String(b.actorId || "") }), { headers: nos });
           case "promoteNext": return Response.json(store.promoteNext({ actor: String(b.actorId || "") }), { headers: nos });
           case "checkin": return Response.json({ ok: store.setCheckin(String(b.golferId), !!b.checkedIn) }, { headers: nos });

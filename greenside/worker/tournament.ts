@@ -57,6 +57,7 @@ export interface TourEntry {
   penalties: Penalty[];
   checkedIn: boolean;                  // for the CURRENT round (reset when a new round starts)
   wait: boolean;                       // waitlisted (no scoring slot until promoted)
+  openedAt?: number;                   // P18 M6: when a waiting golfer got the place (told in their own notices)
   createdAt: number;
   cut?: { after: number; made: boolean } | null;
 }
@@ -370,7 +371,7 @@ export class TourEngine {
       if (!pr.promoted) break;
       const reg = this.store.getRegistration(pr.promoted); const gid = reg?.golfers?.[0]?.id; if (!gid) continue;
       const e = this.entryByGid(t, gid); if (!e) continue;
-      e.wait = false;
+      e.wait = false; e.openedAt = Date.now();
       if (e.accountId) this.store.claimSlot(gid, e.accountId, "invite", false, Date.now());
       await this.addPlayer(t, e);
       this.audit(actor, "promoted", { pid: e.pid, name: e.name });
@@ -1230,7 +1231,7 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
   if (seg === "sched") { // P14-C: is this account entered, and when does it play?
     const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
     const e = b.accountId ? eng.entryByAccount(t, String(b.accountId)) : null;
-    return J({ ok: true, on: !!e && e.status !== "wd" && t.status !== "draft", wait: !!e?.wait, name: t.cfg.name, status: t.status, tz: t.cfg.tz || null,
+    return J({ ok: true, on: !!e && e.status !== "wd" && t.status !== "draft", wait: !!e?.wait, ...(e?.openedAt && !e.wait ? { openedAt: e.openedAt } : {}), name: t.cfg.name, status: t.status, tz: t.cfg.tz || null,
       rounds: t.rounds.filter((r) => r.status !== "complete" && r.status !== "cancelled").map((r) => ({ n: r.n, startsAt: r.startsAt, course: (r.course || (r.n === 1 ? t.cfg.course : t.cfg.laterRounds?.[r.n - 2]?.course) as any)?.name || null })) });
   }
   if (seg === "series-rows") { const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404); return J(await seriesRowsOf(t)); }

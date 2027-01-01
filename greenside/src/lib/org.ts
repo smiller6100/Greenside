@@ -12,7 +12,7 @@ export type OrgRole = "owner" | "admin" | "manager" | "proshop" | "starter" | "r
 export type OrgView = {
   org: { orgId: string; name: string; env: "test" | "prod"; plan: string; branding: any };
   members: Record<string, OrgRole>;
-  events: { type: string; code: string; name: string; env: string; createdAt: number; archivedAt?: number }[];
+  events: { type: string; code: string; name: string; env: string; createdAt: number; startsAt?: number; tz?: string; series?: string; archivedAt?: number }[];
   role: OrgRole;
   offer?: { to?: string; mine?: boolean; accepted: boolean }; // ownership on offer: the owner sees to whom, that person sees that it is theirs, nobody else sees it
   readAt?: number; // set here: which version of the lists this answer knows (lib/archive sinceRead)

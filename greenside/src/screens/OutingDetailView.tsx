@@ -10,6 +10,7 @@ import { getOutingDetail, setOutingSchedule } from "../lib/org";
 import { getAccount, authHeaders } from "../lib/account";
 import { toDatetimeLocalInTz, datetimeLocalToUtc, formatInTz, validTz, wallClockExists, deviceTz } from "../lib/tz";
 import DeleteComp from "../components/ui/DeleteComp"; import { outingFinal } from "../lib/outingFinal"; // P15-E
+import RepeatOuting from "../components/RepeatOuting"; // P18 M6
 import RegistrationManager from "./RegistrationManager";
 import ScoringAssignment from "./ScoringAssignment";
 
@@ -209,7 +210,7 @@ function OutingDetailBody(p: any) {
     pull(); const t = setInterval(pull, 20000);
     return () => { dead = true; clearInterval(t); };
   }, [p.orgId, p.code]);
-  const [brandOpen, setBrandOpen] = useState(false), [inviting, setInviting] = useState(false);
+  const [brandOpen, setBrandOpen] = useState(false), [inviting, setInviting] = useState(false), [repeat, setRepeat] = useState(false);
   const rc = regCounts || {};
   const notArrived = regCounts ? Math.max(0, (rc.registered || 0) - (rc.checkedIn || 0)) : null;
   // The starter's "Check-in" opens here at the golfers. Panels above them fill in as they load, so the place is held
@@ -234,6 +235,8 @@ function OutingDetailBody(p: any) {
       {inviting && <InviteSheet to={`#/join/${o.code}`} title={o.name || "Golf outing"} text={`You're invited to ${o.name || "our golf outing"}. Pick your group here:`} onClose={() => setInviting(false)} />}{/* P13-H */}
       {brandOpen && <EventBrandSheet orgId={p.orgId} code={o.code} onClose={() => setBrandOpen(false)} />}
 
+      {repeat && <RepeatOuting orgId={p.orgId} code={o.code} name={o.name} startsAt={o.schedule?.startsAt ?? null} tz={o.schedule?.tz ?? null} onClose={() => setRepeat(false)} onList={() => { setRepeat(false); p.onBack(); }} />}
+
       <div className="od-nav">
         <button className="od-navbtn" onClick={() => goTo("od-overview")}>Overview</button>
         <button className="od-navbtn" onClick={() => goTo("od-registration")}>Registration</button>
@@ -254,7 +257,7 @@ function OutingDetailBody(p: any) {
         <div className="cm-panel"><div className="sh">Schedule</div>
           {!p.editing ? (
             <div className="cm-roster"><span className="av"><Calendar size={15} /></span><div style={{ flex: 1 }}><div className="nm">{p.schedText}</div><div className="sub">{o.schedule?.startsAt ? "Event start time" : "No start time set"}</div></div>
-              {p.d.canManageEvents && <button className="cm-btn ghost sm" onClick={() => p.setEditing(true)}>{o.schedule?.startsAt ? "Edit" : "Set"}</button>}</div>
+              {p.d.canManageEvents && <><button className="cm-btn ghost sm" data-testid="od-repeat" onClick={() => setRepeat(true)}>Repeat</button><button className="cm-btn ghost sm" onClick={() => p.setEditing(true)}>{o.schedule?.startsAt ? "Edit" : "Set"}</button></>}</div>
           ) : (
             <div className="cm-field"><label>Start date &amp; time</label>
               <input className="cm-input" type="datetime-local" value={p.schedLocal} onChange={(e) => p.setSchedLocal(e.target.value)} />

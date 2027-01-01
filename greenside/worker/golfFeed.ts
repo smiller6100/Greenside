@@ -13,7 +13,7 @@ import type { Env } from "./GolfRound";
 import type { InviteDeps } from "./invites";
 
 type S = DurableObjectStorage;
-export type EventRow = { key: string; kind: "outing" | "tournament" | "league" | "cup"; title: string; sub?: string; date: string; until?: string; time?: string | null; course?: string | null; hash: string | null; status?: string };
+export type EventRow = { key: string; kind: "outing" | "tournament" | "league" | "cup"; title: string; sub?: string; date: string; until?: string; time?: string | null; course?: string | null; hash: string | null; status?: string; /** when a place opened for this golfer, who had been waiting */ opened?: number };
 const J = (b: any, status = 200) => Response.json(b, { status, headers: { "cache-control": "no-store" } });
 const DATE = /^\d{4}-\d\d-\d\d$/, CODE = /^[A-Z0-9]{3,12}$/, KEY = /^[A-Za-z0-9_.:-]{3,120}$/;
 const EVT_MAX = 40, SEEN_MAX = 300, DAY = 86400000;
@@ -66,12 +66,12 @@ async function outing(env: Env, a: Acct, x: any, d: Deps): Promise<Got> {
   const on = await ask(env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(o.code)), "/reg/mine", { accountId: a.id, regId: x.regId || null });
   if (!on) return undefined; if (!on.on) return null;
   const w = wall(o.startsAt, o.tz); if (!w) return [];
-  return [{ key: x.key, kind: "outing", title: o.name || "Outing", date: w.date, time: w.time, course: on.course || null, hash: on.own ? `#/join/${o.code}` : null }]; // signing up never hands out the round code: only a claimed place opens it
+  return [{ key: x.key, kind: "outing", title: o.name || "Outing", date: w.date, time: w.time, course: on.course || null, hash: on.own ? `#/join/${o.code}` : null, ...(on.wait ? { status: "Waitlist" } : {}), ...(on.openedAt ? { opened: on.openedAt } : {}) }]; // signing up never hands out the round code: only a claimed place opens it
 }
 async function tournament(env: Env, a: Acct, code: string, key: string): Promise<Got> {
   const t = await ask(env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)), "/tour/sched", { accountId: a.id });
   if (!t) return undefined; if (!t.ok || !t.on) return null; if (t.status === "cancelled") return [];
-  return (t.rounds as any[]).flatMap((r) => { const w = wall(r.startsAt, t.tz); return w ? [{ key: `${key}.${r.n}`, kind: "tournament" as const, title: t.name, ...(t.rounds.length > 1 ? { sub: `Round ${r.n}` } : {}), date: w.date, time: w.time, course: r.course || null, hash: `#/t/${code}`, ...(t.wait ? { status: "Waitlist" } : {}) }] : []; });
+  return (t.rounds as any[]).flatMap((r) => { const w = wall(r.startsAt, t.tz); return w ? [{ key: `${key}.${r.n}`, kind: "tournament" as const, title: t.name, ...(t.rounds.length > 1 ? { sub: `Round ${r.n}` } : {}), date: w.date, time: w.time, course: r.course || null, hash: `#/t/${code}`, ...(t.wait ? { status: "Waitlist" } : {}), ...(t.openedAt ? { opened: t.openedAt } : {}) }] : []; });
 }
 /** P15-E — a deleted league or Cup leaves this golfer's list the next time it is looked at. */
 async function gone(a: Acct, kind: string, code: string): Promise<null> { await ask(a.stub, "/comp-gone", { kind, code }).catch(() => null); return null; }
@@ -98,7 +98,7 @@ async function eventsOf(env: Env, a: Acct, me: any, day: string, d: Deps): Promi
 }
 
 /** What this golfer should hear about. `needs` = waiting for an answer, so it counts until it is answered. */
-function noticesOf(me: any, plans: any[], invites: any[], events: EventRow[], day: string): any[] {
+function noticesOf(me: any, plans: any[], invites: any[], events: EventRow[], day: string, spots: boolean): any[] {
   const out: any[] = [], add = (n: any) => { const s = me.seen[n.id]; if (!s?.x || n.needs === "always") out.push({ ...n, needs: !!n.needs, seen: !!s }); };
   for (const r of me.requests) add({ id: "fr:" + r.id, kind: "request", at: r.ts || 0, needs: "always", who: r.name, from: r.id, username: r.username || null });
   for (const x of invites) add(x.play ? { id: "iv:" + x.token, kind: "invite", at: x.at, needs: "always", who: x.from, token: x.token, play: x.play, title: x.name, date: x.date ?? null, time: x.time ?? null, course: x.course ?? null } : { id: "iv:" + x.token, kind: "event", at: x.at, who: x.from, token: x.token, event: x.kind, title: x.name, sub: x.sub });
@@ -110,6 +110,8 @@ function noticesOf(me: any, plans: any[], invites: any[], events: EventRow[], da
     if (p.date === day && mine?.reply && mine.reply !== "out") add({ id: `day:${p.id}:${day}`, kind: "today", at: Date.parse(day + "T00:00:00Z"), ...base, mine: p.organizer, started: p.started, code: p.code || null });
   }
   for (const e of events) if (e.date === day && e.status !== "Cancelled") add({ id: `day:${e.key}:${day}`, kind: "today", at: Date.parse(day + "T00:00:00Z"), title: e.title, sub: e.sub || "", time: e.time || null, course: e.course || null, hash: e.hash });
+  const told = new Set<string>(); // (a tournament of several rounds says it once)
+  if (spots) for (const e of events) if (e.opened && !e.status) { const id = `in:${e.key.replace(/\.\d+$/, "")}:${e.opened}`; if (!told.has(id)) { told.add(id); add({ id, kind: "spot", at: e.opened, title: e.title, date: e.date, time: e.time || null, course: e.course || null, hash: e.hash }); } }
   for (const f of me.asked) add({ id: `ok:${f.id}:${f.since}`, kind: "accepted", at: f.since, who: f.name, from: f.id });
   return out.sort((x, y) => Number(y.needs) - Number(x.needs) || y.at - x.at).slice(0, 60);
 }
@@ -134,6 +136,6 @@ export async function handleGolfFeed(env: Env, request: Request, path: string, u
   const [me, pr] = await Promise.all([own(a, "/gf/read"), d.plays(new Request(url.origin + "/api/play", { headers: request.headers }))]);
   const p: any = pr && pr.ok ? await json(pr) : null;
   if (!me?.ok || !p?.ok) return J({ ok: false, error: "busy" }, 503);
-  const events = await eventsOf(env, a, me, day, d), notices = noticesOf(me, p.plans, p.invites, events, day);
+  const events = await eventsOf(env, a, me, day, d), notices = noticesOf(me, p.plans, p.invites, events, day, url.searchParams.get("spots") === "1"); // (an app from before this notice existed does not ask for it)
   return J({ ok: true, day, plans: p.plans, invites: p.invites, events, notices, count: notices.filter((n) => n.needs || !n.seen).length });
 }

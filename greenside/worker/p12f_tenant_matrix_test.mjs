@@ -44,7 +44,7 @@ const send = async (method, p, a, body, h = {}) => {
 const acct = async (n) => { const d = (await send("POST", "/api/account/create", null, { name: n })).j; return { id: d.accountId, secret: d.secret, name: n }; };
 
 // ---------------------------------------------------------------- 1. enumerate the route patterns from the source
-const SRC = ["worker/lastRole.ts", "worker/index.ts", "worker/facilityRoutes.ts", "worker/tournamentRoutes.ts", "worker/tourShareRoutes.ts", "worker/spectRoutes.ts", "worker/tourT6Routes.ts", "worker/tourLive.ts", "worker/registration.ts", "worker/storeRelease.ts", "worker/compDelete.ts", "worker/courseAccess.ts"];
+const SRC = ["worker/lastRole.ts", "worker/index.ts", "worker/facilityRoutes.ts", "worker/tournamentRoutes.ts", "worker/tourShareRoutes.ts", "worker/spectRoutes.ts", "worker/tourT6Routes.ts", "worker/tourLive.ts", "worker/registration.ts", "worker/repeatOuting.ts", "worker/storeRelease.ts", "worker/compDelete.ts", "worker/courseAccess.ts"];
 const found = new Map(); // pattern source -> [files]
 for (const f of SRC) {
   let txt = ""; try { txt = readFileSync(process.cwd() + "/" + f, "utf8"); } catch { continue; }
@@ -89,6 +89,7 @@ const COVER = {
   [`^${E("/api/org/")}${ORG}${E("/outing/")}${CODE}$`]: ["outing-view"],
   [`^${E("/api/org/")}${ORG}${E("/outing/")}${CODE}${E("/detail")}$`]: ["outing-detail"],
   [`^${E("/api/org/")}${ORG}${E("/outing/")}${CODE}${E("/schedule")}$`]: ["outing-schedule"],
+  [`^${E("/api/org/")}${ORG}${E("/outing/")}${CODE}${E("/repeat")}$`]: ["outing-repeat"],
   [`^${E("/api/org/")}${ORG}${E("/")}(${OM_ACTIONS.join("|")})$`]: OM_ACTIONS.map((a) => "om-" + a),
   [`^${E("/api/org/")}${ORG}${E("/tournament")}$`]: ["tournament-create"],
   [`^${E("/api/org/")}${ORG}${E("/tournament/")}${TC}${E("/admin")}$`]: ["tournament-admin"],
@@ -179,6 +180,7 @@ const ROWS = [
   { id: "outing-view", m: "GET", p: (o, c) => `/api/org/${o}/outing/${c.o}`, swap: true },
   { id: "outing-detail", m: "GET", p: (o, c) => `/api/org/${o}/outing/${c.o}/detail`, swap: true },
   { id: "outing-schedule", m: "POST", p: (o, c) => `/api/org/${o}/outing/${c.o}/schedule`, body: { startsAt: Date.now() + 3600000, tz: "America/Chicago" }, swap: true },
+  { id: "outing-repeat", m: "POST", p: (o, c) => `/api/org/${o}/outing/${c.o}/repeat`, body: { at: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10) + "T09:00", tz: "America/Chicago" }, swap: true },
   { id: "om-get", m: "GET", p: (o) => `/api/org/${o}/get` },
   { id: "om-branding", m: "POST", p: (o) => `/api/org/${o}/branding`, body: { name: "Taken Over", branding: { color: "#000000" } } },
   { id: "om-invite", m: "POST", p: (o) => `/api/org/${o}/invite`, body: { role: "admin" }, ownerSkip: "would add an invite to the fixture; the owner path is exercised in setup" },

@@ -13,7 +13,7 @@
   "src/screens/OutingDash.tsx TS18046 'data' is of type 'unknown'.": 8,
   "src/screens/PublicSignup.tsx TS18046 'd' is of type 'unknown'.": 17,
   "src/screens/PublicSignup.tsx TS18046 'rd' is of type 'unknown'.": 3,
-  "src/screens/RegistrationManager.tsx TS18046 'd' is of type 'unknown'.": 12,
+  "src/screens/RegistrationManager.tsx TS18046 'd' is of type 'unknown'.": 7,
   "src/screens/RegistrationManager.tsx TS18046 'dd' is of type 'unknown'.": 2,
   "src/screens/RegistrationManager.tsx TS2339 Property 'canBoard' does not exist on type '{}'.": 1,
   "src/screens/RegistrationManager.tsx TS2339 Property 'canContact' does not exist on type '{}'.": 1,

@@ -11,7 +11,7 @@ import { playReply, playErr } from "../../lib/plays";
 import { dismissInvite } from "../../lib/invites";
 import { REPLY_LABEL, whenText, timeText, type Reply } from "../../lib/playPlan";
 
-const ICON = { request: UserPlus, accepted: UserCheck, invite: Mail, event: Mail, changed: CalendarDays, cancelled: CalendarX, today: Flag };
+const ICON = { request: UserPlus, accepted: UserCheck, invite: Mail, event: Mail, changed: CalendarDays, cancelled: CalendarX, today: Flag, spot: UserCheck };
 const KIND: Record<string, string> = { round: "a round", outing: "an outing", league: "a league", cup: "a Ryder Cup", tournament: "a tournament" };
 const dot = (...x: (string | null | undefined | false)[]) => x.filter(Boolean).join(" · ");
 export function noticeText(n: Notice): { head: string; sub: string } {
@@ -23,6 +23,7 @@ export function noticeText(n: Notice): { head: string; sub: string } {
     case "event": return { head: `${n.who} invited you to ${KIND[n.event || ""] || "play"}`, sub: dot(n.title, n.sub) };
     case "changed": return { head: `${n.who} changed ${what || "your round"}`, sub: dot(whenText({ date: n.date || null, time: n.time || null }), n.course) };
     case "cancelled": return { head: `${n.who} cancelled ${what || "your round"}`, sub: dot(whenText({ date: n.date || null, time: n.time || null }), n.course) };
+    case "spot": return { head: `You have a place in ${n.title || "the event"}`, sub: dot(whenText({ date: n.date || null, time: n.time || null }), n.course) };
     default: return { head: `Today: ${n.title || "Golf"}`, sub: dot(n.time && timeText(n.time), n.sub, n.course) };
   }
 }

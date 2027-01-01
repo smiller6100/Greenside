@@ -19,7 +19,7 @@ import { askConfirm } from "../components/ui/ask9"; // WSF: no native confirm()
 // try/finally; a response that is not explicitly ok is treated as a failure.
 
 type Policy = "off" | "optional" | "required";
-interface Cfg { enabled: boolean; mode: "individual" | "team" | "both"; teamSize: number; capacity: number | null; waitlist: boolean; deadline: number | null; collectEmail: Policy; collectPhone: Policy; counts?: { registered: number; waitlisted: number }; spotsRemaining: number | null; }
+interface Cfg { enabled: boolean; mode: "individual" | "team" | "both"; teamSize: number; capacity: number | null; waitlist: boolean; autoFill?: boolean; deadline: number | null; collectEmail: Policy; collectPhone: Policy; counts?: { registered: number; waitlisted: number }; spotsRemaining: number | null; }
 interface Golfer { id: string; name: string; email: string | null; phone: string | null; checkin: string; }
 interface Reg { id: string; status: string; kind: string; teamName: string | null; golfers: Golfer[]; }
 const PAGE = 25;
@@ -97,9 +97,9 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
     try {
       const r = await fetch(rosBase(orgId, code), { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify(body) });
       if (r.status === 401 || r.status === 403) { clearPrivileged(); setLoadState("denied"); flash("Your access changed — refresh to continue."); return { ok: false, error: "forbidden" }; }
-      const d = await r.json().catch(() => ({ ok: false }));
+      const d: any = await r.json().catch(() => ({ ok: false }));
       if (d.ok !== true && (d.error || d.reason)) flash(labelErr(d.error || d.reason));
-      else await load();
+      else { await load(); if (d.filled) flash(d.filled === 1 ? "Cancelled. The next in line has the place." : `${d.filled} from the waitlist have a place now.`); }
       return d;
     } catch { flash("Network error — please try again."); return { ok: false, error: "network" }; }
     finally { if (mountedRef.current) setBusy(false); }
@@ -318,10 +318,10 @@ function labelErr(e: string): string {
 function SettingsPanel({ cfg, onPatch }: { cfg: Cfg; onPatch: (p: any) => void }) {
   return (
     <div className="rm-settings">
-      <label>Entries<select value={cfg.mode} onChange={(e) => onPatch({ mode: e.target.value })}><option value="both">Individuals &amp; groups</option><option value="individual">Individuals only</option><option value="team">Groups only</option></select></label>
+      <label>Entries<select value={cfg.mode} onChange={(e) => onPatch({ mode: e.target.value })}><option value="both">Both</option><option value="individual">Individuals</option><option value="team">Groups</option></select></label>
       {cfg.mode !== "individual" && <label>Group size<input type="number" min={2} max={8} value={cfg.teamSize} onChange={(e) => onPatch({ teamSize: Math.max(2, Math.min(8, Number(e.target.value) || 4)) })} /></label>}
       <label>Capacity<input type="number" min={0} placeholder="Unlimited" value={cfg.capacity ?? ""} onChange={(e) => onPatch({ capacity: e.target.value === "" ? null : Math.max(0, Number(e.target.value) || 0) })} /></label>
-      <label className="rm-chk"><input type="checkbox" checked={cfg.waitlist} onChange={(e) => onPatch({ waitlist: e.target.checked })} /> Accept waitlist when full</label>
+      <label>Waitlist<select value={!cfg.waitlist ? "off" : cfg.autoFill ? "auto" : "hand"} onChange={(e) => onPatch({ waitlist: e.target.value !== "off", autoFill: e.target.value === "auto" })}><option value="off">Off</option><option value="auto">Automatic</option><option value="hand">Staff choose</option></select></label>
       <label>Email<select value={cfg.collectEmail} onChange={(e) => onPatch({ collectEmail: e.target.value })}><option value="optional">Optional</option><option value="required">Required</option><option value="off">Don't collect</option></select></label>
       <label>Phone<select value={cfg.collectPhone} onChange={(e) => onPatch({ collectPhone: e.target.value })}><option value="off">Don't collect</option><option value="optional">Optional</option><option value="required">Required</option></select></label>
     </div>

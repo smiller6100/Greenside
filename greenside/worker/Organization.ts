@@ -31,7 +31,7 @@ type OrgMeta = {
 };
 // startsAt/tz are OPTIONAL additive scheduling fields (A.1). Absent ⇒ the event is "Not scheduled";
 // createdAt is never substituted for a schedule. tz is an IANA zone name for display.
-type EventRef = { type: "outing" | "league" | "cup" | "tournament"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string; pub?: string; regNonce?: number; /** P15: finished and put away by staff; still the club's, still in its reports */ archivedAt?: number };
+type EventRef = { type: "outing" | "league" | "cup" | "tournament"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string; pub?: string; regNonce?: number; /** P15: finished and put away by staff; still the club's, still in its reports */ archivedAt?: number; /** P18 M6: the outing this one repeats (the code of the first), on every one of the row */ series?: string };
 type Transfer = { toAccountId: string; accepted: boolean; initiatedAt: number };
 // P5 — ranger contact marks. Latest mark per outing group ("<code>:<group>") + a bounded audit trail of
 // every mark/clear (who + when). Kept in this org's own storage (no new DO class, no migration).
@@ -836,7 +836,7 @@ export class Organization implements DurableObject {
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
       if (!events.some((e) => e.code === String(b.code))) {
         // Child events inherit the org's env classification — a test org can only own test events.
-        events.unshift({ type: b.type, code: String(b.code), name: String(b.name || "").slice(0, 80), env: meta.env, createdAt: Date.now() });
+        events.unshift({ type: b.type, code: String(b.code), name: String(b.name || "").slice(0, 80), env: meta.env, createdAt: Date.now(), ...(b.series && Number.isFinite(b.startsAt) ? { startsAt: Number(b.startsAt), tz: String(b.tz || "").slice(0, 64), series: String(b.series).slice(0, 12) } : {}) });
         await this.ctx.storage.put("events", events.slice(0, 2000));
       }
       return Response.json({ ok: true, env: meta.env });
@@ -869,6 +869,19 @@ export class Organization implements DurableObject {
 
     // Set / edit an event's optional schedule (A.1). Authorized editing: requires manageEvents. Clears
     // when startsAt is null/empty. Never touches the GolfRound round object or any GPS/scoring data.
+    // P18 M6 — which days of a repeated outing are still to be made. Asked and kept in one step: a day is taken by whoever asks first, for two minutes, and for
+    // good once its outing is on the list; so nobody makes it twice, and one that failed can be made again. A day whose outing was deleted is free.
+    if (path === "/series-plan" && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({})), events = (await this.ctx.storage.get<EventRef[]>("events")) || [], ev = events.find((e) => e.type === "outing" && e.code === String(b.code || ""));
+      if (!ev) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const series = ev.series || ev.code, key = "series:" + series, now = Date.now(), dayOf = (ms: number, tz?: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz || "UTC" }).format(new Date(ms));
+      const on = new Set(events.filter((e) => (e.series || e.code) === series && e.startsAt).map((e) => dayOf(e.startsAt!, e.tz))), held = Object.fromEntries(Object.entries((await this.ctx.storage.get<Record<string, number>>(key)) || {}).filter(([d, t]) => now - t < 120000 && !on.has(d)));
+      const make: number[] = []; for (const s of (Array.isArray(b.starts) ? b.starts : []).slice(0, 12)) { const d = dayOf(Number(s), b.tz); if (!on.has(d) && !held[d]) { held[d] = now; make.push(Number(s)); } }
+      if (make.length) { if (!ev.series) { ev.series = series; await this.ctx.storage.put("events", events); } await this.ctx.storage.put(key, held); }
+      return Response.json({ ok: true, series, make });
+    }
+
     if (path.endsWith("/event-schedule") && request.method === "POST") {
       if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));

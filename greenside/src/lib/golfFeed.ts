@@ -8,7 +8,7 @@ import { announceRequests } from "./friendsApi";
 import { upcoming, todayIso, PLAYS_EVENT, type Play, type WaitingInvite } from "./plays";
 
 export type EventRow = { key: string; kind: "outing" | "tournament" | "league" | "cup"; title: string; sub?: string; date: string; until?: string; time?: string | null; course?: string | null; hash: string | null; status?: string };
-export type Notice = { id: string; kind: "request" | "accepted" | "invite" | "event" | "changed" | "cancelled" | "today"; at: number; needs: boolean; seen: boolean; who?: string; from?: string; username?: string | null; token?: string; event?: string; play?: string; title?: string; sub?: string; date?: string | null; time?: string | null; course?: string | null; mine?: boolean; started?: boolean; code?: string | null; hash?: string | null };
+export type Notice = { id: string; kind: "request" | "accepted" | "invite" | "event" | "changed" | "cancelled" | "today" | "spot"; at: number; needs: boolean; seen: boolean; who?: string; from?: string; username?: string | null; token?: string; event?: string; play?: string; title?: string; sub?: string; date?: string | null; time?: string | null; course?: string | null; mine?: boolean; started?: boolean; code?: string | null; hash?: string | null };
 export type Feed = { who: string; day: string; plans: Play[]; invites: WaitingInvite[]; events: EventRow[]; notices: Notice[]; count: number };
 type State = { feed: Feed | null; failed: boolean };
 
@@ -36,7 +36,7 @@ async function read(): Promise<void> {
   const who = me(), day = todayIso(); at = Date.now();
   let f: Feed | null = null;
   if (!who) { const u = await upcoming(); if (!u.failed) f = { who, day, plans: u.plans, invites: [], events: [], notices: [], count: 0 }; }
-  else try { const r = await fetch("/api/golf?day=" + day, { headers: authHeaders() }); const d: any = r.ok ? await r.json() : null; if (d?.ok) f = { who, day, plans: d.plans, invites: d.invites, events: d.events, notices: d.notices, count: d.count }; } catch { /* offline: what is on screen stays */ }
+  else try { const r = await fetch(`/api/golf?day=${day}&spots=1`, { headers: authHeaders() }); const d: any = r.ok ? await r.json() : null; if (d?.ok) f = { who, day, plans: d.plans, invites: d.invites, events: d.events, notices: d.notices, count: d.count }; } catch { /* offline: what is on screen stays */ }
   if (me() !== who) { again = true; return; } // the account changed while this was on its way: not theirs to see
   if (!f) { set({ feed: st.feed && st.feed.who === who ? st.feed : null, failed: true }); return; }
   set({ feed: f, failed: false }); if (who) keep(f);
