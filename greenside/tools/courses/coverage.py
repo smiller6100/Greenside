@@ -10,7 +10,7 @@
   both          a complete map AND a card read twice: what counts towards 75% and 100%. `fits`: of those, the map measures every hole as the card prints it
 With --layouts the map is held against the whole card, hole by hole (layouts.ts), and these are added:
   done          read twice, every hole of EVERY layout on that card drawn under its own number, and its length what the card prints: the only figure that counts as completed
-  nopar         read twice, but the club prints no par for some hole: no complete scorecard, so never counted as completed
+  asks          the same, but GS2's own check of the card still asks something: the club prints no handicap or no par for a hole, or two pars. Never counted as completed
   fix           read twice and drawn, and named holes disagree (another number, a length off, a nine that is not drawn): a person corrects those
   drawn         no card yet, and the holes 1 to 9 or 1 to 18 are all drawn, each number the same times: only the card is missing
   few           one to three holes are not drawn; the card, or the count of nine or eighteen, says which
@@ -23,9 +23,8 @@ rd = lambda p, d: json.loads(p.read_text()) if p.exists() else d
 
 def count(rows, cards, auto=(), out=(), lay=None):
     """One state: rows of the list, prepared cards (a later one replaces an earlier one of the same course), software's drafts, and ids that are no course."""
-    C = {c["id"]: c for c in cards}; A = {c["id"] for c in auto} - set(C); seen, n = set(), dict.fromkeys(("listed", "twice", "gone", "courses", "map", "some", "nomap", "card", "once", "held", "draft", "both", "fits", "maponly", "cardonly") + (("done", "nopar", "fix", "drawn", "few") if lay is not None else ()), 0)
+    C = {c["id"]: c for c in cards}; A = {c["id"] for c in auto} - set(C); seen, n = set(), dict.fromkeys(("listed", "twice", "gone", "courses", "map", "some", "nomap", "card", "once", "held", "draft", "both", "fits", "maponly", "cardonly") + (("done", "asks", "fix", "drawn", "few") if lay is not None else ()), 0)
     nine = lambda c: len(c.get("layouts") or []) == 1 and all(len(t["yards"].split()) == 9 for t in c["layouts"][0]["tees"])
-    pars = lambda c: bool(c.get("layouts")) and all(any(x["kind"] == "par" and x.get("values") and "0" not in x["values"].split() for x in l.get("lines", ())) for l in c["layouts"])
     whole = lambda r, c: r.get("geo") == "complete" or bool(r.get("nine") and c and c.get("second") and not c.get("hold") and nine(c))
     good = lambda r: (r["id"].removeprefix("osm_") in C) * 2 + (r.get("geo") == "complete")
     for r in sorted(rows, key=good, reverse=True):                                                   # (of two drawings of one facility, the one that has the most counts)
@@ -39,7 +38,7 @@ def count(rows, cards, auto=(), out=(), lay=None):
         n["both"] += m and done; n["maponly"] += m and not done; n["cardonly"] += done and not m; f = (c or {}).get("fits"); n["fits"] += bool(m and done and f and f[0] == f[1])
         if lay is None: continue
         a = lay.get(r["id"], {}); v = a.get("verdict"); short = sum(1 for _ in a.get("open", ())) if v == "short" else 0
-        if done: n["done"] += v == "whole" and pars(c); n["nopar"] += v == "whole" and not pars(c); n["fix"] += v != "whole" and (m or v == "open"); n["few"] += v == "short" and short <= 3
+        if done: q = a.get("asks") or []; n["done"] += v == "whole" and not q; n["asks"] += v == "whole" and bool(q); n["fix"] += v != "whole" and (m or v == "open"); n["few"] += v == "short" and short <= 3
         elif not c or not done: n["drawn"] += bool(a.get("drawnWhole") or m); n["few"] += bool(0 < a.get("lacks", 0) <= 3 and not m)
     n["need75"] = math.ceil(0.75 * n["courses"]); return n
 

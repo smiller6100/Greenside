@@ -29,22 +29,25 @@ What was built after `4724b6d`, what was measured, and what is not done. Product
 **How courses are counted has changed (18A).** Before, a course counted when it had as many holes on the map as on a card. That let in nine facilities with cards for more holes than are drawn, eighteen whose map numbers its holes otherwise than the card, and it left out clubs
 with several courses of which each fits. Now every hole of every course on the card has to be its own hole on the map (`tools/courses/layouts.ts`), the card read twice with the same result. Checked on 330 real courses with known answers: 449 called whole, none wrong; 6,850 holes called
 sure, 3 wrong. Recounted with the same cards: **440 (18.4 %)** against 391 (16.3 %) by the old rule.
-A hole that says another course's name on the map is not taken for this one, and a card that prints no par for a hole is no complete card.
+A hole that says another course's name on the map is not taken for this one. Since then the count has also asked GS2's own check of the card, and that is the count used below: a card with no handicap or no par for a hole, or with two pars for one, is not complete.
+By that rule the cards of the start of 18A make 382, not 391 or 440.
 
 ## Course data
 
 **Unpublished data.** In `4724b6d` the prepared scorecards and lists were files of the app that anybody could open by address. Never live: `87bffc1` has none. Now the server gives them to a signed-in GS2 administrator only, a new batch is added as a
 file without a release (Course Data Admin, Statewide Imports), and publishing stays its own step. What `4724b6d` and earlier commits put in the public repository is still there: that needs an owner's decision (below).
 
-**Where the four states stand (18A, 2027-01-01).** Completed: the club's card read twice with the same result, with par for every hole, and every hole of every course on it its own hole on the map, at the length the card prints.
+**Where the four states stand (18A, 2027-01-01).** Completed: the club's card read twice with the same result, accepted by GS2's own check with nothing left to ask, and every hole of every course on it its own hole on the map, at the length the card prints.
 
-| | Courses | Whole map | Part of a map | Outline only | Card read twice | Card held | Completed, memo's count | **Completed now** | Lacks only the card | A hole or nine to settle | Needed for 75 % |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Wisconsin | 486 | 171 | 125 | 190 | 185 | 16 | 97 | **113 (23.3 %)** | 116 | 16 | 365 |
-| Michigan | 839 | 329 | 181 | 329 | 237 | 18 | 124 | **189 (22.5 %)** | 232 | 21 | 630 |
-| Illinois | 608 | 244 | 150 | 214 | 174 | 32 | 99 | **141 (23.2 %)** | 175 | 22 | 456 |
-| Minnesota | 462 | 173 | 168 | 121 | 156 | 16 | 71 | **122 (26.4 %)** | 134 | 17 | 347 |
-| **All** | 2,395 | 917 | 624 | 854 | 752 | 82 | 391 | **565 (23.6 %)** | 657 | 76 | 1,798 |
+| | Courses | Whole map | Part of a map | Outline only | Card read twice | Card held | The memo's count | **Completed now** | One answer on the card | A hole or nine to settle | Lacks only the card | Needed for 75 % |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Wisconsin | 486 | 171 | 125 | 190 | 185 | 16 | 97 | **96 (19.8 %)** | 19 | 16 | 116 | 365 |
+| Michigan | 839 | 329 | 181 | 329 | 237 | 18 | 124 | **162 (19.3 %)** | 27 | 21 | 232 | 630 |
+| Illinois | 608 | 244 | 150 | 214 | 174 | 32 | 99 | **125 (20.6 %)** | 16 | 22 | 175 | 456 |
+| Minnesota | 462 | 173 | 168 | 121 | 156 | 16 | 71 | **95 (20.6 %)** | 27 | 17 | 134 | 347 |
+| **All** | 2,395 | 917 | 624 | 854 | 752 | 82 | 391 | **478 (20.0 %)** | 89 | 76 | 657 | 1,798 |
+
+"One answer on the card": 57 clubs print no handicap for some or all holes, 32 print two pars for a hole, four no par somewhere. GS2 does not fill any of it in.
 
 Approved by an administrator, published, checked on the ground: **0** in every state; nothing is imported without the owner. One course fewer than before: an Illinois outline is closed for good. Of 2,419 outlines 21 are a second drawing of a course and 3 are gone.
 
@@ -54,8 +57,8 @@ own, 45 another reason written beside the course. None of these is counted as "h
 At `4724b6d` it was 347 (14.5 %), before Phase 3's cards 122 (5.1 %). Published: 0. Compared by an administrator: 0. Checked on the ground: 0. "Read twice" is software and is not a person's verification.
 - **New batches:** 465 scorecards (Wisconsin 40, Michigan 173, Illinois 139, Minnesota 113), every one opened in the real app on this machine. **293 can be published together:** 219 with distances (17, 81, 71, 50) and 74 for scoring (3, 35, 18, 18); 172 wait for a person's answer.
   With the 163 of Package 17 that makes 456. They are four files the owner has, 464 courses: one card names no course and is left out. The server was asked to take all four, and did.
-- **The way to 75 %: 1,233 more courses.** 657 lack only the card, 76 a hole or a nine that a person settles, 35 one to three holes. All of those together make 1,333; about 465 more need their holes placed in Build Course, or drawn on the map, and a card as well.
-- **Measured throughput of the software's part:** 5.6 hours of reading (5.2 to find and read, 0.4 for the second, independent reading) gave 150 more cards and 125 more completed courses, 22 an hour. It is running dry: 150 cards came from every course that could be searched, and the last 41 courses gave six.
+- **The way to 75 %: 1,320 more courses.** 89 lack one answer on their card, 657 only the card, 76 a hole or a nine that a person settles, 35 one to three holes. With all of those it is 1,335; about 463 more need their holes placed in Build Course, or drawn on the map, and a card as well.
+- **Measured throughput of the software's part:** 5.6 hours of reading (5.2 to find and read, 0.4 for the second, independent reading) gave 150 more cards and 96 more completed courses, 17 an hour. It is running dry: 150 cards came from every course that could be searched, and the last 41 courses gave six.
 - **Measured administrator's part,** 16 real courses without hole lines, from Find course to ready to publish in the real app at 390 px (`tools/courses/finish_time.mjs`): ten got there with 12 to 27 taps, 1 to 16 questions and 4 to 9 seconds of waiting. Six did not: two have greens but no tees on the map,
   one has a hole that could not be placed, one card prints two pars for a hole, two cards give no handicap of its own to every hole. How long a person looks at each hole is NOT in it, nobody has done one yet, and none of the ten is counted as completed.
 - 173 partly mapped courses now say which holes are left; 112 lack one.

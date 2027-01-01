@@ -1,5 +1,5 @@
 // tools/courses/layouts.ts on made-up ground: which of several drawn holes with one number is which hole of the card, and what it must not decide.
-import { matchLayouts } from "../layouts_bundle.mjs";
+import { cardAsks, matchLayouts } from "../layouts_bundle.mjs";
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const M = 1 / 121600, at = (x, y) => [43 + y * M, -89 + (x * M) / Math.cos((43 * Math.PI) / 180)], Y = { red: [380, 165, 510, 410, 350, 180, 395, 540, 430], white: [520, 400, 360, 150, 430, 390, 200, 345, 500], blue: [330, 530, 175, 440, 385, 410, 560, 160, 370] };
 // each nine goes up and down beside itself, 60 yards from green to tee, and comes back to the house
@@ -21,4 +21,7 @@ const red = nine("red", 0, Y.red), white = nine("white", 900, Y.white), blue = n
   const few = matchLayouts([...gold.map((l, i) => (i < 2 ? { ...l, words: "Gold" } : l)), ...red], two); ok(few.verdict !== "whole", `but two holes with a name do not name a course (${few.verdict})`);
   const both = matchLayouts([...say(gold, "Gold"), ...red.map((l, i) => ({ ...l, words: i === 3 ? "Gold" : "Red" }))], two); ok(both.verdict !== "whole" && both.open.some((o) => /4$/.test(o)), `a hole that says the other course's name is left for a person (${both.verdict}: ${both.open})`); }
 { const r = matchLayouts(red.map((l, i) => (i === 2 ? { ...l, words: "The Bear" } : l)), [card("", Y.red)], "Bear Valley Golf Club"); ok(r.verdict === "whole", `one hole called after the club changes nothing (${r.verdict})`); }
+// complete means what GS2's own check of a card means by it
+{ const par = "4 3 5 4 4 3 4 5 4", si = "1 3 5 7 9 2 4 6 8", c = (lines) => ({ id: "w1", name: "X", url: "https://x.example", layouts: [{ name: "", lines: [{ label: "White", kind: "yards" }, ...lines], tees: [{ name: "White", yards: "380 165 510 410 350 180 395 540 430" }] }] }), P = { label: "Par", kind: "par", values: par }, H = { label: "Handicap", kind: "handicap", values: si };
+  const say = [c([P, H]), c([P]), c([H]), c([{ ...P, values: par.replace("5", "0") }, H])].map((x) => cardAsks(x).join()); ok(say[0] === "" && say[1] === "si-missing" && say[2] === "par-missing" && /par/.test(say[3]), `a card without handicaps, without pars or without one par asks for them (${say.join(" | ")})`); }
 console.log(`course_layouts: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

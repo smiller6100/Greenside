@@ -13,7 +13,7 @@
 // --test takes courses whose 18 holes are all drawn and numbered, and asks of the numbers what a club of two nines asks (10 is called 1, 11 is 2 ..), or
 // takes some numbers away. Nobody chose SURE on these: it is the solver's own MARGIN_SURE.
 import { gunzipSync } from "node:zlib"; import { readFileSync, writeFileSync } from "node:fs"; import { join } from "node:path";
-import { geoYards, parseHoleRef, type LL } from "../../src/lib/holeAssoc.ts"; import { MARGIN_SURE, SOLVE } from "../../src/lib/courseSolver.ts";
+import { geoYards, parseHoleRef, type LL } from "../../src/lib/holeAssoc.ts"; import { MARGIN_SURE, SOLVE } from "../../src/lib/courseSolver.ts"; import { clubCard, clubCourses } from "../../src/lib/clubCard.ts"; import { validateCard } from "../../worker/cardValidate.ts";
 
 export type Line = { id: string; num: number | null; /** the club's own word for the layout, when the map has it */ says: string | null; /** every word its tags have for it */ words?: string; line: LL[] };
 export type Hole = { num: number; par: number | null; yards: number[] };
@@ -75,6 +75,11 @@ export function readLayouts(c: any): Layout[] | null {
   return out.length && out.every((l: Layout) => [9, 18].includes(l.holes.length) && l.holes.every((h) => h.yards.length)) ? out : null;
 }
 
+/** What GS2 itself still asks about this card before it is complete (worker/cardValidate.ts): no handicap or par for a hole, a hole that prints two pars. Empty: nothing. */
+export function cardAsks(c: any): string[] {
+  try { return [...new Set(clubCourses(c).flatMap((x) => validateCard(clubCard(x).card, { complete: true }).map((i) => i.code)))]; } catch { return ["courses-share-no-tee"]; }
+}
+
 if (process.argv[1]?.endsWith("layouts.ts")) {
   const a = process.argv.slice(2), opt = (n: string) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : ""; }, L = readLines(a[0]), cards = new Map<string, any>(a[1].split(",").flatMap((f) => JSON.parse(readFileSync(f, "utf8"))).map((c: any) => [`osm_${c.id}`, c]));
   if (a.includes("--test")) {
@@ -86,7 +91,7 @@ if (process.argv[1]?.endsWith("layouts.ts")) {
       if (r.verdict === "whole") { T.wholeSaid++; if (bad) { T.wholeWrong++; wrong.push(`${id} ${c.name}`); } } }
     console.log(JSON.stringify({ mode, ...T, wrong }));
   } else {
-    const out: any[] = []; for (const [id, c] of cards) { const ly = readLayouts(c), ls = L.get(id); if (!ly || !ls?.length) continue; const r = matchLayouts(ls, ly, c.name || ""); out.push({ id, name: c.name, n: ly.map((l) => l.holes.length), drawn: ls.length, ...r }); if (a.includes("--list")) console.log(`${r.verdict.padEnd(6)} ${ly.map((l) => l.holes.length).join("+").padEnd(8)} ${id} ${c.name}${r.open.length ? `: ${r.open.slice(0, 12).join(", ")}` : ""}`); }
+    const out: any[] = []; for (const [id, c] of cards) { const ly = readLayouts(c), ls = L.get(id); if (!ly || !ls?.length) continue; const r = matchLayouts(ls, ly, c.name || ""); out.push({ id, name: c.name, n: ly.map((l) => l.holes.length), drawn: ls.length, ...r, asks: cardAsks(c) }); if (a.includes("--list")) console.log(`${r.verdict.padEnd(6)} ${ly.map((l) => l.holes.length).join("+").padEnd(8)} ${id} ${c.name}${r.open.length ? `: ${r.open.slice(0, 12).join(", ")}` : ""}`); }
     // without a card: the numbers alone say whether nine, eighteen or several nines are all there, or which holes are not
     for (const [id, ls] of L) { if (cards.has(id) && readLayouts(cards.get(id)) || !ls.length) continue; const has = spots(ls).filter((s) => s.num), at = new Map<number, number>(); for (const s of has) at.set(s.num!, (at.get(s.num!) || 0) + 1); const hi = Math.max(0, ...at.keys()), n = hi > 18 ? Math.ceil(hi / 9) * 9 : hi > 9 ? 18 : 9, lacks = Array.from({ length: n }, (_, i) => i + 1).filter((k) => !at.has(k)), even = new Set(at.values()).size === 1;
       out.push({ id, drawn: ls.length, verdict: "no card", drawnWhole: !lacks.length && (even || n === 18 && [...at].every(([k, v]) => v === (k <= 9 ? at.get(1) : at.get(10)))), lacks: lacks.length, open: lacks.slice(0, 9).map(String) }); }
