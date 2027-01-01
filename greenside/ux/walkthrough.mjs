@@ -83,7 +83,7 @@ console.log("[employee] dashboard -> outing -> groups");
 pg = await newPage({ id: owner.id, secret: owner.secret, name: "Dana (Pro Shop)" });
 await step(pg, "employee", "05_emp_dashboard", async () => { await pg.goto(`${base}/#/org`, { waitUntil: "networkidle", timeout: 20000 }); });
 if (await pg.getByRole("heading", { name: "Overview" }).count()) okp("dashboard renders"); else bad("employee: dashboard did not render");
-await step(pg, "employee", "06_emp_outings", async () => { await pg.getByText("Outings", { exact: true }).last().click().catch(() => {}); });
+await step(pg, "employee", "06_emp_outings", async () => { await pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await pg.locator(".cc-switch button", { hasText: "Outings" }).click(); });
 await step(pg, "employee", "07_emp_outing_detail", async () => { await pg.getByText(/Member-Guest Scramble/).first().click().catch(() => {}); await pg.waitForTimeout(900); });
 if (await pg.getByText(/At a glance/).count()) okp("outing detail renders"); else bad("employee: outing detail did not render");
 await step(pg, "employee", "08_emp_groups", async () => { await pg.evaluate(() => document.getElementById("od-groups")?.scrollIntoView()); });
