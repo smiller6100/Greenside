@@ -56,9 +56,10 @@ export default function Stats() {
     if (res.ok) { setEditingSeed(false); setSeedInput(""); refocusSeed(); if (getAccount() && !res.synced) setSeedErr("Saved on this device — will sync when back online."); }
     else setSeedErr(res.error);
   };
+  const waiting = !seed && !hcpReady && hcpStatus !== "unavailable"; // not known yet is not the same as none, and the row keeps its height
   const renderSeed = () => (
     <div className="st-seed">
-      <span className="st-seed-info">{seed ? <>Entered index <b>{fmtIndex(seed.index)}</b> <em>golfer-reported{seed.synced === false ? " · not yet synced" : ""} · {new Date(seed.enteredAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</em></> : <>No entered index — add your current GHIN/index as a starting point.</>}</span>
+      <span className="st-seed-info">{seed ? <>Entered index <b>{fmtIndex(seed.index)}</b> <em>golfer-reported{seed.synced === false ? " · not yet synced" : ""} · {new Date(seed.enteredAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</em></> : waiting ? "Entered index" : "No entered index"}</span>
       {getAccount() ? (editingSeed ? (
         <span className="st-seed-edit">
           <input className="st-seed-in" aria-label="Your handicap index" inputMode="decimal" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEditingSeed(false); setSeedErr(""); refocusSeed(); } else if (e.key === "Enter") { e.preventDefault(); saveSeed(); } }} value={seedInput} onChange={(e) => { setSeedInput(e.target.value.replace(/[^0-9.\-]/g, "")); setSeedErr(""); }} placeholder="e.g. 12.4" autoFocus />
@@ -66,7 +67,7 @@ export default function Stats() {
           <button className="st-seed-x" onClick={() => { setEditingSeed(false); setSeedErr(""); refocusSeed(); }}>Cancel</button>
         </span>
       ) : (
-        <button className="st-seed-btn" onClick={() => { setSeedInput(seed ? String(seed.index) : ""); setEditingSeed(true); }}>{seed ? "Update" : "Enter your index"}</button>
+        <button className="st-seed-btn" style={waiting ? { visibility: "hidden" } : undefined} onClick={() => { setSeedInput(seed ? String(seed.index) : ""); setEditingSeed(true); }}>{seed ? "Update" : "Enter your index"}</button>
       )) : <span className="st-seed-hint">Sign in to save your index across devices.</span>}
       {seedErr && <span className="st-seed-err">{seedErr}</span>}
     </div>
