@@ -14,6 +14,8 @@
 // only says a name and a place (a course GS2 does not have yet) is linked only after GS2 has looked at both and said which course is meant.
 import { can } from "./org.ts";
 import { facilityMember } from "./facilityAuth.ts";
+import { MARK_MAX, holeRev, noPlace } from "../src/lib/courseToday";
+import { normNine } from "../src/lib/playedLayout";
 
 const J = (d: any, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
 const DDL = "CREATE TABLE IF NOT EXISTS course_access (cid TEXT NOT NULL, org TEXT NOT NULL, org_name TEXT, claim TEXT, at INTEGER, by_txt TEXT, ended INTEGER, ended_by TEXT, PRIMARY KEY (cid, org))";
@@ -112,6 +114,8 @@ export type AccessDeps = {
   qa: (id: string) => Promise<Response>;
   scan: () => Promise<Response>;
   limited: (key: string, windowMs: number, max: number) => Promise<boolean>;
+  /** the hole map golfers get for this course on these nines (held holes empty), or null */
+  map: (id: string, layout: string | null) => Promise<any | null>;
 };
 
 /** /api/org/<club>/course-data…  the club's own course, for its owner and administrators. */
@@ -126,7 +130,14 @@ export async function handleCourseData(path: string, request: Request, env: any,
   if (what === "today") { // the course as it is today (courseToday.ts)
     if (request.method === "GET") { const q = new URL(request.url).searchParams; return d.catalog("coursetoday", { op: "get", id, org, by, from: Number(q.get("from")) || 0, to: Number(q.get("to")) || 0 }); } if (request.method !== "POST") return J({ ok: false }, 405);
     if (await d.limited(`club-today:${org}`, 3600000, 1200)) return J({ ok: false, error: "rate-limited" }, 429);
-    const t: any = await request.json().catch(() => ({})); return d.catalog("coursetoday", { op: t.op === "get" ? "" : t.op, k: t.k, n: t.n, nine: t.nine, g: t.g, at: t.at, till: t.till, what: t.what, v: t.v, on: t.on, text: t.text, id, org, by, ...(t.op === "done" || t.op === "drop" ? { taskId: t.id } : {}) }); }
+    const t: any = await request.json().catch(() => ({})); let on: { g: any; rev: string } | null = null;
+    if (t.op === "mark") { // the place is judged on the map golfers have, not on what the phone says the map is
+      const z = typeof t.nine === "string" && normNine(t.nine) ? "n:" + normNine(t.nine) : null, hs: any[] = ((await d.map(id, z).catch(() => null))?.holes || []).filter((h: any) => Array.isArray(h?.greenC) && !h.held), l = hs.filter((h) => Number(h.ref) === Number(t.n));
+      if (l.length !== 1) return J({ ok: false, error: l.length ? "ambiguous" : "no-map" }, 409); const rev = holeRev(l[0]); if (t.rev !== rev) return J({ ok: false, error: "map-changed" }, 409); // the phone was drawn before this map
+      const p = Array.isArray(t.at) && t.at.length === 2 && t.at.every((x: any) => typeof x === "number" && Number.isFinite(x)) ? t.at : null, no = Object.hasOwn(MARK_MAX, String(t.k)) ? noPlace(t.k, p, l[0], hs) : null; if (no) return J({ ok: false, error: no }, 400);
+      on = { g: l[0].greenC, rev };
+    }
+    return d.catalog("coursetoday", { op: t.op === "get" ? "" : t.op, k: t.k, n: t.n, nine: t.nine, g: on?.g, rev: on?.rev, at: t.at, till: t.till, what: t.what, v: t.v, on: t.on, text: t.text, id, org, by, ...(t.op === "done" || t.op === "drop" ? { taskId: t.id } : {}) }); }
   if (!what) { if (request.method !== "GET") return J({ ok: false }, 405);
     const q: any = await (await d.qa(id)).json().catch(() => null); if (!q?.ok) return J({ ok: false, error: "unavailable" }, 503);
     // the scorecard and its history; not who at GS2 worked on it, where else GS2 looked, or somebody else's unfinished draft

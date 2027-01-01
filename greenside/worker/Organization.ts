@@ -85,6 +85,8 @@ function sameHash(a: string, b: string): boolean {
   let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return d === 0;
 }
+/** Which role an answer of this club rests on (worker/lastRole.ts reads it, and asks again before the answer leaves the Worker). */
+const roleTag = (acct: string, role: string | null | undefined): Record<string, string> => (acct && role ? { "x-role": String(role), "x-role-of": acct.replace(/[^\x21-\x7e]/g, "").slice(0, 120) } : {});
 const PACE_TYPES = new Set(["outing", "tournament", "league", "cup"]); // [P15-LIVE] every format the club runs is on its board
 // WS-CID consent — every step is idempotent (a re-run finds nothing left to delete / de-identify / re-key), so a
 // purge interrupted part-way is completed by simply running it again. `crashAfter` is a TEST_MODE-only seam that
@@ -175,7 +177,7 @@ export class Organization implements DurableObject {
   private bad(msg = "bad") { return Response.json({ ok: false, error: msg }); }
 
   // ---- FACSEC8 — staff revocation: generation bump + durable per-event clean-up intent ----
-  _metaFault = ""; _failMeta = 0; _revHold = false; _metaHold = 0; _revLock: Promise<any> = Promise.resolve();
+  _metaFault = ""; _failMeta = 0; _failLast = 0; _revHold = false; _metaHold = 0; _revLock: Promise<any> = Promise.resolve();
   // Storage writes that go in the SAME put as the membership change (so they commit or fail together).
   private async staffRevWrites(acct: string, prior: OrgRole | null | undefined, next: OrgRole | null): Promise<Record<string, unknown>> {
     if (!losesManagement(prior, next)) return {};
@@ -320,15 +322,15 @@ export class Organization implements DurableObject {
       }
       if (this.env?.TEST_MODE === "1" && this._failMeta > 0) { this._failMeta--; return Response.json({ ok: false, error: "test-unavailable" }, { status: 500 }); } // FACSEC8 seam
       const gen = ((await this.ctx.storage.get<Record<string, number>>("staffGen")) || {})[id] || 0; // FACSEC8 revocation generation
-      if (this.env?.TEST_MODE === "1" && this._metaHold > 0) { const ms = this._metaHold; this._metaHold = 0; const answer = { ok: true, env: meta.env, name: meta.name, plan: meta.plan, role: members[id] || null, gen, courseRev: (await this.ctx.storage.get<number>("courseRev")) || 0 }; await new Promise((r) => setTimeout(r, ms)); return Response.json(answer); } // seam: an answer that was true when it was given
-      return Response.json({ ok: true, env: meta.env, name: meta.name, plan: meta.plan, role: members[id] || null, gen, courseRev: (await this.ctx.storage.get<number>("courseRev")) || 0 });
+      if (this.env?.TEST_MODE === "1" && this._metaHold > 0) { const ms = this._metaHold; this._metaHold = 0; const answer = { ok: true, env: meta.env, name: meta.name, plan: meta.plan, role: members[id] || null, gen, courseRev: (await this.ctx.storage.get<number>("courseRev")) || 0 }; await new Promise((r) => setTimeout(r, ms)); return Response.json(answer, { headers: roleTag(id, members[id]) }); } // seam: an answer that was true when it was given
+      return Response.json({ ok: true, env: meta.env, name: meta.name, plan: meta.plan, role: members[id] || null, gen, courseRev: (await this.ctx.storage.get<number>("courseRev")) || 0 }, { headers: roleTag(id, members[id]) });
     }
     // FACSEC8 — Worker-internal (never in the public /api/org/:id/<action> allow-list): run the durable staff-revocation
     // clean-up now and report its honest status; TEST_MODE seams for failure injection.
     if (path.endsWith("/staff-rev-run") && request.method === "POST") return Response.json({ ok: true, ...(await this.staffRevRun()) });
     if (path.endsWith("/staff-rev-status")) return Response.json({ ok: true, ...intentStatus(await this.staffRevIntents()) });
     if (path.endsWith("/__test_meta_fault") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._metaFault = String(b.mode || ""); return Response.json({ ok: true }); } // P12R3
-    if (path.endsWith("/__test_fail_meta") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._failMeta = Number(b.n) || 0; return Response.json({ ok: true }); }
+    if (path.endsWith("/__test_fail_meta") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); if (b.last) this._failLast = Number(b.n) || 0; else this._failMeta = Number(b.n) || 0; return Response.json({ ok: true }); }
     if (path.endsWith("/__test_meta_hold") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._metaHold = Number(b.ms) || 0; return Response.json({ ok: true }); }
     if (path.endsWith("/__test_rev_hold") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._revHold = !!b.on; return Response.json({ ok: true }); }
 
@@ -360,7 +362,7 @@ export class Organization implements DurableObject {
       const displayCourse = (await this.ctx.storage.get<DisplayCourse>("displayCourse")) || null; // DISPLAY-B
       // An offer of ownership is known to the owner who made it and to the person it was made to, and to nobody else in the club.
       const off = await this.ctx.storage.get<Transfer>("transfer"), me0 = this.actor(request), offer = off && (role === "owner" ? { to: off.toAccountId, accepted: !!off.accepted } : off.toAccountId === me0 ? { mine: true, accepted: !!off.accepted } : null);
-      return Response.json({ ok: true, org: meta, ...(offer ? { offer } : {}), members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, displayCourse, displayCourses: await this.displayCourses(), staffRev: intentStatus(await this.staffRevIntents()), ...(can(role, "manageEvents") ? { eventAudit: ((await this.ctx.storage.get<any[]>("evAudit")) || []).slice(0, 60) } : {}), ...(await this.sbxExtras(meta, true)) }); // FACSEC8; P15-E: who deleted which event; P13: test club only
+      return Response.json({ ok: true, org: meta, ...(offer ? { offer } : {}), members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, displayCourse, displayCourses: await this.displayCourses(), staffRev: intentStatus(await this.staffRevIntents()), ...(can(role, "manageEvents") ? { eventAudit: ((await this.ctx.storage.get<any[]>("evAudit")) || []).slice(0, 60) } : {}), ...(await this.sbxExtras(meta, true)) }, { headers: roleTag(this.actor(request), role) }); // FACSEC8; P15-E: who deleted which event; P13: test club only
     }
 
     // F2 — public share info for the golfer "share pace with this club" screen (worker-internal; the Worker
@@ -497,8 +499,9 @@ export class Organization implements DurableObject {
     // WS-CID consent — in-flight re-check (worker-internal): codes withdrawn after `epoch`. A board / TV / report
     // read that started at `epoch` drops these before it responds.
     if (path.endsWith("/pace-wd-since") && request.method === "GET") {
-      const ep = Number(url.searchParams.get("epoch")) || 0, acct = url.searchParams.get("acct");
-      return Response.json({ ok: true, ...(acct ? { may: can(members[acct], "view") } : {}), epoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0, codes: withdrawnSince(await this.ctx.storage.get<WdMap>("paceWd"), ep) });
+      const ep = Number(url.searchParams.get("epoch")) || 0, acct = url.searchParams.get("acct"), tv = url.searchParams.get("tv"); // a member, or the display's key
+      if (this.env?.TEST_MODE === "1" && this._failLast > 0) { this._failLast--; return Response.json({ ok: false, error: "test-unavailable" }, { status: 500 }); } // P18A seam
+      return Response.json({ ok: true, ...(acct ? { may: can(members[acct], "view"), role: members[acct] || null } : tv ? { may: sameHash(tv, (await this.ctx.storage.get<{ hash: string }>("tvkey"))?.hash || "") } : {}), epoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0, codes: withdrawnSince(await this.ctx.storage.get<WdMap>("paceWd"), ep) });
     }
 
     // A.2b — signup-link ROUTING resolver (no actor; called only by the Worker's rate-limited public

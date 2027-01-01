@@ -22,7 +22,7 @@ import { awayFromCourse, awayText } from "../../lib/courseRange"; import TrackSh
 import { guessLie } from "../../lib/caddie"; import { GOOD_GPS_M, type Aim } from "../../lib/shotRules"; import { isCurrentFix } from "../../lib/gpsPolicy"; // P16-B
 import { noteShotEnv, parseShotKey, signedIn } from "../../lib/shotStore";
 import { useHoleShots } from "./useHoleShots";
-import { dayOf, holeToday, saidToday } from "../../lib/courseToday"; import TodayNote, { useTodayNote } from "./TodayNote"; // P18
+import { dayOf, holeToday, nextEnd, saidToday } from "../../lib/courseToday"; import TodayNote, { useTodayNote } from "./TodayNote"; // P18
 import { useFocusReturn, useFillViewportGuard } from "./useHoleViewport";
 import type { HoleFormatAdapter, CardHole } from "./types";
 import { cardYards, type HoleGeometry } from "./useHoleGeometry";
@@ -109,6 +109,8 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const stood = useRef<{ num: number; ll: number[]; acc: number } | null>(null); // P16-B: held in memory only, for the shot they choose to mark
   const infoRef = useRef<HTMLDivElement>(null);
   useOverlay({ open: infoOpen && satView, onClose: () => setInfoOpen(false), panel: infoRef, lockScroll: false, trapFocus: false });
+  useEffect(() => { geo.freshen(); }, [hole.num]); // eslint-disable-line react-hooks/exhaustive-deps -- a pin moved since the last hole
+  const [, setEnded] = useState(0), ends = nextEnd(holeMap?.today, Date.now()); useEffect(() => { if (ends == null) return; const t = setTimeout(() => setEnded((x) => x + 1), Math.min(ends - Date.now() + 50, 2 ** 31 - 1)); return () => clearTimeout(t); }, [ends]); // what ends leaves an open screen at that moment
   const now = Date.now(), words = useTodayNote(saidToday(holeMap?.today, now)), noMapNote = words.open ? <TodayNote text={words.text} onClose={words.close} /> : null;
   if (p.locating && (lat == null || lng == null)) return wrap(<div className="holemap-empty"><span className="spin sm" /> Finding {p.courseName || "this course"} on the map…</div>, scoringBelow);
   // LOAD9 — the satellite view reserves the map's frame with the shared branded loader while the course geometry

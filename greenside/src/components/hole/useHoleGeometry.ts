@@ -5,7 +5,7 @@
 // catalog) and per-hole "skip mapping". Extracted from Round.tsx (the reference experience); the Ryder Cup
 // previously had a thinner copy with no offline cache and no timeout.
 import { noteDiag, forgetDiag } from "../../lib/diag"; // P16
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CardHole } from "./types";
 import { mapScope } from "../../lib/teeAssoc";
 import { assocReport, holesToHold, selectedTeeRows, adminPublished, ASSOC_ENGINE } from "../../lib/holeAssoc"; // P12 §2
@@ -62,12 +62,15 @@ export function readCachedHoleMap(lat: number, lng: number, n: number, scope: st
   return null;
 }
 
+const DAY_AGAIN = 5 * 60000;
 export type SaveEnds = { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } };
 
 export interface HoleGeometry {
   holeMap: any;                 // null while loading; { available, holes, offline?, retry? }
   lat: number | null; lng: number | null;
   reload: () => void;
+  /** ask again what the club says of the course today (a pin moved, a hole closed), at most every few minutes */
+  freshen: () => void;
   saving: boolean;
   saveMsg: string;
   saveHole: (holeNum: number, par: number | null, ends: SaveEnds) => Promise<void>;
@@ -174,6 +177,17 @@ export function useHoleGeometry(opts: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, lat, lng, n, nonce, opts.reloadKey, opts.courseName, opts.courseId, opts.courseLayout, (opts.nines || []).join("+")]);
 
+  // P18A — a round lasts hours and the club may move a pin or close a hole in that time: the day is asked for again when the golfer comes back to the app or to
+  // another hole, never by itself and at most every five minutes. The map stays as it is.
+  const dayAt = useRef(0), mapCid: string | null = holeMap?.cid || null; useEffect(() => { dayAt.current = Date.now(); }, [holeMap?.holes, mapCid]);
+  const freshen = () => {
+    if (!enabled || !mapCid || holeMap?.offline || Date.now() - dayAt.current < DAY_AGAIN) return; dayAt.current = Date.now(); const lay: string | null = holeMap.layout || null, key = courseMapIdent({ courseId: opts.courseId, layout: opts.courseLayout, nines: opts.nines });
+    fetch(`/api/course-today?cid=${encodeURIComponent(mapCid)}${lay ? `&layout=${encodeURIComponent(lay)}` : ""}`, { headers: authHeaders() as Record<string, string>, cache: "no-store" }).then((r) => r.json()).then((d: any) => { if (!d?.ok) return;
+      setHoleMap((m: any) => { if (!m || m.cid !== mapCid || (m.layout || null) !== lay || JSON.stringify(m.today || null) === JSON.stringify(d.today || null)) return m; const x = { ...m }; if (d.today) x.today = d.today; else delete x.today; if (x.available && !x.private && key && key.cid === mapCid) cacheHoleMap(idCacheKey(key, n), x); return x; }); }).catch(() => { /* what is here stays until it ends */ });
+  };
+  const fresh = useRef(freshen); fresh.current = freshen;
+  useEffect(() => { const f = () => { if (document.visibilityState === "visible") fresh.current(); }; document.addEventListener("visibilitychange", f); window.addEventListener("online", f); return () => { document.removeEventListener("visibilitychange", f); window.removeEventListener("online", f); }; }, []);
+
   // P12R §1 — a golfer's own pins live on THIS device (and are filed as a suggestion for the course's administrators);
   // they are never written into the map every other golfer sees.
   const pinIdent = courseMapIdent({ courseId: opts.courseId, layout: opts.courseLayout, nines: opts.nines });
@@ -263,7 +277,7 @@ export function useHoleGeometry(opts: {
   return {
     cardUnit: cardUnitOf(holeMap),
     held,
-    holeMap: viewMap, lat, lng, reload: () => setNonce((x) => x + 1), saving, saveMsg, saveHole,
+    holeMap: viewMap, lat, lng, reload: () => setNonce((x) => x + 1), freshen, saving, saveMsg, saveHole,
     skipped, pinning,
     skip: (h) => { setSkipped((s) => new Set(s).add(h)); setPinning((s) => { const x = new Set(s); x.delete(h); return x; }); },
     unskip: (h) => { setSkipped((s) => { const x = new Set(s); x.delete(h); return x; }); setPinning((s) => new Set(s).add(h)); },

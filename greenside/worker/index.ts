@@ -5,6 +5,7 @@ import { resolveTeeCard } from "../src/lib/teeCat"; // P13 corrected card of a p
 import { handleCourseData, handleCourseAccessAdmin } from "./courseAccess";
 import { SANDBOX_ORG_ID, SANDBOX_NAME, SANDBOX_ORIGIN } from "./sandboxCourse";
 import { sandboxEligibleId, sbxScopedNs } from "./sandboxAccess"; // P12R3
+import { testHold, withLastRole } from "./lastRole";
 import { handleIssues, handleIssuesAdmin } from "./issues"; // P16
 import { handleGap4, handleGap4Admin, acctLog, type Gap4Deps } from "./gap4Routes"; // GAP STREAM 4
 import { SIGNIN_AUDIT_KEY } from "./platformReq"; // GAP STREAM 4
@@ -1767,6 +1768,13 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
 // drawing with no yardage and no distance (worker/displayCourse.ts). A map that is merely not validated yet
 // (guidanceWhy "unvalidated") may still be DRAWN there, minus its held holes; a map that cannot be this scorecard or
 // that blends several courses is not drawn at all, as before. A golfer's client never passes drawOnly.
+/** The map golfers get for a catalog course on these nines, by the same path as /api/holemap, with every held hole empty: what a pin is checked against. */
+async function golferMap(env: any, ctx: any, cid: string, layout: string | null): Promise<any | null> {
+  const ident = await mapIdentFor(env, NaN, NaN, cid, layout); if (!ident || !ident.at) return null;
+  const L = await loadCourseMap(mapDeps(env, ctx), { lat: ident.at[0], lng: ident.at[1], wantHoles: ident.holes || 0, course: null, ident, layoutHint: layout }), map: any = L.map ? JSON.parse(JSON.stringify(L.map)) : null; if (!map?.available) return null;
+  stampAssoc(map, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, idKey: L.idKey, banked: L.source !== "live" || L.banked }); normalizeHoleMap(map, L.prov);
+  return enforceHolds(map, false);
+}
 function enforceHolds(map: any, capable: boolean, drawOnly = false): any {
   if (capable || !map || !map.available || !Array.isArray(map.holes)) return map;
   const stub = (h: any) => ({ ref: h?.ref, par: h?.par ?? null, tee: null, greenC: null, line: [], fairways: [], rough: [], tees: [], hazards: [], held: true });
@@ -3463,8 +3471,10 @@ const app = {
     // was building its payload). TEST_MODE seam `x-test-midflight-withdraw: CODE` withdraws CODE mid-read.
     // P16 (review) — a staff report also gives the reader (`acct`): the same single read says whether they are still staff.
     // `may` is null when that could not be learned; the report is then not sent. Nothing is awaited after this.
-    const consentRecheck = async (orgId: string, epoch0: number, rounds: any[], req: Request): Promise<any[]> => (await lastCheck(orgId, epoch0, rounds, req)).rounds;
-    const lastCheck = async (orgId: string, epoch0: number, rounds: any[], req: Request, acct?: string): Promise<{ rounds: any[]; may: boolean | null }> => {
+    // P18A — also for the board and the displays, with the role itself (`role`): what a viewer may not see is decided from it, never from the role
+    // read before the rounds. `tv` is the display's own key: a key that was changed or switched off in between ends the answer as well.
+    const lastCheck = async (orgId: string, epoch0: number, rounds: any[], req: Request, who: { acct?: string; tv?: string }): Promise<{ rounds: any[]; may: boolean | null; role: any }> => {
+      await testHold(env, req);
       const mid = (env as any).TEST_MODE === "1" ? String(req.headers.get("x-test-midflight-withdraw") || "").toUpperCase() : "";
       const shut = (env as any).TEST_MODE === "1" ? String(req.headers.get("x-test-midflight-close") || "") : ""; // the same seam: the club stops accepting mid-read
       if (shut) await orgFwd(orgId, "/pace-settings", shut, { acceptShared: false }).catch(() => null);
@@ -3472,11 +3482,11 @@ const app = {
       const fire = (env as any).TEST_MODE === "1" ? String(req.headers.get("x-test-midflight-revoke") || "") : ""; // "<owner>:<staff member>": the owner removes them mid-read
       if (fire) await orgFwd(orgId, "/revoke", fire.split(":")[0], { accountId: fire.split(":")[1] }).catch(() => null);
       try {
-        const d: any = await (await orgStub(orgId).fetch(`https://do/pace-wd-since?epoch=${Number(epoch0) || 0}${acct ? `&acct=${encodeURIComponent(acct)}` : ""}`)).json();
+        const d: any = await (await orgStub(orgId).fetch(`https://do/pace-wd-since?epoch=${Number(epoch0) || 0}${who.acct ? `&acct=${encodeURIComponent(who.acct)}` : ""}${who.tv ? `&tv=${encodeURIComponent(who.tv)}` : ""}`)).json();
         if (!d?.ok) throw new Error("recheck"); // an answer that is not one is no permission
         const gone = new Set<string>((d?.codes || []).map((c: any) => String(c).toUpperCase()));
-        return { may: typeof d.may === "boolean" ? d.may : null, rounds: gone.size ? rounds.filter((r: any) => r._club || (!gone.has(String(r.code || "").toUpperCase()) && !gone.has(String(r._parent || "").toUpperCase()))) : rounds }; // CUP9: a private tournament's child rounds leave with it // [INTEL-NAV] a club-owned Cup needs no share
-      } catch { return { may: null, rounds: rounds.filter((r: any) => !r.paceOnly || r._club) }; } // re-check unavailable: fail closed for shared rounds
+        return { may: typeof d.may === "boolean" ? d.may : null, role: typeof d.role === "string" ? d.role : null, rounds: gone.size ? rounds.filter((r: any) => r._club || (!gone.has(String(r.code || "").toUpperCase()) && !gone.has(String(r._parent || "").toUpperCase()))) : rounds }; // CUP9: a private tournament's child rounds leave with it // [INTEL-NAV] a club-owned Cup needs no share
+      } catch { return { may: null, role: null, rounds: rounds.filter((r: any) => !r.paceOnly || r._club) }; } // re-check unavailable: fail closed for shared rounds
     };
     const notStaff = (may: boolean | null) => (may === true ? null : may === false ? Response.json({ ok: false, error: "forbidden" }, { status: 403, headers: { "cache-control": "no-store" } }) : Response.json({ ok: false, error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } }));
     /** What was read or numbered before the re-check, without the rounds the re-check took out: a round that has left
@@ -3499,7 +3509,7 @@ const app = {
       } }
     { const del = await handleCompDelete(request, env, ctx, path, { accountAuth }); if (del) return del; } // P15-E
     { const cr = await handleCourseData(path, request, env, { accountAuth: (r) => accountAuth(env, r), qa: (id) => courseQa(env, id, null, false), scan: () => readCourseCard(env, request, ctx),
-        catalog: (p, b) => catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }), limited: async (key, windowMs, max) => (await rateLimited(env, [{ key, windowMs, max }], { required: true })).limited }); if (cr) return cr; } // the club's own course (worker/courseAccess.ts)
+        catalog: (p, b) => catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }), limited: async (key, windowMs, max) => (await rateLimited(env, [{ key, windowMs, max }], { required: true })).limited, map: (id, lay) => golferMap(env, ctx, id, lay) }); if (cr) return cr; } // the club's own course (worker/courseAccess.ts)
     { const fr = await handleFacilityCompApi(request, env, ctx, path, { accountAuth, createRound, courseGate: competitionCourseGate }); // COURSE-COMP — club leagues/Cups, private tournaments
       // [INTEL-NAV] the staff alias scrub covers the facility routes too: any golfer-shared code that ever reached a
       // facility response leaves as the club's alias (the club's own indexed codes are kept: the console needs them).
@@ -4180,7 +4190,9 @@ const app = {
       // P15: everything that has to be waited for comes first, then the consent re-check, then only arithmetic: a
       // withdrawal can no longer land between the re-check and the answer.
       const tv0 = await tvAssign(orgId, rounds0), amap = await aliasMap(orgId, view.paceLinks || [], view.events); // [INTEL-NAV] shared projections reach staff under an alias, never their code
-      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request), still = leftOut(rounds0, rounds), tv = still.keys(tv0 as Record<string, any>); // [WS-CID consent]
+      const { rounds, may, role } = await lastCheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request, { acct: a.id }); // consent and role: the last wait before the answer
+      const no = notStaff(may); if (no) return no;
+      const still = leftOut(rounds0, rounds), tv = still.keys(tv0 as Record<string, any>), runs = can(role, "runField");
       // [INTEL-NAV] the format-agnostic operational summary (de-duplicated counts, measured / reported / score-entry /
       // estimate evidence per group) computed server-side from the same field the TV uses.
       const settingsB = normPaceSettings(view.pace);
@@ -4190,7 +4202,7 @@ const app = {
       const intel = { ...intelSummary(rounds as IntelRound[], [...fieldB.groups, ...fieldB.waiting], fieldB.bottlenecks, tv, (rounds0 as any)._dedup || { objects: 0, groups: 0, merged: [] }),
         live: { keys: fieldB.groups.map((g) => g.key), waiting: fieldB.waiting.map((g) => g.key), quiet: fieldB.quiet } };
       // F3 — never cache or retain a GPS board response across org/account changes. Where golfers stand is for the people who run the field; the reading role sees the hole.
-      return Response.json(scrubCodes({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: still.keys(view.ranger), seen: can(view.role, "runField") ? still.keys(view.rangerSeen) : Object.fromEntries(Object.entries<any>(still.keys(view.rangerSeen) || {}).map(([k, v]) => [k, { ...v, note: undefined }])), tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: still.links(view.paceLinks), rounds: can(view.role, "runField") ? clientRounds(rounds) : clientRounds(rounds).map((r: any) => ({ ...r, positions: {}, ...(r.state ? { state: { ...r.state, positions: {} } } : {}) })), intel }, amap), { headers: { "cache-control": "no-store" } });
+      return Response.json(scrubCodes({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role, pace: view.pace || null, ranger: still.keys(view.ranger), seen: runs ? still.keys(view.rangerSeen) : Object.fromEntries(Object.entries<any>(still.keys(view.rangerSeen) || {}).map(([k, v]) => [k, { ...v, note: undefined }])), tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: still.links(view.paceLinks), rounds: runs ? clientRounds(rounds) : clientRounds(rounds).map((r: any) => ({ ...r, positions: {}, ...(r.state ? { state: { ...r.state, positions: {} } } : {}) })), intel }, amap), { headers: { "cache-control": "no-store" } });
     }
 
     // F-D — PUBLIC clubhouse TV board. Returns ONLY the minimal TvPayload (anonymous tracking number, hole,
@@ -4203,7 +4215,9 @@ const app = {
     const publicBoard = async (orgId: string, info: any) => {
       const rounds0 = await loadOrgRounds(orgId, String(info.env || "prod"), info.events || [], { positions: true, progress: true, links: info.links, since: Date.now() - TV_KEEP_MS, sim: info.sim });
       const tv0 = await tvAssign(orgId, rounds0);
-      const rounds = await consentRecheck(orgId, info.wdEpoch || 0, rounds0, request), tv = leftOut(rounds0, rounds).keys(tv0 as Record<string, any>); // [WS-CID consent] last wait before the answer (P15)
+      const { rounds, may } = await lastCheck(orgId, info.wdEpoch || 0, rounds0, request, { acct: info.acct, tv: info.tvHash }); // the last wait before the answer (P15)
+      const no = notStaff(may); if (no) return { no };
+      const tv = leftOut(rounds0, rounds).keys(tv0 as Record<string, any>);
       const settings = normPaceSettings(info.pace);
       const now = Date.now();
       const field = computeLiveField(rounds, settings, now, info.seen || null); // [P15-LIVE] the same groups staff see
@@ -4230,7 +4244,7 @@ const app = {
         const r = key.length > 100 || !/^[A-Za-z0-9]+$/.test(key) ? null : await orgStub(orgId).fetch("https://do/tv-key-check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hash: await sha256Hex("tv:" + key) }) });
         const d: any = r ? await r.json().catch(() => ({})) : {};
         if (!d.ok) { await rateLimited(env, [badB]).catch(() => null); return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); }
-        info = { env: d.env, club: d.club, pace: d.pace, events: d.events, links: d.paceLinks || [], seen: d.seen || {}, wdEpoch: Number(d.paceWdEpoch) || 0, sim: d.sim };
+        info = { tvHash: await sha256Hex("tv:" + key), env: d.env, club: d.club, pace: d.pace, events: d.events, links: d.paceLinks || [], seen: d.seen || {}, wdEpoch: Number(d.paceWdEpoch) || 0, sim: d.sim };
         // P13 (workstream D) — the test club's display key was issued by its own staff: the display may read the test
         // club's own (tester-only) events to build the anonymous clubhouse payload. Only for the test club, only here.
         if (orgId === SANDBOX_ORG_ID && d.env === "test") sbxCaller = Promise.resolve(true);
@@ -4238,9 +4252,10 @@ const app = {
         const a = await accountAuth(env, request); if (!a) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
         const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
         if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-        info = { env: view.org?.env, club: view.org?.branding?.displayName || view.org?.name, pace: view.pace, events: view.events || [], links: view.paceLinks || [], seen: view.rangerSeen || {}, wdEpoch: Number(view.paceWdEpoch) || 0, sim: view.sim };
+        info = { acct: a.id, env: view.org?.env, club: view.org?.branding?.displayName || view.org?.name, pace: view.pace, events: view.events || [], links: view.paceLinks || [], seen: view.rangerSeen || {}, wdEpoch: Number(view.paceWdEpoch) || 0, sim: view.sim };
       }
-      return Response.json((await publicBoard(orgId, info)).pay, { headers: { "cache-control": "no-store" } });
+      const pb = await publicBoard(orgId, info); if (pb.no) return pb.no;
+      return Response.json(pb.pay, { headers: { "cache-control": "no-store" } });
     }
 
     // ---- DISPLAY-B — the course is permanent; live activity is an overlay (worker/displayCourse.ts) ----
@@ -4261,12 +4276,12 @@ const app = {
         if (!d.ok) { await rateLimited(env, [badB]).catch(() => null); return { deny: Response.json({ ok: false, error: "forbidden" }, { status: 403 }) }; }
         // P13 (workstream D) — as on /tv: the test club's own display key may read the test club's (tester-only) events.
         if (orgId === SANDBOX_ORG_ID && d.env === "test") sbxCaller = Promise.resolve(true);
-        return { info: { env: d.env, club: d.club, pace: d.pace, events: d.events, links: d.paceLinks || [], seen: d.seen || {}, wdEpoch: Number(d.paceWdEpoch) || 0, displayCourse: d.displayCourse || null, displayCourses: d.displayCourses || [], sim: d.sim, staff: false, role: null } };
+        return { info: { tvHash: await sha256Hex("tv:" + key), env: d.env, club: d.club, pace: d.pace, events: d.events, links: d.paceLinks || [], seen: d.seen || {}, wdEpoch: Number(d.paceWdEpoch) || 0, displayCourse: d.displayCourse || null, displayCourses: d.displayCourses || [], sim: d.sim, staff: false, role: null } };
       }
       const a = await accountAuth(env, request); if (!a) return { deny: Response.json({ ok: false, error: "unauthorized" }, { status: 401 }) };
       const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
       if (!view.ok) return { deny: Response.json({ ok: false, error: "forbidden" }, { status: 403 }) };
-      return { info: { env: view.org?.env, club: view.org?.branding?.displayName || view.org?.name, pace: view.pace, events: view.events || [], links: view.paceLinks || [], seen: view.rangerSeen || {}, wdEpoch: Number(view.paceWdEpoch) || 0, displayCourse: view.displayCourse || null, displayCourses: view.displayCourses || [], sim: view.sim, staff: true, role: view.role || null } };
+      return { info: { acct: a.id, env: view.org?.env, club: view.org?.branding?.displayName || view.org?.name, pace: view.pace, events: view.events || [], links: view.paceLinks || [], seen: view.rangerSeen || {}, wdEpoch: Number(view.paceWdEpoch) || 0, displayCourse: view.displayCourse || null, displayCourses: view.displayCourses || [], sim: view.sim, staff: true, role: view.role || null } };
     };
     // The club's display course as a catalog reference. The test club's course is always its own synthetic course
     // (decided here, from the club's id and env; it cannot be pointed at a real course, and no real club at it).
@@ -4305,7 +4320,8 @@ const app = {
       const au = await displayAuth(orgId, "tv"); if ("deny" in au) return au.deny;
       const info = au.info;
       const { dc } = await chosenCourse(orgId, info, url.searchParams.get("c"));
-      const { pay, field, tv, rounds } = await publicBoard(orgId, info);
+      const pb = await publicBoard(orgId, info); if (pb.no) return pb.no;
+      const { pay, field, tv, rounds } = pb;
       // GAP3 — each marker carries the hole it is drawn on ON THIS DISPLAY'S layout (composed nines: translated through
       // the nine the group is playing). Still a tracking number and a hole number: nothing else.
       const mh = displayMarkerHoles(field.groups, tv, rounds, dc);
@@ -4589,7 +4605,7 @@ const app = {
       const rounds0: any = roundsAll.filter((r: any) => srcs.has(r.src)); rounds0._dedup = (roundsAll as any)._dedup; // [INTEL-NAV]
       const au: any = await (await orgStub(orgId).fetch("https://do/ranger-audit", { headers: { "x-actor": a.id } })).json().catch(() => ({}));
       const amapR = await aliasMap(orgId, view.paceLinks || [], view.events); // [INTEL-NAV]
-      const { rounds, may } = await lastCheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request, a.id); // [WS-CID consent] last wait before the answer (P15)
+      const { rounds, may } = await lastCheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request, { acct: a.id }); // [WS-CID consent] last wait before the answer (P15)
       const no = notStaff(may); if (no) return no;
       const report = buildPaceReport(rounds, normPaceSettings(view.pace), Array.isArray(au?.audit) ? au.audit : [], { from, to });
       // Scoring statistics are aggregates over eligible individual cards only (computed here, server-side);
@@ -4632,7 +4648,7 @@ const app = {
       const known: any = ids.length ? await catalog(env).fetch(`https://do/canon?ids=${encodeURIComponent(ids.join(","))}`).then((r: Response) => r.json()).catch(() => null) : { ok: true };
       if (!known?.ok) return Response.json({ ok: false, error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } });
       const amap = await aliasMap(orgId, view.paceLinks || [], view.events);
-      const { rounds, may } = await lastCheck(orgId, Number(view.paceWdEpoch) || 0, loaded, request, a.id); // consent and role: the last wait before the answer
+      const { rounds, may } = await lastCheck(orgId, Number(view.paceWdEpoch) || 0, loaded, request, { acct: a.id }); // consent and role: the last wait before the answer
       const no = notStaff(may); if (no) return no;
       const by = String(q.get("by") || ""), src = String(q.get("src") || "");
       const intel = buildCourseIntel({ rounds, weeks, canon: known.ids, nines: known.nines, pace: normPaceSettings(view.pace), now }, { from, to, tz: String(q.get("tz") || "").slice(0, 64), course: q.get("course") || "", layout: q.get("layout") || "", event: q.get("event") || "", src: (PACE_SOURCES as string[]).includes(src) ? src as PaceSource : "", by: by === "day" || by === "month" || by === "season" ? by : "week" });
@@ -5017,6 +5033,12 @@ const app = {
       return Response.json(!w.ok && over ? { ok: false, throttled: true } : w, { headers: { "cache-control": "no-store" } });
     }
 
+    // The course as it is today, by itself: a golfer's open round asks again now and then (lib/courseToday), without loading the map again.
+    if (path === "/api/course-today" && request.method === "GET") {
+      const t = await mapIdentFor(env, NaN, NaN, url.searchParams.get("cid"), url.searchParams.get("layout")); if (!t || (t.sandbox && !(await sandboxEligible(env, request)))) return Response.json({ ok: false }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ ok: true, today: t.today || null }, { headers: { "cache-control": "no-store" } });
+    }
+
     // ---- Hole maps from OpenStreetMap (vector diagrams + distances) ----
     if (path === "/api/holemap" && request.method === "GET") {
       const lat = parseFloat(url.searchParams.get("lat") || "");
@@ -5317,11 +5339,12 @@ const app = {
 // catalog at most once a minute; the response itself is returned untouched (WebSocket upgrades included).
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    if (!opsOn(env)) return app.fetch(request, env, ctx);
+    const run = () => withLastRole(request, env, (e) => app.fetch(request, e, ctx)); // staff permission is the last thing read
+    if (!opsOn(env)) return run();
     let path = ""; try { path = new URL(request.url).pathname; } catch { /* */ }
     const send = (counts: Record<string, number>) => catalog(env).fetch("https://do/opsflush", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ counts }) });
     try {
-      const res = await app.fetch(request, env, ctx);
+      const res = await run();
       opsCount(path, res.status, false);
       opsFlush(send, ctx, Date.now(), path === "/api/admin/health"); // the health read itself reports up-to-date figures next time
       return res;

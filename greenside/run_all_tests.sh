@@ -538,6 +538,8 @@ run "A photographed scorecard: every value read or unknown; link code; map cards
 run "Course authority: GS2, a linked club's owner and administrators, nobody else; access ends at once" "node" worker/course_access_test.mjs
 run "The club's report for a day, a week or a month: evidence, gaps and the same lines as a spreadsheet" "node" worker/ops_report_test.mjs
 run "The course today: pins, closures, words and tasks by the club, nothing in the map or the scorecard" "node" worker/course_today_test.mjs
+run "P18A: staff permission is the last thing read before an answer leaves" "node" worker/p18a_access_test.mjs
+run "P18A: a temporary change belongs to one hole of one course, on the map it was placed on" "node" worker/p18a_today_test.mjs
 run "Scorecard rows: a tee's own, the women's, two printed values, pairs of nines; 19 club cards" "node" worker/card_scope_test.mjs
 run "Prepared courses: preview, one record each, nothing written over, taken back" "node" worker/course_package_test.mjs
 run "Prepared course data: administrators only, no file of the app carries it, batches as a file" "node" worker/prepared_data_test.mjs

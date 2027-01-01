@@ -1365,7 +1365,7 @@ export class CourseCatalog implements DurableObject {
         if (near.length !== 1) return Response.json({ ok: false, reason: near.length ? "ambiguous-name" : "no-match" });
         let holes: any[] = []; try { holes = JSON.parse(near[0].holes || "[]"); } catch { /* */ }
         if (holes.some((h: any) => h && h.nine)) return Response.json({ ok: false, reason: "nines-unknown" });
-        { const ci = this.cardInfo(near[0].id, null); return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true, lat: Number(near[0].lat), lng: Number(near[0].lng), auth: CourseCatalog.authoritative(near[0]), sandbox: !!Number(near[0].sandbox), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, idKey: this.idKeyOf(near[0].id, null), today: todayFor(sql, near[0].id) }); }
+        { const ci = this.cardInfo(near[0].id, null); return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true, lat: Number(near[0].lat), lng: Number(near[0].lng), auth: CourseCatalog.authoritative(near[0]), sandbox: !!Number(near[0].sandbox), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, idKey: this.idKeyOf(near[0].id, null), today: todayFor(sql, near[0].id, null) }); }
       }
       // P12R §1 — the identity returned is the CANONICAL one: a merged record resolves to its survivor, the catalog's own
       // coordinate (never the caller's) is what a shared map is fetched at, and a facility with more than two named
@@ -1387,7 +1387,7 @@ export class CourseCatalog implements DurableObject {
       // P12R3 — the administrator's nine -> loop assignments for exactly what is being played (all of its nines, or none).
       const lk = this.loopLinks(r.id), wantN = layout ? layout.slice(2).split("+") : [""];
       const loops = wantN.every((n) => lk.has(n)) ? wantN.map((n) => ({ nine: n, loop: lk.get(n)!.loop, start: lk.get(n)!.start })) : null;
-      return Response.json({ ok: true, cid: r.id, name: r.name, lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng), sandbox: !!r.sandbox, auth: CourseCatalog.authoritative(r), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, layout: layout || null, loops, idKey: this.idKeyOf(r.id, layout || null), today: todayFor(sql, r.id) });
+      return Response.json({ ok: true, cid: r.id, name: r.name, lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng), sandbox: !!r.sandbox, auth: CourseCatalog.authoritative(r), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, layout: layout || null, loops, idKey: this.idKeyOf(r.id, layout || null), today: todayFor(sql, r.id, layout || null) });
     }
     // P12R3 — nine -> OpenStreetMap loop assignments (administrator, audited). The Worker has already checked that the
     // loop exists on this course's ground and supplies its label and first tee.
