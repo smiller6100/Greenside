@@ -3,7 +3,11 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
-## Live now: `87bffc1` (2026-12-30 18:24 UTC): mapped water, Course Data Admin, Wisconsin survey. Rollback: `75bb797`
+## Live now: `1b2814c` (2027-01-01 14:55 UTC): Packages 17, 18 and the 18A corrections. Rollback: `87bffc1`
+
+Authorized by the owner for this version alone. Checked live, reading only: 13 of 13. No course was imported, and M6 is not in it.
+
+## Live before: `87bffc1` (2026-12-30 18:24 UTC): mapped water, Course Data Admin, Wisconsin survey
 
 ## Wisconsin course expansion (owner, 2026-12-30): built on `claude/cool-gates-flb7v7`, NOT live, nothing imported
 
@@ -15,7 +19,7 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 - Results, readiness of the first ten, open questions: `docs/review/p16/wisconsin/README.md`. No migration, key, cost or new storage. **Rollback: `87bffc1`.**
 - **Open, owner:** release of this software; then the first import (eight courses at once, Hayward and Brown County after one answer each). They are two decisions.
 
-## Package 17: course data engine and course authority (owner, 2026-12-31): same branch, NOT live, nothing imported
+## Package 17: course data engine and course authority (owner, 2026-12-31): LIVE with `1b2814c` except M6, nothing imported
 
 - **A state from one file.** `tools/courses/` reads OpenStreetMap extracts for any region, whole shapes, resumable, and names what changed since. Wisconsin 489 courses, Michigan 841, Illinois 620, Minnesota 469, listed in Statewide Imports.
 - **Clubs' own scorecards.** A crawler that keeps to robots.txt, asks once, remembers, and marks what it is unsure of. 49 Wisconsin clubs' documents; no value it was sure of was wrong; it reads about half to four fifths of a card, so a person or a second reading completes it.
@@ -29,14 +33,14 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 - Not done: a person's comparison of the cards; heights for golfers; the USGA's vendor programme. (The collected documents were read in Package 18.)
 - Report: `docs/review/p17/README.md`. No migration, key, cost or new service. **Rollback: `87bffc1`.**
 
-## Package 18: course database, Clubhouse Intelligence and Operations (owner, 2026-12-31): same branch, NOT live, nothing imported
+## Package 18: course database, Clubhouse Intelligence and Operations (owner, 2026-12-31): LIVE with `1b2814c` except M6, nothing imported
 
 - **Prepared course data left the public app** (it was in `4724b6d`, never live): the server gives it to administrators only, later batches are added as files. **Do not deploy `4724b6d`.**
 - **Both a whole map and a card read twice:** 391 of 2,396 courses (16.3 %; 122 before the cards, 347 at `4724b6d`). Goal 75 % = 1,799. The map alone is whole on 904. 0 published, 0 compared by a person, 0 checked on the ground.
 - **Build Course** places more holes, asks the most telling question first, says what it is least sure of; a tee or green can be marked by standing on it.
 - **Course Management** in six places with starter, ranger and superintendent; Live Course sends groups off; the course as it is today, for golfers too; a report for a day, a week or a month.
 - **18A, corrections before release** (owner, 2027-01-01): staff rights read last before every club answer; today's pins and greens bound to one hole of one drawing; starter and ranger only for real groups, once; the report counts every event on its day. Courses are now counted
-  hole by hole against the card: and only when the real app opens every hole: **445 of 2,395 (18.6 %)**; 33 more wait for their map to be confirmed, 89 lack one answer on their card. At the start of 18A it was 358 by this rule (391 by the older, looser one). **Do not deploy `33c0f48`.** **Release version: `1b2814c`**, waiting for the owner.
+  hole by hole against the card: and only when the real app opens every hole: **445 of 2,395 (18.6 %)**; 33 more wait for their map to be confirmed, 89 lack one answer on their card. At the start of 18A it was 358 by this rule (391 by the older, looser one). **Do not deploy `33c0f48`.** **Released as `1b2814c`, live.**
 - M6 begun on its own, not in the candidate: outings repeated, waiting lists that fill by themselves, the report beside the days before, league sign-up with places and a waiting list.
 - Not done: pace history, shot maps for clubs (M6), routing diagrams, iPhone, a person's comparison of any card.
 - Report, numbers and the owner's decisions: `docs/review/p18/README.md`. No migration, key, cost or new service. **Rollback: `87bffc1`.**

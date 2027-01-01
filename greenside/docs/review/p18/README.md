@@ -1,6 +1,6 @@
 # Package 18: course database, Clubhouse Intelligence and Operations
 
-What was built after `4724b6d`, what was measured, and what is not done. Production is `87bffc1`; nothing here is deployed, and no course was imported.
+What was built after `4724b6d`, what was measured, and what is not done. Live since 2027-01-01 as `1b2814c`, except M6; no course was imported.
 "Measured" means real clubs' cards against real OpenStreetMap maps. "In the app" means the built app with its real server on this machine, in Chromium. No iPhone and nobody at a course.
 
 ## Milestones
@@ -142,7 +142,7 @@ others like them were corrected in the checks alone: the app's code is that of `
 
 ## The owner decides
 
-1. **Deployment** of this candidate. `4724b6d` should not be deployed: it would make the prepared data public.
+1. **Deployment: done** (`1b2814c`). M6 is a release of its own. `4724b6d` must not be deployed: it would make the prepared data public.
 2. **The first import** of eight Wisconsin courses, on its own.
 3. **The prepared data already in the public repository:** leave it (facts and links, no documents), keep new data in a private repository, or make this one private (GitHub then counts build minutes).
 4. The seven licence questions in `docs/COURSE_DATA_SOURCES.md`, before any statewide import.
