@@ -17,7 +17,9 @@ const ORG = (await api("/api/org/create", OWN, { name: "Lakeside Golf & Country 
 { const inv = await api(`/api/org/${ORG}/invite`, OWN, { role: "viewer" }); await api(`/api/org/${ORG}/accept`, VIEW, { code: inv.code }); }
 const RAY = await A.signup("ray_ranger", "Ray Ranger"); { const inv = await api(`/api/org/${ORG}/invite`, OWN, { role: "ranger" }); await api(`/api/org/${ORG}/accept`, RAY, { code: inv.code }); }
 await api(`/api/org/${ORG}/pace-settings`, OWN, { acceptShared: true, targetMin18: 255 });
-const outing = async (name, at) => { const r = await api(`/api/org/${ORG}/outing`, OWN, { name, courseName: COURSE.name, customCard: CARD, ...AT, course: H, players: [] }); await api(`/api/org/${ORG}/outing/${r.code}/schedule`, OWN, { startsAt: at, tz: "America/Chicago" }); return r.code; };
+// The club lies where it is midday now: what went out 90 minutes ago is then "today" at the club whatever the clock here says (in Chicago it is not, from midnight to half past one).
+const off = new Date().getUTCHours() - 12, CLUB_TZ = `Etc/GMT${off < 0 ? "" : "+"}${off}`;
+const outing = async (name, at) => { const r = await api(`/api/org/${ORG}/outing`, OWN, { name, courseName: COURSE.name, customCard: CARD, ...AT, course: H, players: [] }); await api(`/api/org/${ORG}/outing/${r.code}/schedule`, OWN, { startsAt: at, tz: CLUB_TZ }); return r.code; };
 const D = 86400000, EV = await outing("Charity Scramble", Date.now() - 90 * 60000); await outing("Spring Member Day", Date.now() + 12 * D);
 const TC = (await api(`/api/org/${ORG}/tournament`, OWN, { cfg: { name: "Club Medal", startsAt: Date.now() + 3 * D, course: COURSE, format: "gross" } })).code; await api(`/api/org/${ORG}/tournament/${TC}/admin`, OWN, { action: "publish" });
 const LG = (await api(`/api/org/${ORG}/league`, OWN, { name: "Tuesday Nine" })).code;
