@@ -85,7 +85,7 @@ const COVER = {
   [`^${E("/api/org/")}${ORG}${E("/pace-links")}$`]: ["pace-links"],
   [`^${E("/api/org/")}${ORG}${E("/reports")}$`]: ["reports"],
   [`^${E("/api/org/")}${ORG}${E("/intel")}$`]: ["intel"],
-  [`^${E("/api/org/")}([A-Za-z0-9_-]{1,64})${E("/course-data")}(?:${E("/")}([A-Za-z0-9_-]{1,64}))?(?:${E("/")}(correct|carddraft|scan))?$`]: ["course-data", "course-data-one", "course-data-correct", "course-data-draft", "course-data-scan"],
+  [`^${E("/api/org/")}([A-Za-z0-9_-]{1,64})${E("/course-data")}(?:${E("/")}([A-Za-z0-9_-]{1,64}))?(?:${E("/")}(correct|carddraft|scan|today))?$`]: ["course-data", "course-data-one", "course-data-correct", "course-data-draft", "course-data-scan", "course-data-today"],
   [`^${E("/api/org/")}${ORG}${E("/outing/")}${CODE}$`]: ["outing-view"],
   [`^${E("/api/org/")}${ORG}${E("/outing/")}${CODE}${E("/detail")}$`]: ["outing-detail"],
   [`^${E("/api/org/")}${ORG}${E("/outing/")}${CODE}${E("/schedule")}$`]: ["outing-schedule"],
@@ -175,7 +175,7 @@ const ROWS = [
   { id: "intel", m: "GET", p: (o) => `/api/org/${o}/intel` },
   // A club's own course: everything a club with a linked course can do is in course_access_test; here, that another club's people never get in.
   { id: "course-data", m: "GET", p: (o) => `/api/org/${o}/course-data` },
-  ...[["one", "GET", ""], ["correct", "POST", "/correct"], ["draft", "POST", "/carddraft"], ["scan", "POST", "/scan"]].map(([id, m, end]) => ({ id: "course-data-" + id, m, p: (o) => `/api/org/${o}/course-data/c_other${end}`, body: m === "POST" ? { holes: [{ num: 1, par: 5 }] } : undefined, ownerSkip: "no course is linked to Alpha, so its own owner is refused as well; the owner path is in course_access_test" })),
+  ...[["one", "GET", ""], ["correct", "POST", "/correct"], ["draft", "POST", "/carddraft"], ["scan", "POST", "/scan"], ["today", "POST", "/today"]].map(([id, m, end]) => ({ id: "course-data-" + id, m, p: (o) => `/api/org/${o}/course-data/c_other${end}`, body: m === "POST" ? { holes: [{ num: 1, par: 5 }] } : undefined, ownerSkip: "no course is linked to Alpha, so its own owner is refused as well; the owner path is in course_access_test" })),
   { id: "outing-view", m: "GET", p: (o, c) => `/api/org/${o}/outing/${c.o}`, swap: true },
   { id: "outing-detail", m: "GET", p: (o, c) => `/api/org/${o}/outing/${c.o}/detail`, swap: true },
   { id: "outing-schedule", m: "POST", p: (o, c) => `/api/org/${o}/outing/${c.o}/schedule`, body: { startsAt: Date.now() + 3600000, tz: "America/Chicago" }, swap: true },
