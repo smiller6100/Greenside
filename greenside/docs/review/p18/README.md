@@ -47,7 +47,7 @@ file without a release (Course Data Admin, Statewide Imports), and publishing st
 | Minnesota | 462 | 173 | 168 | 121 | 156 | 16 | 71 | **95 (20.6 %)** | 27 | 17 | 134 | 347 |
 | **All** | 2,395 | 917 | 624 | 854 | 752 | 82 | 391 | **478 (20.0 %)** | 89 | 76 | 657 | 1,798 |
 
-"One answer on the card": 57 clubs print no handicap for some or all holes, 32 print two pars for a hole, four no par somewhere. GS2 does not fill any of it in.
+"One answer on the card": 57 clubs print no handicaps, none for one of their tees, the same number twice, or do not say whose they are (each looked at again: nothing was missed by a reader), 32 print two pars for a hole, four no par somewhere. GS2 does not fill any of it in.
 
 Approved by an administrator, published, checked on the ground: **0** in every state; nothing is imported without the owner. One course fewer than before: an Illinois outline is closed for good. Of 2,419 outlines 21 are a second drawing of a course and 3 are gone.
 
