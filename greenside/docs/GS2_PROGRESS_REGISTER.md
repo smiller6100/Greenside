@@ -7,6 +7,16 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 
 Authorized by the owner for this version alone. Checked live, reading only: 13 of 13. No course was imported, and M6 is not in it.
 
+## Maps judged hole by hole (owner finding, 2027-01-01): `d745f2d`, built on the live version, NOT live. Rollback would be `1b2814c`
+
+- **Finding.** Wanaki had all its holes in Course Data Admin and "No hole map for this course yet" in Everyday Golf. Reproduced with its own catalog record and map. Not the draft and not publication: the provider's scorecard has two pairs of yardages
+  exchanged (2/3, 5/6), so the card as a whole proved nothing, and a record that does not say where its location came from had nothing else to prove it with. All eighteen holes were withheld. (Whether the live record lacks that source was not read: live data was not touched.)
+- **Now.** Conflicting holes are set apart and go to Needs Review by number; the others are shown when they prove the map by themselves on the measured yardages. Wanaki: 17 holes shown, hole 2 waits. A hole without a number no longer hides the numbered ones. A course named word
+  for word, without a recorded source for its location, is shown when every par agrees and no length contradicts the card. The map workspace says what golfers see. Everyday Golf, Cups, leagues, tournaments and outings read the same map through the same code.
+- **Measured** on 594 whole maps in four states with the clubs' own cards: 91 were hidden when the location has no recorded source, 45 are now (20 need that source, 25 really disagree with the card). Real cards of other courses, 101,606 pairings: 3 shown before, the same 3 after.
+  Other courses' holes re-ordered to fit, on random sets not used for the limits: as many before as after.
+- **Open:** Wanaki's card needs the club's yardages for 2, 3, 5 and 6 (a person; nothing was corrected).
+
 ## Live before: `87bffc1` (2026-12-30 18:24 UTC): mapped water, Course Data Admin, Wisconsin survey
 
 ## Wisconsin course expansion (owner, 2026-12-30): built on `claude/cool-gates-flb7v7`, NOT live, nothing imported
