@@ -2,7 +2,7 @@
 // started as a draft golfers do not see. What the map has of a course is read when it is not known yet, one course at a time.
 import { useEffect, useRef, useState } from "react";
 import { Search, X, ChevronRight, Plus } from "lucide-react";
-import { Chips, go, type Row } from "./shared";
+import { Chips, go, startCourse, type Row } from "./shared";
 import { isPlayable, osmSay } from "../../lib/courseReady";
 
 export default function FindCourse({ adminKey, list, counts, onChanged }: { adminKey: string; list: Row[] | null; counts: any; onChanged: () => void }) {
@@ -21,7 +21,7 @@ export default function FindCourse({ adminKey, list, counts, onChanged }: { admi
     return () => { on = false; }; /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [d]);
   const create = async (body: any, key: string) => {
     if (making) return; setMaking(key); setMsg("");
-    try { const r: any = await (await fetch("/api/admin/courses/create", { method: "POST", headers: H, body: JSON.stringify(body) })).json();
+    try { const r = await startCourse(adminKey, body); if (!r) return;
       if (r.ok) { onChanged(); go(`course/${r.id}/overview?from=find`); return; }
       setMsg(r.error === "name-required" ? "Give the course a name." : r.error === "unavailable" ? "The map service did not answer. Try again in a moment." : r.error === "not-found" ? "That course is no longer on OpenStreetMap." : "The course could not be started."); }
     catch { setMsg("The course could not be started. Check the connection."); } finally { setMaking(""); }

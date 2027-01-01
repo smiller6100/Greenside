@@ -5341,6 +5341,7 @@ div.cx-match { cursor: default; }
 .m9-ask-lab { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
 .m9-ask-lab .m9-msg { margin: 0; line-height: 1.4; }
 .m9-ask-in { width: 100%; min-height: 88px; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); resize: vertical; }
+input.m9-ask-in { min-height: 48px; }
 .m9-ask-in:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 [data-testid="m9-ask-text"] .m9-body > form > button, [data-testid="m9-ask-confirm"] .m9-body > button { width: 100%; min-height: 48px; margin-top: 8px; }
 /* league icon buttons (remove substitute / guest, panel close) were 40 px: raised to the 44 px close-target rule */

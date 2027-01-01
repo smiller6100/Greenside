@@ -2828,8 +2828,8 @@ export class CourseCatalog implements DurableObject {
     // the same ground, is answered with that record instead of a second one.
     if (url.pathname.endsWith("/draftcourse") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({})), name = String(b?.name || "").replace(/\s+/g, " ").trim().slice(0, 120), where = String(b?.where || "").replace(/\s+/g, " ").trim().slice(0, 80), at = validLatLng(b?.lat, b?.lng), ext = CourseCatalog.extOf(b?.ext), by = String(b?.by || "admin").slice(0, 60);
-      if (name.length < 2) return Response.json({ ok: false, error: "name-required" }, { status: 400 });
       for (const [pv, pid] of Object.entries(ext)) { const m: any = sql.exec("SELECT course_id FROM course_ext WHERE provider=? AND ext_id=?", pv, pid).toArray()[0]; if (m) return Response.json({ ok: true, id: this.resolveId(m.course_id), existing: true }); }
+      if (name.length < 2) return Response.json({ ok: false, error: "name-required" }, { status: 400 });
       const low = CourseCatalog.nameFull(name), rows = sql.exec("SELECT id,name,where_txt,lat,lng FROM courses WHERE (merged_into IS NULL OR merged_into IN ('~archived','~draft')) AND COALESCE(sandbox,0)=0").toArray() as any[];
       const same = rows.filter((r) => CourseCatalog.nameFull(r.name) === low && (at && r.lat != null ? (kmApart({ lat: r.lat, lng: r.lng }, at) ?? 99) < 3 : CourseCatalog.nameFull(r.where_txt) === CourseCatalog.nameFull(where)));
       if (same.length) return Response.json({ ok: true, id: same[0].id, existing: true });

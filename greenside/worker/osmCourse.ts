@@ -18,9 +18,10 @@ export function osmWhere(a: any): string {
   const town = a?.city || a?.town || a?.village || a?.municipality || a?.hamlet || a?.county || "", iso = /^(US|CA|AU)-([A-Z]{2,3})$/.exec(String(a?.["ISO3166-2-lvl4"] || ""));
   return [town, iso ? iso[2] : a?.country].filter(Boolean).join(", ").slice(0, 80);
 }
-/** One place from the name service as a listing; null when it is not a golf course with a name, an outline and a position. */
-export function osmHit(p: any): OsmHit | null {
-  const kind = ({ way: "w", relation: "r" } as Record<string, string>)[p?.osm_type], at = validLatLng(p?.lat, p?.lon), name = tidyCourseName(String(p?.name || p?.namedetails?.name || "").trim()).slice(0, 120);
+/** One place from the name service as a listing; null when it is not a golf course with a name, an outline and a position. `called`: what an administrator
+ *  or the club's scorecard calls it, for an outline that has no name on the map. */
+export function osmHit(p: any, called = ""): OsmHit | null {
+  const kind = ({ way: "w", relation: "r" } as Record<string, string>)[p?.osm_type], at = validLatLng(p?.lat, p?.lon), name = tidyCourseName(String(p?.name || p?.namedetails?.name || called).trim()).slice(0, 120);
   if (!kind || !at || !name || p.type !== "golf_course" || !/^\d{1,12}$/.test(String(p.osm_id))) return null;
   return { id: `osm_${kind}${p.osm_id}`, name, where: osmWhere(p.address), lat: at.lat, lng: at.lng, saved: false, source: "osm" };
 }

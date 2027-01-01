@@ -550,16 +550,22 @@ async function osmNames(env: Env, what: "search" | "lookup", p: Record<string, s
 }
 /** One course by its map id, as the name service answers for it now: what it is and where, its outline and what its outline says about it.
  *  null = nobody answered, false = no course has this id. */
-async function osmPlace(env: Env, id: string): Promise<{ hit: OsmHit; outline: any; tags: any } | false | null> {
+async function osmPlace(env: Env, id: string, called = ""): Promise<{ hit: OsmHit; outline: any; tags: any } | false | null> {
   const l = await osmNames(env, "lookup", { osm_ids: id.slice(4).toUpperCase(), polygon_geojson: "1", extratags: "1" }); if (!l) return null;
-  const hit = osmHit(l[0]); if (!hit || hit.id !== id) return false;
-  try { await (caches as any).default.put(osmPlaceKey(id), Response.json(hit, { headers: { "cache-control": "max-age=604800" } })); } catch { /* asked again later */ }
+  const named = osmHit(l[0]), hit = named || osmHit(l[0], called); if (!hit || hit.id !== id) return false;
+  if (named) try { await (caches as any).default.put(osmPlaceKey(id), Response.json(hit, { headers: { "cache-control": "max-age=604800" } })); } catch { /* asked again later */ }
   return { hit, outline: l[0].geojson, tags: l[0].extratags || {} };
 }
 const osmPlaceKey = (id: string) => new Request(`https://cache/osmplace/v1/${id}`);
+const NO_NAME = "Unnamed course";
+/** Every course an administrator has a prepared scorecard for, all states: what came with this version and what was added. Behind the administrators' sign-in only. */
+async function preparedCourses(env: Env): Promise<any[]> {
+  const l = await Promise.all(Object.keys(STATES).flatMap((st) => (["cards", "auto"] as const).map(async (kind) => withAdded(kind, await shipped(kind, st), ((await (await catalog(env).fetch(`https://do/prepared?kind=${kind}&state=${st}`)).json()) as any).rows))));
+  return l.flat().filter((c) => c?.id && c.name);
+}
 /** What the map says about one course: where it is, its holes and its card. null = nobody answered, false = no course has this id. */
-async function osmLook(env: Env, id: string): Promise<{ hit: OsmHit; tags: any; card: ReturnType<typeof osmCard>; mapped: number } | false | null> {
-  const place = await osmPlace(env, id); if (!place) return place;
+async function osmLook(env: Env, id: string, called = ""): Promise<{ hit: OsmHit; tags: any; card: ReturnType<typeof osmCard>; mapped: number } | false | null> {
+  const place = await osmPlace(env, id, called); if (!place) return place;
   const { hit, outline, tags } = place, box = outlineBox(outline), els = box ? await osmHoleWays(box) : []; if (!els) return null;
   const card = osmCard(outline, els, { tags, others: otherCourses(els, id.slice(4)), name: hit.name }); return { hit, tags, card, mapped: card.ok ? card.holes.length : card.mapped };
 }
@@ -2392,6 +2398,8 @@ const app = {
           const r = await cachedJson(key, 86400, async () => { const out = new Map<string, any>(); for (const words of osmQueries(q)) { const l = await osmNames(env, "search", { q: words, limit: "20" }); if (!l) return new Response(null, { status: 503 }); for (const p of l) { const h = osmHit(p); if (h && !out.has(h.id)) out.set(h.id, h); } if (out.size) break; } return Response.json({ courses: [...out.values()].slice(0, 12) }); }).catch(() => null);
           if (r?.ok) for (const h of ((await r.json()) as any).courses || []) { const was = map.get(h.id); map.set(h.id, { ...(was || {}), id: h.id, name: h.name, where: h.where || was?.where || "", lat: h.lat, lng: h.lng }); } else unavailable = true;
         }
+        // A course with a prepared scorecard is found by the name on that scorecard too: many outlines on the map have no name, or an old one.
+        if (url.searchParams.get("map") === "1") for (const c of await preparedCourses(env)) if (hit(c.name, c.town || "")) { const id = `osm_${c.id}`, was = map.get(id); map.set(id, { ...(was || {}), id, name: was?.name || c.name, where: was?.where || [c.town, c.state].filter(Boolean).join(", "), lat: was?.lat ?? c.lat, lng: was?.lng ?? c.lng }); }
         const near = (h: any) => all.find((c) => c.lat != null && low(c.name) === low(h.name) && hmHav([c.lat, c.lng], [h.lat, h.lng]) < 3000), osm: any[] = [], seen = new Set(gs2.map((c) => c.id));
         for (const h of map.values()) { const c = byExt.get(h.id) || near(h); if (c) { if (!seen.has(c.id)) { seen.add(c.id); gs2.push(c); } } else osm.push(h); }
         const rank = (n: string) => { const a = low(n), b = low(q); return a === b ? 0 : a.startsWith(b) ? 1 : 2; }, far = (c: any) => (at && c.lat != null ? hmHav([at.lat, at.lng], [c.lat, c.lng]) : 0), by = (a: any, b: any) => rank(a.name) - rank(b.name) || far(a) - far(b);
@@ -2400,7 +2408,7 @@ const app = {
       // What the map has of one course that is not in GS2: every hole, some, or only its outline.
       if (path === "/api/admin/courses/osmlook" && request.method === "GET") {
         const id = url.searchParams.get("id") || ""; if (!OSM_ID.test(id)) return Response.json({ ok: false, error: "bad-id" }, { status: 400 });
-        const l = await osmLook(env, id).catch(() => null); if (!l) return Response.json({ ok: false, error: l === false ? "not-found" : "unavailable" }, { status: l === false ? 404 : 503 });
+        const l = await osmLook(env, id, NO_NAME).catch(() => null); if (!l) return Response.json({ ok: false, error: l === false ? "not-found" : "unavailable" }, { status: l === false ? 404 : 503 });
         return Response.json({ ok: true, id, holes: l.mapped, whole: l.card.ok, why: l.card.ok ? "" : osmWhy(l.card, l.tags) });
       }
       // A course is started: from the map (its place, and its card when the map holds the whole card and says so) or by hand. Always a draft.
@@ -2409,8 +2417,10 @@ const app = {
         if (!osm) return start({ name: b.name, where: b.where, lat: b.lat, lng: b.lng });
         if (!OSM_ID.test(osm)) return Response.json({ ok: false, error: "bad-id" }, { status: 400 });
         const known: any = await (await catalog(env).fetch("https://do/extid", { method: "POST", body: JSON.stringify({ provider: "osm", id: osm.slice(4) }) })).json().catch(() => null); if (known?.id) return Response.json({ ok: true, id: known.id, existing: true });
-        const l = await osmLook(env, osm).catch(() => null); if (!l) return Response.json({ ok: false, error: l === false ? "not-found" : "unavailable" }, { status: l === false ? 404 : 503 });
-        return start({ name: l.hit.name, where: l.hit.where, lat: l.hit.lat, lng: l.hit.lng, ext: { osm: osm.slice(4) }, holes: l.card.ok ? l.card.holes : [] });
+        const l = await osmLook(env, osm, NO_NAME).catch(() => null); if (!l) return Response.json({ ok: false, error: l === false ? "not-found" : "unavailable" }, { status: l === false ? 404 : 503 });
+        // no name on the map: the scorecard read for it says what it is called, or the administrator does
+        const own = l.hit.name !== NO_NAME ? null : (await preparedCourses(env)).find((c) => `osm_${c.id}` === osm), name = l.hit.name !== NO_NAME ? l.hit.name : own?.name || String(b.name || "").trim(); // (without one only the record it already has is answered: `name-required` otherwise)
+        return start({ name, where: l.hit.where || [own?.town, own?.state].filter(Boolean).join(", "), lat: l.hit.lat, lng: l.hit.lng, ext: { osm: osm.slice(4) }, holes: l.card.ok ? l.card.holes : [] });
       }
       if (path === "/api/admin/courses/publish" && request.method === "POST") { const b: any = await request.json().catch(() => ({})), r = await catalog(env).fetch("https://do/publishcourse", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, by: adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
       // Prepared, unpublished course data: read and added to behind this sign-in only (./preparedData.ts).

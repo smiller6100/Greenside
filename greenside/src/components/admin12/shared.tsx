@@ -1,6 +1,13 @@
 // Pieces every section of Course Data Admin shares.
 import { ChevronRight } from "lucide-react";
+import { askText } from "../ui/ask9";
 export type Row = any;
+/** Start a course. An outline without a name on the map, and without a prepared scorecard that says it, is asked for one. null = the person closed the question. */
+export async function startCourse(adminKey: string, body: any): Promise<any> {
+  const r: any = await (await fetch("/api/admin/courses/create", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+  if (r.error !== "name-required" || !body.osm || body.name) return r;
+  const name = (await askText("", { title: "The map has no name for this course", label: "Name", line: 120, required: true, confirmLabel: "Open" }))?.trim(); return name ? startCourse(adminKey, { ...body, name }) : null;
+}
 export const go = (p: string) => { location.hash = `#/admin${p ? "/" + p : ""}`; };
 // the same four words for a scorecard and for a map (src/lib/cardLevel.ts): nothing is called complete that is not
 const CARD_TONE: Record<string, string> = { verified: "ok", complete: "ok", usable: "warn", attention: "bad" };

@@ -32,7 +32,7 @@ function TextDialog({ message, o, done }: { message: string; o: TextOpts; done: 
   return (
     <Dialog title={o.title || "Reason"} onClose={() => done(null)} role="alertdialog" testId="m9-ask-text" focusFirst backdropClose={false}>
       <form onSubmit={(e) => { e.preventDefault(); if (ok) done(v); }}>
-        <label className="m9-ask-lab"><span className="m9-msg">{message}</span>
+        <label className="m9-ask-lab"><span className="m9-msg">{message || o.label}</span>
           {o.line ? <input className="m9-ask-in" value={v} maxLength={o.line} placeholder={o.placeholder} onChange={(e) => setV(e.target.value)} />
           : <textarea className="m9-ask-in" rows={3} value={v} placeholder={o.placeholder || (o.required ? "Required" : "Optional")} onChange={(e) => setV(e.target.value)} />}
         </label>

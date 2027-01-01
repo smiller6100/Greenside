@@ -3,7 +3,7 @@
 import { useRefresh } from "../../lib/refresh";
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, FilePlus2 } from "lucide-react";
-import { go } from "./shared";
+import { go, startCourse } from "./shared";
 import { osmSay, toFinish } from "../../lib/courseReady";
 import { SITE_SAY, STEPS, toSettle } from "../../lib/statewide";
 import Prepared from "./Prepared";
@@ -46,7 +46,7 @@ export default function Statewide({ adminKey, onChanged }: { adminKey: string; o
   // a course opens at what has to be settled: the hole of a held shape, the scorecard that was read, else its overview
   const place = (r: any) => { const w = toSettle(r); return w?.what === "shape" ? `map?${w.hole ? `hole=${w.hole}&` : ""}from=state.${st}` : `overview?from=state.${st}`; };
   const pick = async (r: any) => { if (r.cid) { go(`course/${r.cid}/${place(r)}`); return; } if (toSettle(r)?.what === "read" || (r.read && !r.card)) { setFocus(r.id.slice(4)); return; } if (open) return; setOpen(r.id); setMsg("");
-    try { const c: any = await (await fetch("/api/admin/courses/create", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ osm: r.id }) })).json(); if (c.ok) { onChanged(); go(`course/${c.id}/${place(r)}`); } else setMsg(`${r.name || "That course"} could not be opened: the map service did not answer. Try again.`); } catch { setMsg("That course could not be opened. Check the connection."); } finally { setOpen(""); } };
+    try { const c = await startCourse(adminKey, { osm: r.id }); if (!c) return; if (c.ok) { onChanged(); go(`course/${c.id}/${place(r)}`); } else setMsg(`${r.name || "That course"} could not be opened: ${c.error === "not-found" ? "it is no longer on the map." : "the map service did not answer. Try again."}`); } catch { setMsg("That course could not be opened. Check the connection."); } finally { setOpen(""); } };
   const c = job?.counts, on = PICK.find((x) => x[0] === left)!, shown = rows.filter(on[2]).sort((a, b) => (b.plays || 0) - (a.plays || 0) || nearDone(b) - nearDone(a)), going = job?.status === "running" || job?.status === "stopped", nm = (job?.states || []).find((s: any) => s.id === st)?.name || "Wisconsin";
   return (
     <div data-testid="cda-imports">
