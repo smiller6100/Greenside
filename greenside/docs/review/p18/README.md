@@ -30,6 +30,8 @@ file without a release (Course Data Admin, Statewide Imports), and publishing st
 | **All** | 2,419 | 2,396 | 904 | 638 | 854 | 602 | 74 | **391 (16.3 %)** | 340 | 1,799 |
 
 At `4724b6d` it was 347 (14.5 %), before Phase 3's cards 122 (5.1 %). Published: 0. Compared by an administrator: 0. Checked on the ground: 0. "Read twice" is software and is not a person's verification.
+- **New batches:** 465 scorecards (Wisconsin 40, Michigan 173, Illinois 139, Minnesota 113), every one opened in the real app on this machine. **293 can be published together:** 219 with distances (17, 81, 71, 50) and 74 for scoring (3, 35, 18, 18); 172 wait for a person's answer.
+  With the 163 of Package 17 that makes 456. They are four files the owner has, 464 courses: one card names no course and is left out. The server was asked to take all four, and did.
 - 513 courses have the whole map and lack only the card; 235 of them are nine-hole courses. 211 have the card and lack the map. Those are the two shortest ways to 75 %.
 - The ceiling of the map alone is 904 of 2,396 (37.7 %). 75 % needs about 895 more whole maps: administrators with the tools below, or club staff at the course.
 - 173 partly mapped courses now say which holes are left; 112 lack one.
@@ -45,13 +47,13 @@ Tried on real clubs' cards and real maps whose holes were hidden from it: 123 co
 | Acceptance, 237 unseen courses, 4,014 holes | Right green | Right tee | Right way | Certain, and right | Whole course right | Seconds, median / longest |
 |---|---|---|---|---|---|---|
 | Greens and tees drawn, no hole lines: `4724b6d` | 89.0 % | 82.2 % | 76.5 % | 1,452 of 1,481 | 148 | 5.4 / 18.7 |
-| now | 90.7 % | 83.8 % | 77.7 % | @@C@@ | 156 | 7.3 / 26.9 |
+| now | 90.7 % | 83.8 % | 77.7 % | 1,481 of 1,515 | 156 | 7.3 / 26.9 |
 | The same, and half of the fairways not drawn (harder): `4724b6d` | 68.3 % | 63.2 % | 49.8 % | 152 of 152 | 64 | 9.0 / 20.4 |
-| now | 75.9 % | 70.0 % | 55.6 % | @@H@@ | 92 | 21.5 / 41.8 |
+| now | 75.9 % | 70.0 % | 55.6 % | 115 of 118 | 92 | 21.5 / 41.8 |
 | About six of ten hole lines drawn: `4724b6d` | 95.6 % | 87.3 % | 81.7 % | 1,006 of 1,008 | 203 | 4.6 / 7.9 |
 | now | 96.1 % | 88.3 % | 81.7 % | 1,030 of 1,032 | 209 | 6.4 / 14.8 |
 
-- The first acceptance run of the harder case called 17 wrong holes certain on four courses: a limit on what a hole far from any drawn fairway can cost also hid how badly the card fitted. It no longer counts towards being certain; placements are the same. The "certain" figures are the second run.
+- The first acceptance run of the harder case called 17 wrong holes certain on four courses: a limit on what a hole far from any drawn fairway can cost also hid how badly the card fitted. It no longer counts towards being certain; placements are the same. The "certain" figures above are the second run on that set (17 wrong became 3); the times are the first, the second shared the machine with other tests.
 - With hidden lines, 32 of the 34 holes that were certain and "wrong" are on five courses whose map numbers its holes otherwise than the card. There the software may be right and the map wrong.
 - Each change by itself, on the 123 courses (greens right, whole courses right, without lines / harder case): as it was 89.7 %, 82 / 72.3 %, 39. More places per green and more rounds kept, ways with two bends, and that limit: 93.1 %, 94 / 80.0 %, 57.
   Without the limit 93.3 %, 92 / 76.8 %, 44. Fewer places and rounds 92.9 %, 93 / 78.9 %, 55. Other weights: no better. An exact optimiser (OR-Tools CP-SAT) was worse after two minutes than the search after four seconds, and is not used.
@@ -67,11 +69,11 @@ Tried on real clubs' cards and real maps whose holes were hidden from it: 123 co
 | Lines without numbers | 7 | 4 |
 | Some holes numbered | 34 | 9 |
 
-- 25 courses came out whole: 396 holes, 230 of them certain, the typical course 2 questions (23 of 25 need four or fewer), measured within 2 to 8 yards a hole of the card on 23. Three need no question. 20 were placed in part, 9 have too few greens.
+- 25 courses came out whole: 396 holes, 230 of them certain, the typical course 3 questions (18 of 25 need four or fewer, seven need 5 to 17, three none), measured on average within 2 to 8 yards a hole of the card on 23 and 13 yards on two. 20 were placed in part, 9 have too few greens.
 - Six were looked at as drawings: short walks from green to tee, few crossings, nines that end near the start. They are proposals. **None is counted as completed**: an administrator has to look at each against the picture, and nobody has.
 - 36 more courses have a card and only an outline, 5 too little ground.
 
-**Marked by standing there.** On a phone the map workspace offers "I am standing on it" for a tee, a green or one set's tee. It takes the best of several GPS readings, refuses one coarser than 9 yards or taken elsewhere, and keeps how good it was with the point until somebody moves
+**Marked by standing there.** On a phone the map workspace offers "Mark here" for a tee, a green or one set's tee. It takes the best of several GPS readings, refuses one coarser than 9 yards or taken elsewhere, and keeps how good it was with the point until somebody moves
 it. A few marked greens settle their holes for Build Course. GS2 administrators only; a club's own staff would need the map workspace first, which today they do not have. Never tried on a real course.
 
 **Not done.** Reading a routing diagram by software: diagrams stay evidence a person looks at (copyright, `docs/COURSE_DATA_SOURCES.md`). Fewer false finds on the aerial photograph: about two places per green and ten per tee still come back, so a course with nothing on the map is

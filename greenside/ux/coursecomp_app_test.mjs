@@ -137,12 +137,12 @@ try {
   const pg = M.pg;
   PERF.overview = await timeTo(pg, `${base}/#/org`, ".cmd");
   ok(await pg.locator("text=/Planned/").count() === 0, "overview: no 'Planned' placeholder anywhere");
-  ok((await cmPlaces(pg)).join() === "overview,live,events,reports,management", "overview: P18 five places for a manager: no Course Setup, and Management without Staff " + await cmPlaces(pg));
+  ok((await cmPlaces(pg)).join() === "overview,live,events,course,reports,management", "overview: P18 six places for a manager: Course Setup for the day's course, and Management without Staff " + await cmPlaces(pg));
   ok(await pg.getByText(/Get started|Run a competition/).count() === 0, "overview: P13 no Get started section");
   await shot(pg, "overview_390_signature");
   await pg.locator(".cm-hamb").click(); await pg.waitForTimeout(300);
   const navTxt = (await pg.locator(".cm-drawer-panel .cm-nav").innerText()).replace(/\s+/g, " ");
-  ok(/^Overview Live Course Events Intelligence Management$/i.test(navTxt.trim()), "nav: each place once " + navTxt);
+  ok(/^Overview Live Course Events Course Setup Intelligence Management$/i.test(navTxt.trim()), "nav: each place once " + navTxt);
   await shot(pg, "nav_drawer_390_signature", false);
   await pg.keyboard.press("Escape"); await pg.waitForTimeout(250);
   if (await pg.locator(".cm-drawer-panel").isVisible().catch(() => false)) { await pg.mouse.click(380, 400); await pg.waitForTimeout(250); }

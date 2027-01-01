@@ -932,7 +932,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
         </div>)}
             {(msg || placeMsg) && <p className="mw-msg" role="status">{msg || placeMsg}{msg && <button type="button" className="cda-icon sm" onClick={() => setMsg("")} aria-label="Close the message"><X size={14} /></button>}</p>}
             {busy === "load" && <div className="mw-wait"><span className="spin sm" /> Opening the map…</div>}
-            {cur && surveying && onPhone && mapOn && !cand && <button className="mw-tool go mw-here" disabled={here || !!busy || !!stale} onClick={() => void markHere()} data-testid="mw-here"><LocateFixed size={16} /> {here ? "Finding you…" : "I am standing on it"}</button>}
+            {cur && surveying && onPhone && mapOn && !cand && <button className="mw-tool go mw-here" disabled={here || !!busy || !!stale} onClick={() => void markHere()} aria-label="Mark here, where I am standing" data-testid="mw-here"><LocateFixed size={16} /> {here ? "Finding you…" : "Mark here"}</button>}
             <div className="mw-foot">
               {scale && <div className="mw-scale" style={{ width: Math.round(scale.px) }} data-testid="mw-scale">{scale.yds} yds · {Math.round(scale.yds / M2Y)} m</div>}
               <div className="mw-attr" data-testid="mw-attr">{layer !== "grid" && (imgState === "ok" || imgState === "loading" || imgState === "slow") ? `${LAYERS[layer].attr} · ` : ""}Map data © OpenStreetMap contributors</div>
