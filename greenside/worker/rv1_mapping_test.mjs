@@ -38,7 +38,7 @@ for (const c of CARDED) { const osm = J(`worker/fixtures/osm/${c.slug}.json`), c
   LEG.push({ ...c, short: c.slug.replace("legend_", ""), osm, tees, holes: (m.holes || []).slice().sort((a, b) => a.ref - b.ref) }); }
 const G = (s) => LEG.find((x) => x.short === s);
 ok(LEG.every((g) => g.holes.length === 18 && g.holes.every((h, i) => h.ref === i + 1 && (h.tees || []).length > 0)), "setup: four courses, 18 numbered holes each, a tee box mapped on every hole");
-ok(ASSOC_ENGINE === 11, "the engine revision is 11: stored validation stamps made under the earlier rules are judged again");
+ok(ASSOC_ENGINE === 12, "the engine revision is 12: stored validation stamps made under the earlier rules are judged again");
 const inp = (hs) => hs.map((h) => { const m = measureHole(h); return { tee: h.tee, green: h.greenC, len: m.lineYds ?? m.straightYds, par: Number.isFinite(h.par) ? h.par : null, ref: null }; });
 const NINES = [[0, 9], [9, 18]];
 const nineOf = (g, [lo, hi]) => g.holes.filter((h) => h.ref > lo && h.ref <= hi);

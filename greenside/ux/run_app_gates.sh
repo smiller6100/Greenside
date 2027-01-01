@@ -130,6 +130,7 @@ ux/course_search_app_test.mjs
 ux/course_access_app_test.mjs
 ux/club_ops_app_test.mjs
 ux/map_shapes_app_test.mjs
+ux/hole_apart_app_test.mjs
 ux/course_builder_app_test.mjs
 ux/build_course_app_test.mjs
 ux/ctx9_app_test.mjs

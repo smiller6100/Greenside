@@ -50,7 +50,7 @@ const noBoxes = (hs) => hs.map((h) => { const c = { ...h }; delete c.tees; retur
 const part = (t, [lo, hi], sc = 1) => t.holes.slice(lo, hi).map((h, i) => ({ num: i + 1, par: h.par, si: h.si, yards: Math.round(h.yards * sc) }));
 const geoOf = (slug, seg) => GEOS.find((g) => g.slug === slug && g.seg[0] === seg[0] && g.seg[1] === seg[1]);
 ok(MAPS.length === 28 && MAPS.filter((m) => m.map.available).length === 26 && GEOS.length === 61 && CARDED.every((s) => geoOf(s, [0, 18]).holes.every((h) => (h.tees || []).length > 0 && h.q && Number.isFinite(h.par))), `setup: ${MAPS.length} fixtures, ${GEOS.length} complete mapped 18s and nines; the four carded courses have a tee box and a par tag on every hole`);
-ok(ASSOC_ENGINE === 11, `the engine revision is 11 (${ASSOC_ENGINE}): stored stamps made under the earlier rules are judged again`);
+ok(ASSOC_ENGINE === 12, `the engine revision is 12 (${ASSOC_ENGINE}): stored stamps made under the earlier rules are judged again`);
 
 // ------------------------------------------------------------------------------------------ A. the measurement
 console.log("A. the whole fixture corpus: what is shown");

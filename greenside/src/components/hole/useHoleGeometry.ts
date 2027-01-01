@@ -8,7 +8,7 @@ import { noteDiag, forgetDiag } from "../../lib/diag"; // P16
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CardHole } from "./types";
 import { mapScope } from "../../lib/teeAssoc";
-import { assocReport, holesToHold, selectedTeeRows, adminPublished, ASSOC_ENGINE } from "../../lib/holeAssoc"; // P12 §2
+import { assocReport, holesToHold, selectedTeeRows, adminPublished, GUIDANCE_KEPT_SINCE } from "../../lib/holeAssoc"; // P12 §2
 import { pinOwner, readPins, writePins } from "../../lib/pinStore"; // P12R3 — own pins are per account
 import { authHeaders } from "../../lib/account"; // P12R §3 — the test course's map is for eligible accounts only
 import { withholdShapes } from "../../lib/holeShapes";
@@ -137,7 +137,7 @@ export function useHoleGeometry(opts: {
     // WCA — a kept copy is shown only if the server allowed its guidance under the CURRENT rules (guidanceEngine): a copy
     // saved when a merely "not rejected" map was still shown is not flashed, and not used offline, until the server
     // has judged the course again.
-    const readOk = () => { const m: any = readCachedHoleMap(lat, lng, n, scope, ident); return m && m.guidance !== "withheld" && (trusted(m) || m.guidanceEngine === ASSOC_ENGINE) && fitsCard(m) ? m : null; };
+    const readOk = () => { const m: any = readCachedHoleMap(lat, lng, n, scope, ident); return m && m.guidance !== "withheld" && (trusted(m) || Number(m.guidanceEngine) >= GUIDANCE_KEPT_SINCE) && fitsCard(m) ? m : null; };
     const early: any = nonce === 0 ? readOk() : null;
     setHoleMap(early && early.available ? { ...early, offline: false, cached: true } : null);
     // The server echoes the identity it accepted (map.cid); a map it served under the name scope is cached there.

@@ -710,6 +710,9 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
           )}
           {view && <span className={`cda-chip ${view.saved?.verified ? "ok" : view.saved ? "" : "warn"}`} data-testid="mw-state" data-version={view.saved?.version ?? undefined}>{view.saved ? (view.saved.verified ? "Verified" : "Not verified") : "No map yet"}</span>}
           {rep && rep.status !== "unknown" && <span className={`cda-chip ${rep.status === "ok" ? "ok" : rep.status === "mismatch" ? "bad" : "warn"}`} data-testid="mw-assoc">{rep.status === "ok" ? "Matches the scorecard" : rep.status === "mismatch" ? "Does not match the scorecard" : "Check against the scorecard"}</span>}
+          {/* what golfers get of the published map while it, or a draft of it, is worked on */}
+          {!layout && view?.saved && !view.saved.verified && view.integrity && view.integrity.validated !== true && view.integrity.status !== "mismatch" && <span className="cda-chip bad" data-testid="mw-golfers" data-shown="0">Not shown to golfers</span>}
+          {!layout && view?.saved && !view.saved.verified && view.integrity?.validated === true && <span className="cda-chip ok" data-testid="mw-golfers" data-shown="1">{(view.integrity.hold || []).length ? `Golfers see it, except ${holeList((view.integrity.hold || []).map(Number))}` : "Golfers see it"}</span>}
           {dirty > 0 && <span className={`cda-chip mw-draft ${draftInfo.state === "error" ? "bad" : ""}`} data-testid="mw-draft" data-dirty={dirty} data-state={draftInfo.state} data-fit={draftFit()}>{draftInfo.state === "saved" ? `Draft saved${draftInfo.at ? ` ${whenTxt(draftInfo.at)}` : ""}` : draftInfo.state === "error" ? "Draft not saved" : "Saving draft…"}</span>}
           {dirty > 0 && blind[hi] && <span className="cda-chip warn" data-testid="mw-noref">Placed without imagery</span>}
         </div>
