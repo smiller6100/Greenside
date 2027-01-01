@@ -7631,7 +7631,7 @@ html { overscroll-behavior-y:contain; } /* no browser reload under the app's own
 @media (max-width: 360px) { .cmc .cm-panel { padding: 12px 8px; } .sce-rate thead th { font-size: 11px; padding: 4px 0; letter-spacing: -0.02em; } }
 /* [P18-M3] Course Management's six places: the switch inside a place is as wide as it needs on a wide screen; a second section of a place says where Back goes. */
 @media (min-width: 900px) { .cm-content > .cc-wrap-q { max-width: 620px; } }
-.lc-scr { text-decoration:none; } @media (max-width:719px), (max-height:499px) { .lc-w { display:none; } }
+.lc-scr { text-decoration:none; min-width:44px; justify-content:center; } @media (max-width:719px), (max-height:499px) { .lc-w { display:none; } }
 .cm-up { margin-bottom: 12px; min-height: 44px; }
 .cm-panel h3 .cmd-link.r { margin-left: auto; }
 

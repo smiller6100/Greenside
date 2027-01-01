@@ -902,7 +902,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
             )}
             {view && imgState !== "ok" && imgState !== "noloc" && <div className="mw-imgnote" data-testid="mw-imgnote" data-state={imgState}>{imgState === "loading" || imgState === "slow" ? <><span className="spin xs" /> Loading {LAYER_NAME[layer].toLowerCase()}…</> : imgState === "grid" ? `Plain grid${scale ? `: squares are ${scale.yds} yds` : ""}` : `${LAYER_NAME[layer]} unavailable: plain grid${scale ? `, squares are ${scale.yds} yds` : ""}`}</div>}
             {view && imgState === "noloc" && <div className="mw-empty" data-testid="mw-empty-noloc">No location: nothing can be shown here yet. Use "Find by name" or type the coordinates above.</div>}
-            {view && mapOn && !cand && cur && holePts(cur).length === 0 && <div className="mw-empty sm" data-testid="mw-empty-hole">Hole {cur.ref} has nothing mapped yet. {tool === "tee" ? "Tap the map where its tee is." : "Choose Tee, then tap the map."}</div>}
+            {view && mapOn && !cand && cur && holePts(cur).length === 0 && <div className="mw-empty sm" data-testid="mw-empty-hole">Hole {cur.ref} has nothing mapped yet. {tool === "tee" ? "Tap the map where its tee is." : tool === "greenC" ? "Tap the map where its green is." : "Choose Tee, then tap the map."}</div>}
             {view && mapOn && !cand && !cur && holes.length === 0 && busy !== "load" && <div className="mw-empty sm" data-testid="mw-empty-course">{view.liveState === "none" ? "OpenStreetMap has no holes drawn here. Tap a hole number and draw it." : "No holes are mapped here yet. Tap a hole number above to start."}</div>}
             {tape.length > 0 && (
               <div className="mw-tapeout" data-testid="mw-tape">
