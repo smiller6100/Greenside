@@ -137,6 +137,9 @@ Once each on the candidate: 290 server suites, 172 checks of the running app, ac
 the button for marking by GPS covered the map where a person taps; with wide letters the course today was cut and pushed the page past 320 px; a button in Live Course was 2 px too narrow. One was older: the Stats page jumped 26 px when the saved index was refreshed with a shorter date, which 1 January brought out; its row now keeps its height. The others
 were checks that still expected the old menu or did not know the new route, and now do. The accessibility check opened three Course Management places and now opens five; the first look at Live Course found a button whose spoken name did not match, corrected. Everything that failed was run again alone and passed. The first run on GitHub (`0147d99`) then failed on that Stats row, whose cause was first taken for another, on a check that needed a file only the server suites make, and on a test that looked for the menu while the page was changing; all three are corrected.
 
+**18A, release version `1b2814c`:** 18,134 server checks in 295 suites with every processor core busy, 172 app checks, both audits, data engine 10 of 10, GitHub green. Its first run on GitHub (`0779d45`) failed on two checks that depended on how fast the machine is; they and four
+others like them were corrected in the checks alone: the app's code is that of `0779d45`. **M6 is not in it:** it stands after it on the branch, 174 app checks and both audits green.
+
 ## The owner decides
 
 1. **Deployment** of this candidate. `4724b6d` should not be deployed: it would make the prepared data public.
