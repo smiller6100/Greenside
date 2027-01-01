@@ -13,11 +13,12 @@ const ring = (poly: number[][]): [number, number][] => {
   return r;
 };
 
-export default function CourseMapGL({ center, greens, groups, holes }: {
+export default function CourseMapGL({ center, greens, groups, holes, focus }: {
   center: { lat: number; lng: number };
   greens: Green[];
   groups: GroupDot[];
   holes?: any[];
+  focus?: { lat: number; lng: number; key?: string } | null;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -88,6 +89,7 @@ export default function CourseMapGL({ center, greens, groups, holes }: {
           const el = document.createElement("div");
           el.className = "cm-gl-green";
           el.textContent = g.num ? String(g.num) : "";
+          el.setAttribute("role", "img"); el.setAttribute("aria-label", g.num ? `Green ${g.num}` : "Green");
           greenMarks.current.push(new maplibregl.Marker({ element: el }).setLngLat([g.lng, g.lat]).addTo(map));
         });
         if (!framed.current && greens.length >= 2) {
@@ -122,12 +124,19 @@ export default function CourseMapGL({ center, greens, groups, holes }: {
         entry.el.style.background = d.color;
         entry.el.style.opacity = d.fresh ? "1" : "0.55";
         entry.el.textContent = d.hole ? String(d.hole) : d.label;
+        entry.el.setAttribute("role", "img"); entry.el.setAttribute("aria-label", d.hole ? `${d.label}, hole ${d.hole}` : d.label);
       });
       for (const [k, v] of groupMarks.current) if (!seen.has(k)) { v.mk.remove(); groupMarks.current.delete(k); }
       } catch (e) { console.warn("[coursemap] dots", e); }
     };
     if (map.loaded()) sync(); else map.once("load", sync);
   }, [groups]);
+
+  // Center-on-group: fly to a selected group's fix (staff action in Live Course).
+  useEffect(() => {
+    const map = mapRef.current; if (!map || !focus || !isFinite(focus.lat) || !isFinite(focus.lng)) return;
+    try { map.flyTo({ center: [focus.lng, focus.lat], zoom: Math.max(map.getZoom(), 17), duration: 700 }); } catch { /* */ }
+  }, [focus]);
 
   return <div ref={wrapRef} className="cm-gl" />;
 }

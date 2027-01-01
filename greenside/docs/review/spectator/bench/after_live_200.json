@@ -1,0 +1,281 @@
+{
+  "config": {
+    "mode": "live",
+    "bundle": "worker_bundle.mjs",
+    "spectators": 200,
+    "signed": 0.5,
+    "link_viewers": 10,
+    "poll_ms": 15000,
+    "sustained_holes": 6,
+    "pace_ms": 1500,
+    "idle_ms": 20000
+  },
+  "phase_ms": {
+    "join": 2451,
+    "sustained": 37470,
+    "burst": 7111,
+    "paced": 27780,
+    "idle": 20011,
+    "storm": 2024,
+    "wake": 4677
+  },
+  "ack": {
+    "sustained": {
+      "n": 864,
+      "p50": 11,
+      "p95": 99,
+      "p99": 185,
+      "max": 234
+    },
+    "burst": {
+      "n": 1718,
+      "p50": 460,
+      "p95": 771,
+      "p99": 921,
+      "max": 1049
+    }
+  },
+  "freshness": {
+    "sustained": {
+      "n": 172800,
+      "p50": 1128,
+      "p95": 1966,
+      "p99": 2104,
+      "max": 2303
+    },
+    "burst": {
+      "n": 343599,
+      "p50": 6741,
+      "p95": 9770,
+      "p99": 10073,
+      "max": 10275
+    },
+    "paced": {
+      "n": 1993,
+      "p50": 42,
+      "p95": 444,
+      "p99": 597,
+      "max": 604
+    }
+  },
+  "paced_wire": {
+    "bytes_per_spectator": 119959,
+    "frames": 2100
+  },
+  "ack_paced": {
+    "n": 10,
+    "p50": 27,
+    "p95": 35,
+    "p99": 35,
+    "max": 35
+  },
+  "do_requests": {
+    "join": 951,
+    "sustained": 0,
+    "burst": 0,
+    "paced": 0,
+    "idle": 0,
+    "storm": 400,
+    "wake": 4
+  },
+  "do_requests_by_path": {
+    "join": {
+      "RATE_LIMIT /hit": 313,
+      "GOLF_ROUND /": 103,
+      "USER_PROFILE /auth": 100,
+      "ORG /meta": 100,
+      "GOLF_ROUND /tour/view": 102,
+      "GOLF_ROUND /spect/connect": 210,
+      "RATE_LIMIT /peek": 11,
+      "ORG /tour-spec-get": 11,
+      "GOLF_ROUND /tour/x/spectate": 1
+    },
+    "sustained": {},
+    "burst": {},
+    "paced": {},
+    "idle": {},
+    "storm": {
+      "RATE_LIMIT /hit": 200,
+      "GOLF_ROUND /spect/connect": 200
+    },
+    "wake": {
+      "GOLF_ROUND /api/round/A6SR": 1,
+      "USER_PROFILE /auth": 1,
+      "ORG /meta": 1,
+      "GOLF_ROUND /tour/x/round-names": 1
+    }
+  },
+  "http": {
+    "join": {
+      "event-view": 200,
+      "event-connect": 200,
+      "watch-view": 10,
+      "watch-connect": 10
+    },
+    "storm": {
+      "event-connect": 200
+    }
+  },
+  "spectator_bytes": {
+    "spect": 328866030,
+    "frames": 6710,
+    "snaps": 400,
+    "deltas": 6000
+  },
+  "hub": {
+    "join": {
+      "flushes": 2,
+      "projections": 3,
+      "projMs": 8,
+      "snaps": 210,
+      "deltas": 0,
+      "bytes": 20955750,
+      "byes": 0,
+      "skipped": 200,
+      "adopted": 0,
+      "bumps": 0,
+      "inbound": 0
+    },
+    "sustained": {
+      "flushes": 18,
+      "projections": 36,
+      "projMs": 182,
+      "snaps": 180,
+      "deltas": 3600,
+      "bytes": 225552750,
+      "byes": 0,
+      "skipped": 0,
+      "adopted": 0,
+      "bumps": 0,
+      "inbound": 0
+    },
+    "burst": {
+      "flushes": 1,
+      "projections": 2,
+      "projMs": 9,
+      "snaps": 10,
+      "deltas": 200,
+      "bytes": 14350270,
+      "byes": 0,
+      "skipped": 0,
+      "adopted": 0,
+      "bumps": 0,
+      "inbound": 0
+    },
+    "paced": {
+      "flushes": 10,
+      "projections": 20,
+      "projMs": 155,
+      "snaps": 10,
+      "deltas": 2090,
+      "bytes": 25191390,
+      "byes": 0,
+      "skipped": 0,
+      "adopted": 0,
+      "bumps": 0,
+      "inbound": 0
+    },
+    "idle": {
+      "flushes": 0,
+      "projections": 0,
+      "projMs": 0,
+      "snaps": 0,
+      "deltas": 0,
+      "bytes": 0,
+      "byes": 0,
+      "skipped": 0,
+      "adopted": 0,
+      "bumps": 0,
+      "inbound": 0
+    },
+    "storm": {
+      "flushes": 1,
+      "projections": 2,
+      "projMs": 10,
+      "snaps": 200,
+      "deltas": 0,
+      "bytes": 20949000,
+      "byes": 0,
+      "skipped": 10,
+      "adopted": 1,
+      "bumps": 0,
+      "inbound": 0
+    },
+    "wakeNote": {
+      "resent_after_wake_without_change": 0,
+      "ack_ms": 34,
+      "sockets_updated": 200
+    },
+    "wake": {
+      "flushes": 3,
+      "projections": 6,
+      "projMs": 42,
+      "snaps": 0,
+      "deltas": 210,
+      "bytes": 1002470,
+      "byes": 0,
+      "skipped": 420,
+      "adopted": 2,
+      "bumps": 0,
+      "inbound": 0
+    }
+  },
+  "storage": {
+    "join": {
+      "getKeys": 315,
+      "putKeys": 0,
+      "deleteKeys": 0,
+      "listRows": 0,
+      "alarmSets": 0
+    },
+    "sustained": {
+      "getKeys": 6933,
+      "putKeys": 3032,
+      "deleteKeys": 0,
+      "listRows": 1,
+      "alarmSets": 1
+    },
+    "burst": {
+      "getKeys": 13745,
+      "putKeys": 6021,
+      "deleteKeys": 1582,
+      "listRows": 0,
+      "alarmSets": 0
+    },
+    "paced": {
+      "getKeys": 92,
+      "putKeys": 42,
+      "deleteKeys": 10,
+      "listRows": 0,
+      "alarmSets": 1
+    },
+    "idle": {
+      "getKeys": 2,
+      "putKeys": 0,
+      "deleteKeys": 0,
+      "listRows": 128,
+      "alarmSets": 0
+    },
+    "storm": {
+      "getKeys": 201,
+      "putKeys": 0,
+      "deleteKeys": 0,
+      "listRows": 0,
+      "alarmSets": 0
+    },
+    "wake": {
+      "getKeys": 13,
+      "putKeys": 3,
+      "deleteKeys": 1,
+      "listRows": 1001,
+      "alarmSets": 1
+    }
+  },
+  "reconnect": {
+    "n": 200,
+    "p50": 1742,
+    "p95": 1993,
+    "p99": 2009,
+    "max": 2013
+  }
+}

@@ -1,0 +1,110 @@
+diff --git a/greenside/run_all_tests.sh b/greenside/run_all_tests.sh
+index 5c6e6ba..af14dd4 100755
+--- a/greenside/run_all_tests.sh
++++ b/greenside/run_all_tests.sh
+@@ -354,6 +354,7 @@ run "CUP9 private tournament child rounds (intel)" "node" worker/cup9_intel_test
+ run "CUP9 intel association evidence set (precision/recall)" "node" worker/cup9_intel_eval_test.mjs
+ run "PAR9 scorecard trust (pure)" "node" worker/par9_scorecard_test.mjs
+ run "PAR9 scorecard-first routes (worker+DOs)" "node" worker/par9_routes_test.mjs
++run "Privacy rollback patch: card route serves no rounds" "node" worker/rollback_privacy_test.mjs
+ # RUNNER:SUITES-END
+ 
+ echo ""
+diff --git a/greenside/worker/UserProfile.ts b/greenside/worker/UserProfile.ts
+index b6c748c..6fde211 100644
+--- a/greenside/worker/UserProfile.ts
++++ b/greenside/worker/UserProfile.ts
+@@ -50,16 +50,8 @@ export class UserProfile implements DurableObject {
+       return Response.json({ ok: true });
+     }
+ 
+-    // Friend card: name + recent round summaries. Readable by anyone holding the account id (a
+-    // random capability shared only as a friend code); no secret required. The Worker only forwards
+-    // this for an account id the caller has added as a friend.
+-    if (path.endsWith("/card")) {
+-      const name = (await this.ctx.storage.get<string>("name")) || "";
+-      const map = await this.ctx.storage.list<any>({ prefix: "round:" });
+-      const rounds: any[] = []; for (const [, v] of map) rounds.push(v);
+-      rounds.sort((a, b) => (b.endedAt || b.savedAt || 0) - (a.endedAt || a.savedAt || 0));
+-      return Response.json({ ok: true, name, rounds: rounds.slice(0, 10) });
+-    }
++    // PRIVACY ROLLBACK PATCH — the unauthenticated "/card" read (name + the ten latest round snapshots for anyone
++    // holding the account id) is removed. Nothing in this object returns rounds without the account's secret.
+ 
+     // Minimal identity: just the golf display name. Used by the player-picker username lookup so it never
+     // has to read the full card (rounds/history) merely to show a name.
+@@ -352,6 +344,11 @@ export class UserProfile implements DurableObject {
+         if (!list.some((f) => f.id === b.add.id)) { list.push({ id: String(b.add.id), name: String(b.add.name || "").slice(0, 40), added: Date.now() }); await this.ctx.storage.put("friends", list); }
+       } else if (b.removeId) {
+         const next = list.filter((f) => f.id !== b.removeId); await this.ctx.storage.put("friends", next);
++        // PRIVACY ROLLBACK PATCH — the newer build keeps an accepted friendship under "fr2:<id>" (and requests under
++        // "frq:*") and shares only while BOTH accounts hold it. Removing someone here must end that too, so a golfer
++        // removed while this build is live cannot see anything again after the newer build returns.
++        const rid = String(b.removeId);
++        if (/^[A-Za-z0-9_-]{4,80}$/.test(rid)) await this.ctx.storage.delete(["fr2:" + rid, "frq:in:" + rid, "frq:out:" + rid]);
+       }
+       return Response.json({ ok: true, friends: (await this.ctx.storage.get<any[]>("friends")) || [] });
+     }
+diff --git a/greenside/worker/index.ts b/greenside/worker/index.ts
+index 1f9ad78..b450fd5 100644
+--- a/greenside/worker/index.ts
++++ b/greenside/worker/index.ts
+@@ -2756,8 +2756,12 @@ export default {
+     const fcm = path.match(/^\/api\/account\/card\/([A-Za-z0-9_]+)$/);
+     if (fcm && request.method === "GET") {
+       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+-      const r = await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(fcm[1])).fetch("https://do/card");
+-      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
++      // PRIVACY ROLLBACK PATCH (19749e4 + closure) — this route used to return the account's ten latest round
++      // snapshots to ANY signed-in golfer holding the id. This build has no consent model for friends, so it serves
++      // NO rounds to anyone. The reply keeps its shape ({ ok, name, rounds }) so this build's Friends screen still adds
++      // a golfer by code; the name comes from the minimal identity lookup (the same one /api/account/find uses).
++      const idn: any = await (await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(fcm[1])).fetch("https://do/ident")).json().catch(() => null);
++      return Response.json({ ok: true, name: idn && typeof idn.name === "string" ? idn.name.slice(0, 40) : "", rounds: [] }, { headers: { "cache-control": "no-store" } });
+     }
+ 
+     // Add a registered golfer by EXACT username (the player picker). Deliberately not a fuzzy directory
+diff --git a/greenside/worker/rollback_privacy_test.mjs b/greenside/worker/rollback_privacy_test.mjs
+new file mode 100644
+index 0000000..42fe185
+--- /dev/null
++++ b/greenside/worker/rollback_privacy_test.mjs
+@@ -0,0 +1,38 @@
++// PRIVACY ROLLBACK PATCH (19749e4 + closure) — this build must never serve another account's rounds.
++//   A. GET /api/account/card/<id> returns a name and NO rounds, to a stranger and to a listed "friend" alike
++//   B. signed out is refused; the account object no longer answers /card without the secret
++//   C. adding a golfer by code still works (the Friends screen reads the name from the same reply)
++//   D. removing a golfer still works (it also clears the newer build's fr2:/frq: rows: proven against storage written
++//      by the newer build in that build's worker/privx_recovery_test.mjs)
++// Build + run from greenside/:
++//   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node worker/rollback_privacy_test.mjs
++import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
++let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
++console.log("Privacy rollback patch: the card route serves no rounds");
++const DO = (c) => ({ className: c, useSQLite: true });
++const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" }, outboundService: () => new Response("no network", { status: 599 }),
++  durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
++await mf.ready;
++let ipn = 0;
++const J = async (r) => { const t = await r.text(); try { return { s: r.status, _text: t, ...JSON.parse(t) }; } catch { return { s: r.status, _text: t }; } };
++const rq = (m) => (p, a, b) => mf.dispatchFetch("http://localhost" + p, { method: m, headers: { ...(a ? { "x-account-id": a.id, "x-account-secret": a.secret } : {}), "content-type": "application/json", "cf-connecting-ip": `198.51.100.${(++ipn) % 250 + 1}` }, ...(b && m !== "GET" ? { body: JSON.stringify(b) } : {}) }).then(J);
++const get = rq("GET"), post = rq("POST"), put = rq("PUT");
++const mk = async (name) => { const d = await post("/api/account/create", null, { name }); return { id: d.accountId, secret: d.secret }; };
++const ANA = await mk("Ana Ruiz"), EVE = await mk("Eve Stone");
++const holes = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1 }));
++ok((await put("/api/account/round", ANA, { code: "RBPV1", me: "p1", savedAt: 1e12, endedAt: 1e12, courseName: "Zqx Links", course: holes, players: [{ id: "p1", name: "A" }, { id: "p2", name: "Secretpartner" }], scores: { p1: Object.fromEntries(holes.map((h) => [h.num, 5])) } })).ok === true, "setup: Ana has a round");
++const leaks = (r) => /RBPV1|Zqx Links|Secretpartner|"scores"/.test(r._text);
++{ const c = await get(`/api/account/card/${ANA.id}`, EVE);
++  ok(c.s === 200 && c.ok === true && c.name === "Ana Ruiz" && Array.isArray(c.rounds) && c.rounds.length === 0 && !leaks(c), `A: a stranger holding Ana's id gets her name and no rounds (${c._text})`);
++  await post("/api/account/friends", EVE, { add: { id: ANA.id, name: c.name } });
++  const c2 = await get(`/api/account/card/${ANA.id}`, EVE); ok(c2.rounds.length === 0 && !leaks(c2), "A: listing Ana as a friend opens nothing");
++  ok((await get("/api/account/me", EVE)).friends.some((f) => f.id === ANA.id && f.name === "Ana Ruiz"), "C: adding a golfer by code still works"); }
++{ const anon = await get(`/api/account/card/${ANA.id}`, null); ok(anon.s === 401, `B: signed out is refused (${anon.s})`);
++  const ns = await mf.getDurableObjectNamespace("USER_PROFILE"); const r = await ns.get(ns.idFromName(ANA.id)).fetch("https://do/card"); const t = await r.text();
++  ok(r.status === 401 && !leaks({ _text: t }), `B: the account object does not answer /card without the secret (${r.status})`);
++  ok((await get("/api/account/me", ANA)).rounds.length === 1, "control: Ana still reads her own round");
++  const rm = await post("/api/account/friends", EVE, { removeId: ANA.id }); ok(rm.ok === true && !rm.friends.some((f) => f.id === ANA.id), "D: removing a golfer still works");
++}
++await mf.dispose();
++console.log(`${PASS} passed, ${FAIL} failed`);
++process.exit(FAIL ? 1 : 0);

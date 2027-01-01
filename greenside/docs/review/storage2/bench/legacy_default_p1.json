@@ -1,0 +1,352 @@
+{
+  "config": {
+    "spectators_delta": 40,
+    "spectators_legacy": 0,
+    "scorers_delta": true,
+    "sustained_ops": 432,
+    "pace_ms": 1500,
+    "burst_ops": 2160
+  },
+  "sustained": {
+    "ms": 19457,
+    "ops_per_s": 22,
+    "ack": {
+      "n": 432,
+      "p50": 7,
+      "p95": 36,
+      "p99": 168,
+      "max": 191
+    },
+    "board": {
+      "n": 166,
+      "p50": 14,
+      "p95": 37,
+      "p99": 73,
+      "max": 96
+    }
+  },
+  "burst": {
+    "ms": 10604,
+    "ops_per_s": 204,
+    "ack": {
+      "n": 2160,
+      "p50": 621,
+      "p95": 965,
+      "p99": 1088,
+      "max": 1164
+    },
+    "board": {
+      "n": 14,
+      "p50": 771,
+      "p95": 1027,
+      "p99": 1027,
+      "max": 1027
+    }
+  },
+  "storm": {
+    "sockets": 76,
+    "snapshot": {
+      "n": 76,
+      "p50": 194,
+      "p95": 282,
+      "p99": 289,
+      "max": 289
+    },
+    "ack": {
+      "n": 36,
+      "p50": 229,
+      "p95": 266,
+      "p99": 266,
+      "max": 266
+    },
+    "board": {
+      "n": 8,
+      "p50": 45,
+      "p95": 173,
+      "p99": 173,
+      "max": 173
+    },
+    "bytes_delta_viewers": 3688640,
+    "bytes_legacy_viewers": 0
+  },
+  "spectator_update": {
+    "sustained": {
+      "all": {
+        "n": 17280,
+        "p50": 9,
+        "p95": 51,
+        "p99": 153,
+        "max": 187
+      },
+      "delta": {
+        "n": 17280,
+        "p50": 9,
+        "p95": 51,
+        "p99": 153,
+        "max": 187
+      },
+      "legacy": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    "burst": {
+      "all": {
+        "n": 86400,
+        "p50": 716,
+        "p95": 1099,
+        "p99": 1260,
+        "max": 1299
+      },
+      "delta": {
+        "n": 86400,
+        "p50": 716,
+        "p95": 1099,
+        "p99": 1260,
+        "max": 1299
+      },
+      "legacy": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    "storm": {
+      "all": {
+        "n": 1440,
+        "p50": 220,
+        "p95": 249,
+        "p99": 262,
+        "max": 264
+      },
+      "delta": {
+        "n": 1440,
+        "p50": 220,
+        "p95": 249,
+        "p99": 262,
+        "max": 264
+      },
+      "legacy": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    }
+  },
+  "bytes": {
+    "total_to_all_sockets": 34290602,
+    "per_op_all_sockets": 13038,
+    "per_delta_viewer": 448650,
+    "per_legacy_viewer": 0,
+    "per_scorer": 454017,
+    "per_op_per_delta_viewer": 171,
+    "per_op_per_legacy_viewer": 0,
+    "frames_per_delta_viewer": 509,
+    "frames_per_legacy_viewer": 0
+  },
+  "storage": {
+    "bundle": "worker_bundle.mjs",
+    "round_state_kb": 84.8,
+    "applied_ops_kb": 136,
+    "stored_kb_by_kind": {
+      "adminToken": 0,
+      "appliedOps": 136,
+      "cmv:": 206.3,
+      "prog:": 28.6,
+      "sk:": 1.2,
+      "state": 84.8,
+      "tour": 58
+    },
+    "per_op": {
+      "sustained": {
+        "gets_per_op": 7.38,
+        "get_keys_per_op": 7.38,
+        "puts_per_op": 1.5,
+        "put_keys_per_op": 3.5,
+        "deletes_per_op": 0,
+        "delete_keys_per_op": 0,
+        "list_rows_per_op": 0,
+        "bytes_written_per_op": null,
+        "bytes_read_per_op": null,
+        "journal_appends": 0,
+        "checkpoints": 0,
+        "alarm_sets": 0,
+        "written_by_kind": null
+      },
+      "burst": {
+        "gets_per_op": 7.01,
+        "get_keys_per_op": 7.01,
+        "puts_per_op": 1.5,
+        "put_keys_per_op": 3.5,
+        "deletes_per_op": 0,
+        "delete_keys_per_op": 0,
+        "list_rows_per_op": 0,
+        "bytes_written_per_op": null,
+        "bytes_read_per_op": null,
+        "journal_appends": 0,
+        "checkpoints": 0,
+        "alarm_sets": 0,
+        "written_by_kind": null
+      },
+      "storm": {
+        "gets_per_op": 9.22,
+        "get_keys_per_op": 9.22,
+        "puts_per_op": 1,
+        "put_keys_per_op": 3,
+        "deletes_per_op": 1,
+        "delete_keys_per_op": 1,
+        "list_rows_per_op": 0,
+        "bytes_written_per_op": null,
+        "bytes_read_per_op": null,
+        "journal_appends": 0,
+        "checkpoints": 0,
+        "alarm_sets": 0,
+        "written_by_kind": null
+      }
+    },
+    "raw_by_phase": {
+      "setup": {
+        "getCalls": 889,
+        "getKeys": 889,
+        "putCalls": 480,
+        "putKeys": 480,
+        "deleteCalls": 0,
+        "deleteKeys": 0,
+        "listCalls": 3,
+        "listRows": 0,
+        "bytesWritten": 0,
+        "bytesRead": 0,
+        "journalAppends": 0,
+        "checkpoints": 0,
+        "alarmSets": 0,
+        "ledgerEvictions": 0,
+        "ledgerMirrors": 0,
+        "folds": 0,
+        "staleRefused": 0,
+        "writtenByKind": {}
+      },
+      "sustained": {
+        "getCalls": 3190,
+        "getKeys": 3190,
+        "putCalls": 648,
+        "putKeys": 1512,
+        "deleteCalls": 0,
+        "deleteKeys": 0,
+        "listCalls": 0,
+        "listRows": 0,
+        "bytesWritten": 0,
+        "bytesRead": 0,
+        "journalAppends": 0,
+        "checkpoints": 0,
+        "alarmSets": 0,
+        "ledgerEvictions": 0,
+        "ledgerMirrors": 0,
+        "folds": 0,
+        "staleRefused": 0,
+        "writtenByKind": {}
+      },
+      "burst": {
+        "getCalls": 15134,
+        "getKeys": 15134,
+        "putCalls": 3240,
+        "putKeys": 7560,
+        "deleteCalls": 0,
+        "deleteKeys": 0,
+        "listCalls": 0,
+        "listRows": 0,
+        "bytesWritten": 0,
+        "bytesRead": 0,
+        "journalAppends": 0,
+        "checkpoints": 0,
+        "alarmSets": 0,
+        "ledgerEvictions": 0,
+        "ledgerMirrors": 0,
+        "folds": 0,
+        "staleRefused": 0,
+        "writtenByKind": {}
+      },
+      "storm": {
+        "getCalls": 332,
+        "getKeys": 332,
+        "putCalls": 36,
+        "putKeys": 108,
+        "deleteCalls": 36,
+        "deleteKeys": 36,
+        "listCalls": 0,
+        "listRows": 0,
+        "bytesWritten": 0,
+        "bytesRead": 0,
+        "journalAppends": 0,
+        "checkpoints": 0,
+        "alarmSets": 0,
+        "ledgerEvictions": 0,
+        "ledgerMirrors": 0,
+        "folds": 0,
+        "staleRefused": 0,
+        "writtenByKind": {}
+      },
+      "gap": {
+        "getCalls": 20,
+        "getKeys": 20,
+        "putCalls": 2,
+        "putKeys": 6,
+        "deleteCalls": 0,
+        "deleteKeys": 0,
+        "listCalls": 0,
+        "listRows": 0,
+        "bytesWritten": 0,
+        "bytesRead": 0,
+        "journalAppends": 0,
+        "checkpoints": 0,
+        "alarmSets": 0,
+        "ledgerEvictions": 0,
+        "ledgerMirrors": 0,
+        "folds": 0,
+        "staleRefused": 0,
+        "writtenByKind": {}
+      }
+    }
+  },
+  "network": {
+    "inbound_by_phase": {
+      "setup": {
+        "msgs": 36,
+        "bytes": 3348
+      },
+      "sustained": {
+        "msgs": 432,
+        "bytes": 60587
+      },
+      "burst": {
+        "msgs": 2160,
+        "bytes": 302958
+      },
+      "storm": {
+        "msgs": 72,
+        "bytes": 8395
+      },
+      "gap": {
+        "msgs": 2,
+        "bytes": 279
+      }
+    },
+    "http_requests_by_phase": {
+      "setup": 187,
+      "sustained": 166,
+      "burst": 14,
+      "storm": 44,
+      "gap": 6,
+      "end": 1
+    },
+    "inbound_bytes_per_op": 140,
+    "outbound_bytes_per_op_all_sockets": 13038
+  },
+  "resyncs": 1
+}

@@ -1,0 +1,95 @@
+name: Regression (no deploy)
+
+# STATS-CI — full regression on every push to a claude/** review branch, and on demand: the release gate (gate.yml:
+# the suite in parallel shards, the running-app gates in parallel shards, the accessibility audit and the premium
+# audit, all at the same time), then one result job.
+# This workflow NEVER deploys: it has no Cloudflare secret, no wrangler step, and read-only repository permissions.
+# The only deploy path remains deploy.yml on stage-a-live-course (owner-authorized pushes only).
+on:
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+    inputs:
+      runner_selftest:
+        description: "Also run the CI self-test job (proves a timeout and a failing suite turn the runner red on this runner)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One run per branch at a time, and only the newest push matters: a newer push to the same review branch cancels the
+# run in progress (2026-12-24, docs/PROCESS_EFFICIENCY.md). The earlier rule kept a superseded run alive so that it
+# produced a complete log; with the suite split over parallel shards a full run is a few minutes, so the newest commit
+# gets its complete log sooner than the superseded one would have. Deploys are never cancelled (deploy.yml).
+concurrency:
+  group: regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The release gate (gate.yml): the suite in parallel shards, the running-app gates in parallel shards, the
+  # accessibility audit and the premium audit, all at the same time, then one verdict. The same gate guards a deploy.
+  gate:
+    uses: ./.github/workflows/gate.yml
+
+  # One status to read: green only when the gate ended in success and gave its verdict for this commit.
+  regression:
+    name: regression result
+    needs: [gate]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Release gate green for this commit
+        run: |
+          echo "gate: ${{ needs.gate.result }} · verdict: ${{ needs.gate.outputs.verdict }}"
+          test "${{ needs.gate.result }}" = "success"
+          test "${{ needs.gate.outputs.verdict }}" = "green:${{ github.sha }}"
+
+  # Dispatch-only: proves on the real Actions runner that a suite which hangs past RUN_TIMEOUT, and a suite that
+  # exits non-zero, each make run_all_tests.sh exit 1 (and that the log still records them). Runs the runner's
+  # sandboxed self-test, then a deliberately failing sandbox run whose non-zero exit is the expected outcome.
+  runner-selftest:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.runner_selftest }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: greenside
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: greenside/package-lock.json
+      - run: npm ci
+      - name: Runner self-test (timeouts, crashes, failing suites, merge markers, RUNNER_LOG)
+        run: node worker/runner_selftest.mjs
+      - name: Expected-red sandbox run (hang + failing suite must give exit 1)
+        run: |
+          set -u
+          SB=$(mktemp -d)
+          cp run_all_tests.sh "$SB/"; mkdir -p "$SB/scripts" "$SB/worker"; cp scripts/check_merge_markers.sh "$SB/scripts/"
+          ln -s "$PWD/node_modules" "$SB/node_modules"
+          echo "console.log('good: 1 passed, 0 failed');" > "$SB/worker/good.mjs"
+          echo "console.log('hang: 1 passed, 0 failed'); setInterval(() => {}, 1000);" > "$SB/worker/hang.mjs"
+          echo "console.log('bad: 1 passed, 1 failed'); process.exit(1);" > "$SB/worker/bad.mjs"
+          python3 - "$SB/run_all_tests.sh" <<'PY'
+          import re, sys
+          p = sys.argv[1]; s = open(p).read()
+          s = re.sub(r"# RUNNER:BUNDLES-BEGIN.*?# RUNNER:BUNDLES-END", "# RUNNER:BUNDLES-BEGIN\n# RUNNER:BUNDLES-END", s, flags=re.S)
+          s = re.sub(r"# RUNNER:SUITES-BEGIN.*?# RUNNER:SUITES-END",
+                     '# RUNNER:SUITES-BEGIN\nrun "good" "node" worker/good.mjs\nrun "hang" "node" worker/hang.mjs\nrun "bad" "node" worker/bad.mjs\n# RUNNER:SUITES-END', s, flags=re.S)
+          open(p, "w").write(s)
+          PY
+          (cd "$SB" && git init -q && git add -A)
+          set +e
+          (cd "$SB" && RUN_TIMEOUT=5 RUNNER_LOG="$SB/log.txt" bash run_all_tests.sh); rc=$?
+          set -e
+          cat "$SB/log.txt"
+          test "$rc" -eq 1 || { echo "expected exit 1, got $rc"; exit 1; }
+          grep -q "FAIL hang .*TIMEOUT after 5s" "$SB/log.txt"
+          grep -q "FAIL bad .*1 failed" "$SB/log.txt"
+          grep -q "# runner exit code: 1" "$SB/log.txt"
+          echo "CI self-check: timeout and failing suite both turned the runner red (exit $rc)"

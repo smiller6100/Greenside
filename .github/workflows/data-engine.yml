@@ -1,0 +1,54 @@
+name: Course data engine (offline tools, no deploy)
+
+# The tests of greenside/tools/courses: the club website crawler, website discovery, the scorecard reader and its accuracy report, the OpenStreetMap
+# processor, the aerial and elevation pilots. These tools run on a development machine and are no part of the app or the Worker, so they have their own
+# gate beside the release gate: a fix of the live app never waits for them, and a change of the tools is never green without them.
+# The clubs in these tests are servers on the runner itself: no real website, map server or imagery service is asked. No secret, nothing deployed.
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["greenside/tools/courses/**", "greenside/src/courses/**", ".github/workflows/data-engine.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    name: crawler, reader and map tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: greenside
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: greenside/tools/courses/requirements.txt
+
+      - name: Libraries (exact versions) and Tesseract
+        run: |
+          pip install -r tools/courses/requirements.txt
+          sudo apt-get update -q && sudo apt-get install -y -q tesseract-ocr libgl1
+          python -m playwright install --with-deps chromium
+
+      - name: Every test of the engine
+        run: bash tools/courses/run_tests.sh
+        env:
+          PY: python
+          ENGINE_LOG_DIR: ${{ github.workspace }}/engine-logs
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: data-engine-${{ github.sha }}
+          path: engine-logs/
+          retention-days: 30

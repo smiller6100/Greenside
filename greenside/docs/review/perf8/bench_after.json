@@ -1,0 +1,3503 @@
+{
+ "label": "after",
+ "sha": "3ee6d4b",
+ "at": "2026-12-18T01:05:04.903Z",
+ "runs": 5,
+ "profiles": [
+  "none",
+  "cpu4",
+  "mobile"
+ ],
+ "method": "see header of ux/perf8_bench.mjs",
+ "bundle": {
+  "chunks": [
+   {
+    "name": "maplibre-gl-BOZ7jM1z.js",
+    "raw": 783,
+    "gz": 212,
+    "br": 177,
+    "entry": false
+   },
+   {
+    "name": "index-YD9Dy6tT.js",
+    "raw": 385,
+    "gz": 123,
+    "br": 106,
+    "entry": true
+   },
+   {
+    "name": "index-L5ZV4kax.css",
+    "raw": 393,
+    "gz": 68,
+    "br": 55,
+    "entry": true
+   },
+   {
+    "name": "CourseMgmt-I_l4T-Nt.js",
+    "raw": 154,
+    "gz": 44,
+    "br": 38,
+    "entry": false
+   },
+   {
+    "name": "Cup-CPbJz4Ep.js",
+    "raw": 136,
+    "gz": 42,
+    "br": 36,
+    "entry": false
+   },
+   {
+    "name": "Round-DBAI4y9S.js",
+    "raw": 79,
+    "gz": 24,
+    "br": 21,
+    "entry": false
+   },
+   {
+    "name": "Tournament-VAhf0WQh.js",
+    "raw": 71,
+    "gz": 21,
+    "br": 18,
+    "entry": false
+   },
+   {
+    "name": "Leagues-D8tIjApL.js",
+    "raw": 62,
+    "gz": 18,
+    "br": 16,
+    "entry": false
+   },
+   {
+    "name": "TourManage-Cla_e_b_.js",
+    "raw": 52,
+    "gz": 16,
+    "br": 14,
+    "entry": false
+   },
+   {
+    "name": "useHoleGps-rygbN3RB.js",
+    "raw": 42,
+    "gz": 15,
+    "br": 14,
+    "entry": false
+   },
+   {
+    "name": "HoleMapGL-iEQP6uA-.js",
+    "raw": 29,
+    "gz": 10,
+    "br": 9,
+    "entry": false
+   },
+   {
+    "name": "ImportRound-DhFXArBd.js",
+    "raw": 25,
+    "gz": 9,
+    "br": 8,
+    "entry": false
+   },
+   {
+    "name": "maplibre-gl-CuCRB34y.css",
+    "raw": 64,
+    "gz": 9,
+    "br": 7,
+    "entry": false
+   },
+   {
+    "name": "Stats-BhtLRfHB.js",
+    "raw": 22,
+    "gz": 7,
+    "br": 7,
+    "entry": false
+   },
+   {
+    "name": "TourSetup-DGNGq5E5.js",
+    "raw": 23,
+    "gz": 7,
+    "br": 6,
+    "entry": false
+   },
+   {
+    "name": "MyBag-BY6j8Vl1.js",
+    "raw": 17,
+    "gz": 6,
+    "br": 5,
+    "entry": false
+   },
+   {
+    "name": "PaceTvBoard-CDyxsPO5.js",
+    "raw": 15,
+    "gz": 6,
+    "br": 5,
+    "entry": false
+   },
+   {
+    "name": "TourPrimitives-DGauZbFS.js",
+    "raw": 17,
+    "gz": 6,
+    "br": 5,
+    "entry": false
+   },
+   {
+    "name": "index-B4JniUiT.js",
+    "raw": 16,
+    "gz": 6,
+    "br": 5,
+    "entry": false
+   },
+   {
+    "name": "Profile-JLqTa8tV.js",
+    "raw": 18,
+    "gz": 5,
+    "br": 5,
+    "entry": false
+   },
+   {
+    "name": "PublicSignup-D8jpfQQr.js",
+    "raw": 16,
+    "gz": 5,
+    "br": 4,
+    "entry": false
+   },
+   {
+    "name": "ScoreEditor-DDQCMtSL.js",
+    "raw": 16,
+    "gz": 5,
+    "br": 5,
+    "entry": false
+   },
+   {
+    "name": "CommishPanel-D07KsI-j.js",
+    "raw": 10,
+    "gz": 4,
+    "br": 3,
+    "entry": false
+   },
+   {
+    "name": "OutingDash-WAh86TAE.js",
+    "raw": 12,
+    "gz": 4,
+    "br": 4,
+    "entry": false
+   },
+   {
+    "name": "tournamentApi-mHH0h9XM.js",
+    "raw": 11,
+    "gz": 4,
+    "br": 3,
+    "entry": false
+   },
+   {
+    "name": "leagues-Cvjsy8-f.js",
+    "raw": 7,
+    "gz": 3,
+    "br": 2,
+    "entry": false
+   },
+   {
+    "name": "CourseMapGL-D-zxTcTE.js",
+    "raw": 4,
+    "gz": 2,
+    "br": 1,
+    "entry": false
+   },
+   {
+    "name": "GroupCheckin-BT9Tai5M.js",
+    "raw": 7,
+    "gz": 2,
+    "br": 2,
+    "entry": false
+   },
+   {
+    "name": "JoinOuting-BT0YPNse.js",
+    "raw": 6,
+    "gz": 2,
+    "br": 2,
+    "entry": false
+   },
+   {
+    "name": "OrgTournaments-S3HneGVf.js",
+    "raw": 5,
+    "gz": 2,
+    "br": 2,
+    "entry": false
+   },
+   {
+    "name": "PaceShare-Bv98A5cC.js",
+    "raw": 5,
+    "gz": 2,
+    "br": 2,
+    "entry": false
+   },
+   {
+    "name": "PublicBoard-LeMCsbpb.js",
+    "raw": 5,
+    "gz": 2,
+    "br": 1,
+    "entry": false
+   },
+   {
+    "name": "facilityComp-CljZ28Ot.js",
+    "raw": 3,
+    "gz": 2,
+    "br": 1,
+    "entry": false
+   },
+   {
+    "name": "index-C4FLxICd.js",
+    "raw": 4,
+    "gz": 2,
+    "br": 2,
+    "entry": false
+   },
+   {
+    "name": "useSpectLive-odLCJQ58.js",
+    "raw": 5,
+    "gz": 2,
+    "br": 2,
+    "entry": false
+   },
+   {
+    "name": "ClubTv-CZU6LEtf.js",
+    "raw": 2,
+    "gz": 1,
+    "br": 1,
+    "entry": false
+   },
+   {
+    "name": "Friends-BgdbyPgU.js",
+    "raw": 4,
+    "gz": 1,
+    "br": 1,
+    "entry": false
+   },
+   {
+    "name": "LeagueReadiness-lv6d_GoK.js",
+    "raw": 2,
+    "gz": 1,
+    "br": 1,
+    "entry": false
+   },
+   {
+    "name": "TourWatch-CG4aTDbA.js",
+    "raw": 2,
+    "gz": 1,
+    "br": 1,
+    "entry": false
+   },
+   {
+    "name": "handicap--dyNgWtj.js",
+    "raw": 2,
+    "gz": 1,
+    "br": 1,
+    "entry": false
+   },
+   {
+    "name": "org-XXs7qXGF.js",
+    "raw": 5,
+    "gz": 1,
+    "br": 1,
+    "entry": false
+   },
+   {
+    "name": "tourT6-BBgjZaoJ.js",
+    "raw": 3,
+    "gz": 1,
+    "br": 1,
+    "entry": false
+   },
+   {
+    "name": "calendar-iKQnb8j2.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "chevron-up-CbfH8n7b.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "clipboard-list-DxVfLTWW.js",
+    "raw": 1,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "copy-M7NFY-cy.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "crosshair-ByBjbGdL.js",
+    "raw": 1,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "eye-HfUCURyC.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "grip-vertical-CHRx9rz7.js",
+    "raw": 1,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "link-2-BiwTjlCU.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "lock-open-elk-zIts.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "log-in-DqHG0Kk7.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "log-out-CNryKlgQ.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "mail-zrB_8l-o.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "pencil-BLAPzdZm.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "send-n1nGGxh3.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "sliders-horizontal-B_r-H3Ze.js",
+    "raw": 1,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "smartphone-t-bZH0FC.js",
+    "raw": 1,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "target-wsArBhZ6.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "timer-DqinNiCs.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   },
+   {
+    "name": "tv-BBlaF94v.js",
+    "raw": 0,
+    "gz": 0,
+    "br": 0,
+    "entry": false
+   }
+  ],
+  "entryGz": 123,
+  "entryBr": 106,
+  "cssGz": 68,
+  "allJsGz": 627
+ },
+ "load": [
+  {
+   "id": "home",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 56,
+    "p95": 83,
+    "min": 48,
+    "n": 5
+   },
+   "fcp": {
+    "med": 52,
+    "p95": 80,
+    "min": 28,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 189,
+   "cssKB": 69,
+   "api": 1,
+   "apiPaths": [
+    "/api/account/me"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "leagues-Cvjsy8-f.js",
+    "smartphone-t-bZH0FC.js",
+    "tournamentApi-mHH0h9XM.js",
+    "tourT6-BBgjZaoJ.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "copy-M7NFY-cy.js",
+    "clipboard-list-DxVfLTWW.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "home",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 39,
+    "p95": 51,
+    "min": 36,
+    "n": 5
+   },
+   "fcp": {
+    "med": 52,
+    "p95": 56,
+    "min": 36,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 189,
+   "cssKB": 69,
+   "api": 1,
+   "apiPaths": [
+    "/api/account/me"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "target-wsArBhZ6.js",
+    "useHoleGps-rygbN3RB.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "tournamentApi-mHH0h9XM.js",
+    "tourT6-BBgjZaoJ.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "home",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 187,
+    "p95": 190,
+    "min": 180,
+    "n": 5
+   },
+   "fcp": {
+    "med": 100,
+    "p95": 104,
+    "min": 88,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 189,
+   "cssKB": 69,
+   "api": 1,
+   "apiPaths": [
+    "/api/account/me"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "tournamentApi-mHH0h9XM.js",
+    "tourT6-BBgjZaoJ.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "home",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 124,
+    "p95": 126,
+    "min": 122,
+    "n": 5
+   },
+   "fcp": {
+    "med": 88,
+    "p95": 96,
+    "min": 80,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 189,
+   "cssKB": 69,
+   "api": 1,
+   "apiPaths": [
+    "/api/account/me"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "tournamentApi-mHH0h9XM.js",
+    "tourT6-BBgjZaoJ.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "home",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 1368,
+    "p95": 1379,
+    "min": 1364,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1032,
+    "p95": 1052,
+    "min": 1028,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 136,
+   "cssKB": 69,
+   "api": 1,
+   "apiPaths": [
+    "/api/account/me"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "target-wsArBhZ6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "home",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 1421,
+    "p95": 1442,
+    "min": 1402,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1132,
+    "p95": 1144,
+    "min": 1124,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 136,
+   "cssKB": 69,
+   "api": 1,
+   "apiPaths": [
+    "/api/account/me"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "target-wsArBhZ6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_open",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 83,
+    "p95": 97,
+    "min": 82,
+    "n": 5
+   },
+   "fcp": {
+    "med": 32,
+    "p95": 52,
+    "min": 28,
+    "n": 5
+   },
+   "longTasks": 2,
+   "longestTask": 117,
+   "cls": 0.081,
+   "shifts": [
+    {
+     "v": 0.078,
+     "t": 132,
+     "src": "hole-body"
+    }
+   ],
+   "jsKB": 413,
+   "cssKB": 78,
+   "api": 4,
+   "apiPaths": [
+    "/api/round/:id",
+    "/api/account/round",
+    "/api/holemap",
+    "/api/weather?lat=43.17&lng=-88.145"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "useHoleGps-rygbN3RB.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "tournamentApi-mHH0h9XM.js",
+    "tourT6-BBgjZaoJ.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js",
+    "HoleMapGL-iEQP6uA-.js",
+    "maplibre-gl-BOZ7jM1z.js",
+    "crosshair-ByBjbGdL.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_open",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 64,
+    "p95": 73,
+    "min": 57,
+    "n": 5
+   },
+   "fcp": {
+    "med": 52,
+    "p95": 64,
+    "min": 36,
+    "n": 5
+   },
+   "longTasks": 2,
+   "longestTask": 114,
+   "cls": 0.084,
+   "shifts": [
+    {
+     "v": 0.083,
+     "t": 71,
+     "src": "hole-body,topbar-right"
+    }
+   ],
+   "jsKB": 413,
+   "cssKB": 78,
+   "api": 4,
+   "apiPaths": [
+    "/api/round/:id",
+    "/api/account/round",
+    "/api/holemap",
+    "/api/weather?lat=43.17&lng=-88.145"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "tourT6-BBgjZaoJ.js",
+    "tournamentApi-mHH0h9XM.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "copy-M7NFY-cy.js",
+    "clipboard-list-DxVfLTWW.js",
+    "HoleMapGL-iEQP6uA-.js",
+    "maplibre-gl-BOZ7jM1z.js",
+    "crosshair-ByBjbGdL.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_open",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 306,
+    "p95": 312,
+    "min": 304,
+    "n": 5
+   },
+   "fcp": {
+    "med": 92,
+    "p95": 104,
+    "min": 88,
+    "n": 5
+   },
+   "longTasks": 3,
+   "longestTask": 89,
+   "cls": 0.083,
+   "shifts": [
+    {
+     "v": 0.078,
+     "t": 401,
+     "src": "hole-body"
+    }
+   ],
+   "jsKB": 413,
+   "cssKB": 78,
+   "api": 4,
+   "apiPaths": [
+    "/api/round/:id",
+    "/api/account/round",
+    "/api/holemap",
+    "/api/weather?lat=43.17&lng=-88.145"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "tournamentApi-mHH0h9XM.js",
+    "tourT6-BBgjZaoJ.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js",
+    "HoleMapGL-iEQP6uA-.js",
+    "maplibre-gl-BOZ7jM1z.js",
+    "crosshair-ByBjbGdL.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_open",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 186,
+    "p95": 194,
+    "min": 170,
+    "n": 5
+   },
+   "fcp": {
+    "med": 128,
+    "p95": 140,
+    "min": 120,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 66,
+   "cls": 0.088,
+   "shifts": [
+    {
+     "v": 0.083,
+     "t": 241,
+     "src": "hole-body,topbar-right"
+    }
+   ],
+   "jsKB": 413,
+   "cssKB": 78,
+   "api": 4,
+   "apiPaths": [
+    "/api/round/:id",
+    "/api/account/round",
+    "/api/holemap",
+    "/api/weather?lat=43.17&lng=-88.145"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "smartphone-t-bZH0FC.js",
+    "tournamentApi-mHH0h9XM.js",
+    "send-n1nGGxh3.js",
+    "eye-HfUCURyC.js",
+    "tourT6-BBgjZaoJ.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js",
+    "HoleMapGL-iEQP6uA-.js",
+    "maplibre-gl-BOZ7jM1z.js",
+    "crosshair-ByBjbGdL.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_open",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 2374,
+    "p95": 2380,
+    "min": 2371,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1036,
+    "p95": 1036,
+    "min": 1028,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.078,
+   "shifts": [
+    {
+     "v": 0.078,
+     "t": 2477,
+     "src": "hole-body"
+    }
+   ],
+   "jsKB": 190,
+   "cssKB": 78,
+   "api": 4,
+   "apiPaths": [
+    "/api/round/:id",
+    "/api/account/round",
+    "/api/holemap",
+    "/api/weather?lat=43.17&lng=-88.145"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "tournamentApi-mHH0h9XM.js",
+    "tourT6-BBgjZaoJ.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js",
+    "crosshair-ByBjbGdL.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_open",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 1962,
+    "p95": 1966,
+    "min": 1956,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1036,
+    "p95": 1036,
+    "min": 1028,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.079,
+   "shifts": [
+    {
+     "v": 0.078,
+     "t": 2015,
+     "src": "hole-body"
+    }
+   ],
+   "jsKB": 200,
+   "cssKB": 78,
+   "api": 4,
+   "apiPaths": [
+    "/api/round/:id",
+    "/api/account/round",
+    "/api/holemap",
+    "/api/weather?lat=43.17&lng=-88.145"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "tournamentApi-mHH0h9XM.js",
+    "tourT6-BBgjZaoJ.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js",
+    "HoleMapGL-iEQP6uA-.js",
+    "crosshair-ByBjbGdL.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_hole",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 87,
+    "p95": 90,
+    "min": 83,
+    "n": 5
+   },
+   "fcp": {
+    "med": 48,
+    "p95": 52,
+    "min": 28,
+    "n": 5
+   },
+   "longTasks": 2,
+   "longestTask": 115,
+   "cls": 0.084,
+   "shifts": [
+    {
+     "v": 0.006,
+     "t": 95,
+     "src": "holemid,sp-q,sp-q"
+    },
+    {
+     "v": 0.078,
+     "t": 108,
+     "src": "hole-body"
+    }
+   ],
+   "jsKB": 413,
+   "cssKB": 78,
+   "api": 4,
+   "apiPaths": [
+    "/api/round/:id",
+    "/api/account/round",
+    "/api/holemap",
+    "/api/weather?lat=43.17&lng=-88.145"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "tournamentApi-mHH0h9XM.js",
+    "tourT6-BBgjZaoJ.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js",
+    "HoleMapGL-iEQP6uA-.js",
+    "maplibre-gl-BOZ7jM1z.js",
+    "crosshair-ByBjbGdL.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_hole",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 103,
+    "p95": 115,
+    "min": 85,
+    "n": 5
+   },
+   "fcp": {
+    "med": 48,
+    "p95": 52,
+    "min": 32,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 114,
+   "cls": 0.089,
+   "shifts": [
+    {
+     "v": 0.006,
+     "t": 100,
+     "src": "holemid,sp-q,sp-q"
+    },
+    {
+     "v": 0.083,
+     "t": 124,
+     "src": "hole-body,topbar-right"
+    }
+   ],
+   "jsKB": 413,
+   "cssKB": 78,
+   "api": 4,
+   "apiPaths": [
+    "/api/round/:id",
+    "/api/account/round",
+    "/api/holemap",
+    "/api/weather?lat=43.17&lng=-88.145"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "tournamentApi-mHH0h9XM.js",
+    "tourT6-BBgjZaoJ.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js",
+    "HoleMapGL-iEQP6uA-.js",
+    "maplibre-gl-BOZ7jM1z.js",
+    "crosshair-ByBjbGdL.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_hole",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 332,
+    "p95": 363,
+    "min": 322,
+    "n": 5
+   },
+   "fcp": {
+    "med": 92,
+    "p95": 104,
+    "min": 84,
+    "n": 5
+   },
+   "longTasks": 4,
+   "longestTask": 92,
+   "cls": 0.089,
+   "shifts": [
+    {
+     "v": 0.006,
+     "t": 384,
+     "src": "holemid,sp-q,sp-q"
+    },
+    {
+     "v": 0.078,
+     "t": 415,
+     "src": "hole-body"
+    }
+   ],
+   "jsKB": 413,
+   "cssKB": 78,
+   "api": 4,
+   "apiPaths": [
+    "/api/round/:id",
+    "/api/account/round",
+    "/api/holemap",
+    "/api/weather?lat=43.17&lng=-88.145"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "tournamentApi-mHH0h9XM.js",
+    "smartphone-t-bZH0FC.js",
+    "tourT6-BBgjZaoJ.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js",
+    "HoleMapGL-iEQP6uA-.js",
+    "maplibre-gl-BOZ7jM1z.js",
+    "crosshair-ByBjbGdL.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_hole",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 168,
+    "p95": 314,
+    "min": 163,
+    "n": 5
+   },
+   "fcp": {
+    "med": 104,
+    "p95": 248,
+    "min": 92,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 68,
+   "cls": 0.093,
+   "shifts": [
+    {
+     "v": 0.006,
+     "t": 193,
+     "src": "holemid,sp-q,sp-q"
+    },
+    {
+     "v": 0.083,
+     "t": 228,
+     "src": "hole-body,topbar-right"
+    }
+   ],
+   "jsKB": 413,
+   "cssKB": 78,
+   "api": 4,
+   "apiPaths": [
+    "/api/round/:id",
+    "/api/account/round",
+    "/api/holemap",
+    "/api/weather?lat=43.17&lng=-88.145"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "tourT6-BBgjZaoJ.js",
+    "tournamentApi-mHH0h9XM.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js",
+    "HoleMapGL-iEQP6uA-.js",
+    "maplibre-gl-BOZ7jM1z.js",
+    "crosshair-ByBjbGdL.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_hole",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 2408,
+    "p95": 2413,
+    "min": 2396,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1028,
+    "p95": 1036,
+    "min": 1028,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 66,
+   "cls": 0.084,
+   "shifts": [
+    {
+     "v": 0.006,
+     "t": 2454,
+     "src": "holemid,sp-q,sp-q"
+    },
+    {
+     "v": 0.078,
+     "t": 2483,
+     "src": "hole-body"
+    }
+   ],
+   "jsKB": 200,
+   "cssKB": 78,
+   "api": 4,
+   "apiPaths": [
+    "/api/round/:id",
+    "/api/account/round",
+    "/api/holemap",
+    "/api/weather?lat=43.17&lng=-88.145"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "tournamentApi-mHH0h9XM.js",
+    "tourT6-BBgjZaoJ.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js",
+    "HoleMapGL-iEQP6uA-.js",
+    "crosshair-ByBjbGdL.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_hole",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 1989,
+    "p95": 1994,
+    "min": 1976,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1040,
+    "p95": 1040,
+    "min": 1032,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.085,
+   "shifts": [
+    {
+     "v": 0.006,
+     "t": 1996,
+     "src": "holemid,sp-q,sp-q"
+    },
+    {
+     "v": 0.078,
+     "t": 2018,
+     "src": "hole-body"
+    }
+   ],
+   "jsKB": 200,
+   "cssKB": 78,
+   "api": 4,
+   "apiPaths": [
+    "/api/round/:id",
+    "/api/account/round",
+    "/api/holemap",
+    "/api/weather?lat=43.17&lng=-88.145"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Round-DBAI4y9S.js",
+    "index-B4JniUiT.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "tournamentApi-mHH0h9XM.js",
+    "tourT6-BBgjZaoJ.js",
+    "eye-HfUCURyC.js",
+    "send-n1nGGxh3.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "copy-M7NFY-cy.js",
+    "HoleMapGL-iEQP6uA-.js",
+    "crosshair-ByBjbGdL.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "history",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 82,
+    "p95": 90,
+    "min": 81,
+    "n": 5
+   },
+   "fcp": {
+    "med": 60,
+    "p95": 64,
+    "min": 32,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.009,
+   "shifts": [
+    {
+     "v": 0.009,
+     "t": 82,
+     "src": "hint"
+    }
+   ],
+   "jsKB": 123,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "history",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 45,
+    "p95": 47,
+    "min": 37,
+    "n": 5
+   },
+   "fcp": {
+    "med": 44,
+    "p95": 56,
+    "min": 32,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 123,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "history",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 261,
+    "p95": 268,
+    "min": 255,
+    "n": 5
+   },
+   "fcp": {
+    "med": 92,
+    "p95": 104,
+    "min": 88,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 68,
+   "cls": 0.009,
+   "shifts": [
+    {
+     "v": 0.009,
+     "t": 269,
+     "src": "hint"
+    }
+   ],
+   "jsKB": 123,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "history",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 117,
+    "p95": 132,
+    "min": 112,
+    "n": 5
+   },
+   "fcp": {
+    "med": 96,
+    "p95": 108,
+    "min": 80,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 123,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "history",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 1626,
+    "p95": 1637,
+    "min": 1607,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1036,
+    "p95": 1044,
+    "min": 1028,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 70,
+   "cls": 0.009,
+   "shifts": [
+    {
+     "v": 0.009,
+     "t": 1624,
+     "src": "hint"
+    }
+   ],
+   "jsKB": 123,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "history",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 1311,
+    "p95": 1315,
+    "min": 1309,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1024,
+    "p95": 1028,
+    "min": 1024,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 123,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "stats",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 71,
+    "p95": 73,
+    "min": 70,
+    "n": 5
+   },
+   "fcp": {
+    "med": 48,
+    "p95": 60,
+    "min": 48,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "shifts": [],
+   "jsKB": 133,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Stats-BhtLRfHB.js",
+    "handicap--dyNgWtj.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "stats",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 53,
+    "p95": 54,
+    "min": 42,
+    "n": 5
+   },
+   "fcp": {
+    "med": 40,
+    "p95": 48,
+    "min": 28,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "shifts": [],
+   "jsKB": 133,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Stats-BhtLRfHB.js",
+    "handicap--dyNgWtj.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "stats",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 284,
+    "p95": 292,
+    "min": 256,
+    "n": 5
+   },
+   "fcp": {
+    "med": 100,
+    "p95": 116,
+    "min": 88,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "shifts": [],
+   "jsKB": 133,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Stats-BhtLRfHB.js",
+    "handicap--dyNgWtj.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "stats",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 144,
+    "p95": 150,
+    "min": 133,
+    "n": 5
+   },
+   "fcp": {
+    "med": 88,
+    "p95": 100,
+    "min": 72,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "shifts": [],
+   "jsKB": 133,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Stats-BhtLRfHB.js",
+    "handicap--dyNgWtj.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "stats",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 1637,
+    "p95": 1651,
+    "min": 1633,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1032,
+    "p95": 1048,
+    "min": 1028,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "shifts": [],
+   "jsKB": 133,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Stats-BhtLRfHB.js",
+    "handicap--dyNgWtj.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "stats",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 1529,
+    "p95": 1543,
+    "min": 1521,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1024,
+    "p95": 1044,
+    "min": 1024,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "shifts": [],
+   "jsKB": 133,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Stats-BhtLRfHB.js",
+    "handicap--dyNgWtj.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "cup",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 77,
+    "p95": 98,
+    "min": 75,
+    "n": 5
+   },
+   "fcp": {
+    "med": 52,
+    "p95": 56,
+    "min": 32,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 210,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/cup/:id/account",
+    "/api/account/cup"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Cup-CPbJz4Ep.js",
+    "index-B4JniUiT.js",
+    "useHoleGps-rygbN3RB.js",
+    "chevron-up-CbfH8n7b.js",
+    "target-wsArBhZ6.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "index-C4FLxICd.js",
+    "clipboard-list-DxVfLTWW.js",
+    "smartphone-t-bZH0FC.js",
+    "CommishPanel-D07KsI-j.js",
+    "mail-zrB_8l-o.js",
+    "facilityComp-CljZ28Ot.js",
+    "leagues-Cvjsy8-f.js",
+    "copy-M7NFY-cy.js",
+    "lock-open-elk-zIts.js",
+    "log-out-CNryKlgQ.js",
+    "link-2-BiwTjlCU.js",
+    "send-n1nGGxh3.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "cup",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 54,
+    "p95": 68,
+    "min": 52,
+    "n": 5
+   },
+   "fcp": {
+    "med": 40,
+    "p95": 44,
+    "min": 36,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 210,
+   "cssKB": 69,
+   "api": 1,
+   "apiPaths": [
+    "/api/account/cup"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Cup-CPbJz4Ep.js",
+    "useHoleGps-rygbN3RB.js",
+    "index-B4JniUiT.js",
+    "target-wsArBhZ6.js",
+    "chevron-up-CbfH8n7b.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "clipboard-list-DxVfLTWW.js",
+    "index-C4FLxICd.js",
+    "smartphone-t-bZH0FC.js",
+    "CommishPanel-D07KsI-j.js",
+    "facilityComp-CljZ28Ot.js",
+    "leagues-Cvjsy8-f.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "log-out-CNryKlgQ.js",
+    "lock-open-elk-zIts.js",
+    "link-2-BiwTjlCU.js",
+    "send-n1nGGxh3.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "cup",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 278,
+    "p95": 290,
+    "min": 278,
+    "n": 5
+   },
+   "fcp": {
+    "med": 84,
+    "p95": 100,
+    "min": 84,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 210,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/cup/:id/account",
+    "/api/account/cup"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Cup-CPbJz4Ep.js",
+    "index-B4JniUiT.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "chevron-up-CbfH8n7b.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "index-C4FLxICd.js",
+    "clipboard-list-DxVfLTWW.js",
+    "smartphone-t-bZH0FC.js",
+    "CommishPanel-D07KsI-j.js",
+    "facilityComp-CljZ28Ot.js",
+    "mail-zrB_8l-o.js",
+    "leagues-Cvjsy8-f.js",
+    "copy-M7NFY-cy.js",
+    "log-out-CNryKlgQ.js",
+    "link-2-BiwTjlCU.js",
+    "lock-open-elk-zIts.js",
+    "send-n1nGGxh3.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "cup",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 160,
+    "p95": 165,
+    "min": 150,
+    "n": 5
+   },
+   "fcp": {
+    "med": 92,
+    "p95": 96,
+    "min": 80,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 210,
+   "cssKB": 69,
+   "api": 1,
+   "apiPaths": [
+    "/api/account/cup"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Cup-CPbJz4Ep.js",
+    "index-B4JniUiT.js",
+    "target-wsArBhZ6.js",
+    "useHoleGps-rygbN3RB.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "chevron-up-CbfH8n7b.js",
+    "clipboard-list-DxVfLTWW.js",
+    "index-C4FLxICd.js",
+    "smartphone-t-bZH0FC.js",
+    "CommishPanel-D07KsI-j.js",
+    "facilityComp-CljZ28Ot.js",
+    "leagues-Cvjsy8-f.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "log-out-CNryKlgQ.js",
+    "lock-open-elk-zIts.js",
+    "link-2-BiwTjlCU.js",
+    "send-n1nGGxh3.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "cup",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 2341,
+    "p95": 2345,
+    "min": 2336,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1036,
+    "p95": 1044,
+    "min": 1028,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 210,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/cup/:id/account",
+    "/api/account/cup"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Cup-CPbJz4Ep.js",
+    "index-B4JniUiT.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "chevron-up-CbfH8n7b.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "index-C4FLxICd.js",
+    "clipboard-list-DxVfLTWW.js",
+    "smartphone-t-bZH0FC.js",
+    "CommishPanel-D07KsI-j.js",
+    "facilityComp-CljZ28Ot.js",
+    "leagues-Cvjsy8-f.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "log-out-CNryKlgQ.js",
+    "lock-open-elk-zIts.js",
+    "link-2-BiwTjlCU.js",
+    "send-n1nGGxh3.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "cup",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 2252,
+    "p95": 2261,
+    "min": 2245,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1020,
+    "p95": 1028,
+    "min": 1016,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 210,
+   "cssKB": 69,
+   "api": 1,
+   "apiPaths": [
+    "/api/account/cup"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Cup-CPbJz4Ep.js",
+    "index-B4JniUiT.js",
+    "useHoleGps-rygbN3RB.js",
+    "target-wsArBhZ6.js",
+    "chevron-up-CbfH8n7b.js",
+    "ScoreEditor-DDQCMtSL.js",
+    "index-C4FLxICd.js",
+    "clipboard-list-DxVfLTWW.js",
+    "smartphone-t-bZH0FC.js",
+    "CommishPanel-D07KsI-j.js",
+    "facilityComp-CljZ28Ot.js",
+    "leagues-Cvjsy8-f.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "log-out-CNryKlgQ.js",
+    "lock-open-elk-zIts.js",
+    "link-2-BiwTjlCU.js",
+    "send-n1nGGxh3.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "leagues",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 65,
+    "p95": 65,
+    "min": 57,
+    "n": 5
+   },
+   "fcp": {
+    "med": 52,
+    "p95": 52,
+    "min": 48,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.01,
+   "shifts": [
+    {
+     "v": 0.01,
+     "t": 81,
+     "src": "#text"
+    }
+   ],
+   "jsKB": 164,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Leagues-D8tIjApL.js",
+    "handicap--dyNgWtj.js",
+    "index-B4JniUiT.js",
+    "leagues-Cvjsy8-f.js",
+    "facilityComp-CljZ28Ot.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "mail-zrB_8l-o.js",
+    "CommishPanel-D07KsI-j.js",
+    "copy-M7NFY-cy.js",
+    "log-out-CNryKlgQ.js",
+    "log-in-DqHG0Kk7.js",
+    "link-2-BiwTjlCU.js",
+    "calendar-iKQnb8j2.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "leagues",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 54,
+    "p95": 58,
+    "min": 45,
+    "n": 5
+   },
+   "fcp": {
+    "med": 44,
+    "p95": 48,
+    "min": 28,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.01,
+   "shifts": [
+    {
+     "v": 0.01,
+     "t": 61,
+     "src": "#text"
+    }
+   ],
+   "jsKB": 164,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Leagues-D8tIjApL.js",
+    "index-B4JniUiT.js",
+    "leagues-Cvjsy8-f.js",
+    "handicap--dyNgWtj.js",
+    "facilityComp-CljZ28Ot.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "CommishPanel-D07KsI-j.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "log-out-CNryKlgQ.js",
+    "log-in-DqHG0Kk7.js",
+    "link-2-BiwTjlCU.js",
+    "calendar-iKQnb8j2.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "leagues",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 217,
+    "p95": 246,
+    "min": 203,
+    "n": 5
+   },
+   "fcp": {
+    "med": 100,
+    "p95": 108,
+    "min": 88,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.01,
+   "shifts": [
+    {
+     "v": 0.01,
+     "t": 244,
+     "src": "#text"
+    }
+   ],
+   "jsKB": 164,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Leagues-D8tIjApL.js",
+    "index-B4JniUiT.js",
+    "handicap--dyNgWtj.js",
+    "leagues-Cvjsy8-f.js",
+    "facilityComp-CljZ28Ot.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "CommishPanel-D07KsI-j.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "log-out-CNryKlgQ.js",
+    "log-in-DqHG0Kk7.js",
+    "link-2-BiwTjlCU.js",
+    "calendar-iKQnb8j2.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "leagues",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 130,
+    "p95": 139,
+    "min": 127,
+    "n": 5
+   },
+   "fcp": {
+    "med": 80,
+    "p95": 92,
+    "min": 68,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.01,
+   "shifts": [
+    {
+     "v": 0.01,
+     "t": 153,
+     "src": "#text"
+    }
+   ],
+   "jsKB": 164,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Leagues-D8tIjApL.js",
+    "index-B4JniUiT.js",
+    "handicap--dyNgWtj.js",
+    "leagues-Cvjsy8-f.js",
+    "facilityComp-CljZ28Ot.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "smartphone-t-bZH0FC.js",
+    "CommishPanel-D07KsI-j.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "log-out-CNryKlgQ.js",
+    "log-in-DqHG0Kk7.js",
+    "link-2-BiwTjlCU.js",
+    "calendar-iKQnb8j2.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "leagues",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 1894,
+    "p95": 1900,
+    "min": 1890,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1040,
+    "p95": 1048,
+    "min": 1028,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.01,
+   "shifts": [
+    {
+     "v": 0.01,
+     "t": 2084,
+     "src": "#text"
+    }
+   ],
+   "jsKB": 164,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Leagues-D8tIjApL.js",
+    "index-B4JniUiT.js",
+    "handicap--dyNgWtj.js",
+    "leagues-Cvjsy8-f.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "facilityComp-CljZ28Ot.js",
+    "smartphone-t-bZH0FC.js",
+    "CommishPanel-D07KsI-j.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "log-out-CNryKlgQ.js",
+    "log-in-DqHG0Kk7.js",
+    "link-2-BiwTjlCU.js",
+    "calendar-iKQnb8j2.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "leagues",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 1844,
+    "p95": 1856,
+    "min": 1831,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1024,
+    "p95": 1032,
+    "min": 1020,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.01,
+   "shifts": [
+    {
+     "v": 0.01,
+     "t": 2012,
+     "src": "#text"
+    }
+   ],
+   "jsKB": 164,
+   "cssKB": 69,
+   "api": 2,
+   "apiPaths": [
+    "/api/account/me",
+    "/api/cup/:id/history"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "Leagues-D8tIjApL.js",
+    "index-B4JniUiT.js",
+    "handicap--dyNgWtj.js",
+    "LeagueReadiness-lv6d_GoK.js",
+    "leagues-Cvjsy8-f.js",
+    "facilityComp-CljZ28Ot.js",
+    "smartphone-t-bZH0FC.js",
+    "CommishPanel-D07KsI-j.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "log-out-CNryKlgQ.js",
+    "log-in-DqHG0Kk7.js",
+    "link-2-BiwTjlCU.js",
+    "calendar-iKQnb8j2.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "course_mgmt",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 71,
+    "p95": 86,
+    "min": 69,
+    "n": 5
+   },
+   "fcp": {
+    "med": 52,
+    "p95": 60,
+    "min": 32,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 207,
+   "cssKB": 69,
+   "api": 6,
+   "apiPaths": [
+    "/api/tournaments/private",
+    "/api/account/me",
+    "/api/org/:id/get",
+    "/api/org/:id/competitions",
+    "/api/org/:id/board",
+    "/api/holemap?lat=43.07&lng=-89.4"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "CourseMgmt-I_l4T-Nt.js",
+    "org-XXs7qXGF.js",
+    "index-B4JniUiT.js",
+    "eye-HfUCURyC.js",
+    "link-2-BiwTjlCU.js",
+    "pencil-BLAPzdZm.js",
+    "OrgTournaments-S3HneGVf.js",
+    "tournamentApi-mHH0h9XM.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "tv-BBlaF94v.js",
+    "target-wsArBhZ6.js",
+    "sliders-horizontal-B_r-H3Ze.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "calendar-iKQnb8j2.js",
+    "PaceTvBoard-CDyxsPO5.js",
+    "timer-DqinNiCs.js",
+    "facilityComp-CljZ28Ot.js",
+    "leagues-Cvjsy8-f.js",
+    "log-out-CNryKlgQ.js",
+    "crosshair-ByBjbGdL.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "course_mgmt",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 58,
+    "p95": 61,
+    "min": 58,
+    "n": 5
+   },
+   "fcp": {
+    "med": 44,
+    "p95": 52,
+    "min": 28,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 207,
+   "cssKB": 69,
+   "api": 6,
+   "apiPaths": [
+    "/api/tournaments/private",
+    "/api/account/me",
+    "/api/org/:id/get",
+    "/api/org/:id/competitions",
+    "/api/org/:id/board",
+    "/api/holemap?lat=43.07&lng=-89.4"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "CourseMgmt-I_l4T-Nt.js",
+    "org-XXs7qXGF.js",
+    "index-B4JniUiT.js",
+    "eye-HfUCURyC.js",
+    "link-2-BiwTjlCU.js",
+    "pencil-BLAPzdZm.js",
+    "OrgTournaments-S3HneGVf.js",
+    "tournamentApi-mHH0h9XM.js",
+    "clipboard-list-DxVfLTWW.js",
+    "TourPrimitives-DGauZbFS.js",
+    "tv-BBlaF94v.js",
+    "target-wsArBhZ6.js",
+    "sliders-horizontal-B_r-H3Ze.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "calendar-iKQnb8j2.js",
+    "PaceTvBoard-CDyxsPO5.js",
+    "timer-DqinNiCs.js",
+    "facilityComp-CljZ28Ot.js",
+    "leagues-Cvjsy8-f.js",
+    "crosshair-ByBjbGdL.js",
+    "log-out-CNryKlgQ.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "course_mgmt",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 248,
+    "p95": 259,
+    "min": 239,
+    "n": 5
+   },
+   "fcp": {
+    "med": 104,
+    "p95": 108,
+    "min": 96,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 207,
+   "cssKB": 69,
+   "api": 6,
+   "apiPaths": [
+    "/api/tournaments/private",
+    "/api/account/me",
+    "/api/org/:id/get",
+    "/api/org/:id/competitions",
+    "/api/org/:id/board",
+    "/api/holemap?lat=43.07&lng=-89.4"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "CourseMgmt-I_l4T-Nt.js",
+    "org-XXs7qXGF.js",
+    "index-B4JniUiT.js",
+    "eye-HfUCURyC.js",
+    "link-2-BiwTjlCU.js",
+    "pencil-BLAPzdZm.js",
+    "OrgTournaments-S3HneGVf.js",
+    "tournamentApi-mHH0h9XM.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "tv-BBlaF94v.js",
+    "target-wsArBhZ6.js",
+    "sliders-horizontal-B_r-H3Ze.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "calendar-iKQnb8j2.js",
+    "PaceTvBoard-CDyxsPO5.js",
+    "timer-DqinNiCs.js",
+    "facilityComp-CljZ28Ot.js",
+    "crosshair-ByBjbGdL.js",
+    "log-out-CNryKlgQ.js",
+    "leagues-Cvjsy8-f.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "course_mgmt",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 159,
+    "p95": 179,
+    "min": 153,
+    "n": 5
+   },
+   "fcp": {
+    "med": 92,
+    "p95": 100,
+    "min": 88,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 207,
+   "cssKB": 69,
+   "api": 6,
+   "apiPaths": [
+    "/api/tournaments/private",
+    "/api/account/me",
+    "/api/org/:id/get",
+    "/api/org/:id/competitions",
+    "/api/org/:id/board",
+    "/api/holemap?lat=43.07&lng=-89.4"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "CourseMgmt-I_l4T-Nt.js",
+    "org-XXs7qXGF.js",
+    "index-B4JniUiT.js",
+    "eye-HfUCURyC.js",
+    "link-2-BiwTjlCU.js",
+    "pencil-BLAPzdZm.js",
+    "OrgTournaments-S3HneGVf.js",
+    "tournamentApi-mHH0h9XM.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "tv-BBlaF94v.js",
+    "target-wsArBhZ6.js",
+    "sliders-horizontal-B_r-H3Ze.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "calendar-iKQnb8j2.js",
+    "PaceTvBoard-CDyxsPO5.js",
+    "timer-DqinNiCs.js",
+    "facilityComp-CljZ28Ot.js",
+    "crosshair-ByBjbGdL.js",
+    "leagues-Cvjsy8-f.js",
+    "log-out-CNryKlgQ.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "course_mgmt",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 2156,
+    "p95": 2169,
+    "min": 2148,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1036,
+    "p95": 1040,
+    "min": 1032,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 207,
+   "cssKB": 69,
+   "api": 4,
+   "apiPaths": [
+    "/api/tournaments/private",
+    "/api/account/me",
+    "/api/org/:id/get",
+    "/api/org/:id/competitions"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "CourseMgmt-I_l4T-Nt.js",
+    "org-XXs7qXGF.js",
+    "index-B4JniUiT.js",
+    "eye-HfUCURyC.js",
+    "link-2-BiwTjlCU.js",
+    "pencil-BLAPzdZm.js",
+    "OrgTournaments-S3HneGVf.js",
+    "tournamentApi-mHH0h9XM.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "tv-BBlaF94v.js",
+    "target-wsArBhZ6.js",
+    "sliders-horizontal-B_r-H3Ze.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "calendar-iKQnb8j2.js",
+    "timer-DqinNiCs.js",
+    "PaceTvBoard-CDyxsPO5.js",
+    "facilityComp-CljZ28Ot.js",
+    "leagues-Cvjsy8-f.js",
+    "crosshair-ByBjbGdL.js",
+    "log-out-CNryKlgQ.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "course_mgmt",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 2093,
+    "p95": 2097,
+    "min": 2092,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1028,
+    "p95": 1036,
+    "min": 1024,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 207,
+   "cssKB": 69,
+   "api": 4,
+   "apiPaths": [
+    "/api/tournaments/private",
+    "/api/account/me",
+    "/api/org/:id/get",
+    "/api/org/:id/competitions"
+   ],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "CourseMgmt-I_l4T-Nt.js",
+    "org-XXs7qXGF.js",
+    "eye-HfUCURyC.js",
+    "index-B4JniUiT.js",
+    "link-2-BiwTjlCU.js",
+    "pencil-BLAPzdZm.js",
+    "OrgTournaments-S3HneGVf.js",
+    "tournamentApi-mHH0h9XM.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "tv-BBlaF94v.js",
+    "target-wsArBhZ6.js",
+    "sliders-horizontal-B_r-H3Ze.js",
+    "mail-zrB_8l-o.js",
+    "copy-M7NFY-cy.js",
+    "calendar-iKQnb8j2.js",
+    "timer-DqinNiCs.js",
+    "PaceTvBoard-CDyxsPO5.js",
+    "facilityComp-CljZ28Ot.js",
+    "leagues-Cvjsy8-f.js",
+    "crosshair-ByBjbGdL.js",
+    "log-out-CNryKlgQ.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "tour_watch",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 58,
+    "p95": 66,
+    "min": 51,
+    "n": 5
+   },
+   "fcp": {
+    "med": 48,
+    "p95": 60,
+    "min": 32,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 140,
+   "cssKB": 69,
+   "api": 0,
+   "apiPaths": [],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "TourWatch-CG4aTDbA.js",
+    "PublicBoard-LeMCsbpb.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "useSpectLive-odLCJQ58.js",
+    "tournamentApi-mHH0h9XM.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "tour_watch",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 44,
+    "p95": 46,
+    "min": 43,
+    "n": 5
+   },
+   "fcp": {
+    "med": 32,
+    "p95": 32,
+    "min": 32,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 140,
+   "cssKB": 69,
+   "api": 0,
+   "apiPaths": [],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "TourWatch-CG4aTDbA.js",
+    "PublicBoard-LeMCsbpb.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "tournamentApi-mHH0h9XM.js",
+    "useSpectLive-odLCJQ58.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "tour_watch",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 193,
+    "p95": 193,
+    "min": 191,
+    "n": 5
+   },
+   "fcp": {
+    "med": 88,
+    "p95": 92,
+    "min": 88,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 140,
+   "cssKB": 69,
+   "api": 0,
+   "apiPaths": [],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "TourWatch-CG4aTDbA.js",
+    "PublicBoard-LeMCsbpb.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "tournamentApi-mHH0h9XM.js",
+    "useSpectLive-odLCJQ58.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "tour_watch",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 129,
+    "p95": 142,
+    "min": 116,
+    "n": 5
+   },
+   "fcp": {
+    "med": 92,
+    "p95": 96,
+    "min": 84,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 140,
+   "cssKB": 69,
+   "api": 0,
+   "apiPaths": [],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "TourWatch-CG4aTDbA.js",
+    "PublicBoard-LeMCsbpb.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "tournamentApi-mHH0h9XM.js",
+    "useSpectLive-odLCJQ58.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "tour_watch",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 1622,
+    "p95": 1624,
+    "min": 1609,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1040,
+    "p95": 1044,
+    "min": 1036,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 140,
+   "cssKB": 69,
+   "api": 0,
+   "apiPaths": [],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "TourWatch-CG4aTDbA.js",
+    "PublicBoard-LeMCsbpb.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "tournamentApi-mHH0h9XM.js",
+    "useSpectLive-odLCJQ58.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "tour_watch",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 1573,
+    "p95": 1576,
+    "min": 1560,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1032,
+    "p95": 1036,
+    "min": 1024,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 140,
+   "cssKB": 69,
+   "api": 0,
+   "apiPaths": [],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "TourWatch-CG4aTDbA.js",
+    "PublicBoard-LeMCsbpb.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "useSpectLive-odLCJQ58.js",
+    "tournamentApi-mHH0h9XM.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "club_tv",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 61,
+    "p95": 67,
+    "min": 58,
+    "n": 5
+   },
+   "fcp": {
+    "med": 36,
+    "p95": 56,
+    "min": 28,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 146,
+   "cssKB": 69,
+   "api": 0,
+   "apiPaths": [],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "ClubTv-CZU6LEtf.js",
+    "PaceTvBoard-CDyxsPO5.js",
+    "tv-BBlaF94v.js",
+    "PublicBoard-LeMCsbpb.js",
+    "timer-DqinNiCs.js",
+    "clipboard-list-DxVfLTWW.js",
+    "TourPrimitives-DGauZbFS.js",
+    "org-XXs7qXGF.js",
+    "tournamentApi-mHH0h9XM.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "club_tv",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 45,
+    "p95": 61,
+    "min": 44,
+    "n": 5
+   },
+   "fcp": {
+    "med": 32,
+    "p95": 52,
+    "min": 28,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 146,
+   "cssKB": 69,
+   "api": 0,
+   "apiPaths": [],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "ClubTv-CZU6LEtf.js",
+    "tv-BBlaF94v.js",
+    "PaceTvBoard-CDyxsPO5.js",
+    "timer-DqinNiCs.js",
+    "PublicBoard-LeMCsbpb.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "org-XXs7qXGF.js",
+    "tournamentApi-mHH0h9XM.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "club_tv",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 214,
+    "p95": 230,
+    "min": 205,
+    "n": 5
+   },
+   "fcp": {
+    "med": 100,
+    "p95": 112,
+    "min": 96,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "shifts": [],
+   "jsKB": 146,
+   "cssKB": 69,
+   "api": 0,
+   "apiPaths": [],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "ClubTv-CZU6LEtf.js",
+    "PaceTvBoard-CDyxsPO5.js",
+    "timer-DqinNiCs.js",
+    "tv-BBlaF94v.js",
+    "PublicBoard-LeMCsbpb.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "org-XXs7qXGF.js",
+    "tournamentApi-mHH0h9XM.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "club_tv",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 140,
+    "p95": 147,
+    "min": 133,
+    "n": 5
+   },
+   "fcp": {
+    "med": 96,
+    "p95": 100,
+    "min": 88,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 146,
+   "cssKB": 69,
+   "api": 0,
+   "apiPaths": [],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "ClubTv-CZU6LEtf.js",
+    "PaceTvBoard-CDyxsPO5.js",
+    "tv-BBlaF94v.js",
+    "timer-DqinNiCs.js",
+    "PublicBoard-LeMCsbpb.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "org-XXs7qXGF.js",
+    "tournamentApi-mHH0h9XM.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "club_tv",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 1711,
+    "p95": 1716,
+    "min": 1706,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1036,
+    "p95": 1040,
+    "min": 1028,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "shifts": [],
+   "jsKB": 146,
+   "cssKB": 69,
+   "api": 0,
+   "apiPaths": [],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "ClubTv-CZU6LEtf.js",
+    "PaceTvBoard-CDyxsPO5.js",
+    "tv-BBlaF94v.js",
+    "timer-DqinNiCs.js",
+    "PublicBoard-LeMCsbpb.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "org-XXs7qXGF.js",
+    "tournamentApi-mHH0h9XM.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "club_tv",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 1673,
+    "p95": 1682,
+    "min": 1672,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1032,
+    "p95": 1040,
+    "min": 1024,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "shifts": [],
+   "jsKB": 146,
+   "cssKB": 69,
+   "api": 0,
+   "apiPaths": [],
+   "chunks": [
+    "index-YD9Dy6tT.js",
+    "ClubTv-CZU6LEtf.js",
+    "tv-BBlaF94v.js",
+    "PaceTvBoard-CDyxsPO5.js",
+    "timer-DqinNiCs.js",
+    "PublicBoard-LeMCsbpb.js",
+    "TourPrimitives-DGauZbFS.js",
+    "clipboard-list-DxVfLTWW.js",
+    "org-XXs7qXGF.js",
+    "tournamentApi-mHH0h9XM.js"
+   ],
+   "failed": 0
+  }
+ ],
+ "interact": [
+  {
+   "id": "hole_to_card",
+   "profile": "none",
+   "ms": {
+    "med": 16,
+    "p95": 19,
+    "min": 16,
+    "n": 5
+   },
+   "runs": [
+    19,
+    16,
+    17,
+    16,
+    16
+   ]
+  },
+  {
+   "id": "cell_to_editor",
+   "profile": "none",
+   "ms": {
+    "med": 14,
+    "p95": 14,
+    "min": 13,
+    "n": 5
+   },
+   "runs": [
+    14,
+    13,
+    14,
+    14,
+    14
+   ]
+  },
+  {
+   "id": "editor_score",
+   "profile": "none",
+   "ms": {
+    "med": 13,
+    "p95": 14,
+    "min": 13,
+    "n": 5
+   },
+   "runs": [
+    13,
+    13,
+    13,
+    14,
+    14
+   ]
+  },
+  {
+   "id": "editor_done_to_cell",
+   "profile": "none",
+   "ms": {
+    "med": 14,
+    "p95": 14,
+    "min": 14,
+    "n": 5
+   },
+   "runs": [
+    14,
+    14,
+    14,
+    14,
+    14
+   ]
+  },
+  {
+   "id": "card_to_hole",
+   "profile": "none",
+   "ms": {
+    "med": 14,
+    "p95": 14,
+    "min": 13,
+    "n": 5
+   },
+   "runs": [
+    13,
+    13,
+    14,
+    14,
+    14
+   ],
+   "note": "map rebuilt 0/5; pan kept 5/5"
+  },
+  {
+   "id": "board_to_play",
+   "profile": "none",
+   "ms": {
+    "med": 14,
+    "p95": 14,
+    "min": 13,
+    "n": 5
+   },
+   "runs": [
+    14,
+    13,
+    14,
+    14,
+    14
+   ]
+  },
+  {
+   "id": "history_open_cup",
+   "profile": "none",
+   "ms": {
+    "med": 17,
+    "p95": 17,
+    "min": 16,
+    "n": 5
+   },
+   "runs": [
+    17,
+    17,
+    17,
+    16,
+    16
+   ]
+  },
+  {
+   "id": "home_to_round",
+   "profile": "none",
+   "ms": {
+    "med": 44,
+    "p95": 53,
+    "min": 41,
+    "n": 5
+   },
+   "runs": [
+    41,
+    53,
+    49,
+    44,
+    44
+   ]
+  },
+  {
+   "id": "hole_to_card",
+   "profile": "cpu4",
+   "ms": {
+    "med": 66,
+    "p95": 67,
+    "min": 64,
+    "n": 5
+   },
+   "runs": [
+    67,
+    64,
+    66,
+    64,
+    67
+   ]
+  },
+  {
+   "id": "cell_to_editor",
+   "profile": "cpu4",
+   "ms": {
+    "med": 46,
+    "p95": 54,
+    "min": 45,
+    "n": 5
+   },
+   "runs": [
+    45,
+    45,
+    54,
+    48,
+    46
+   ]
+  },
+  {
+   "id": "editor_score",
+   "profile": "cpu4",
+   "ms": {
+    "med": 32,
+    "p95": 36,
+    "min": 29,
+    "n": 5
+   },
+   "runs": [
+    29,
+    32,
+    32,
+    35,
+    36
+   ]
+  },
+  {
+   "id": "editor_done_to_cell",
+   "profile": "cpu4",
+   "ms": {
+    "med": 22,
+    "p95": 23,
+    "min": 21,
+    "n": 5
+   },
+   "runs": [
+    21,
+    21,
+    22,
+    22,
+    23
+   ]
+  },
+  {
+   "id": "card_to_hole",
+   "profile": "cpu4",
+   "ms": {
+    "med": 25,
+    "p95": 27,
+    "min": 24,
+    "n": 5
+   },
+   "runs": [
+    25,
+    24,
+    27,
+    25,
+    24
+   ],
+   "note": "map rebuilt 0/5; pan kept 5/5"
+  },
+  {
+   "id": "board_to_play",
+   "profile": "cpu4",
+   "ms": {
+    "med": 44,
+    "p95": 45,
+    "min": 42,
+    "n": 5
+   },
+   "runs": [
+    44,
+    44,
+    43,
+    42,
+    45
+   ]
+  },
+  {
+   "id": "history_open_cup",
+   "profile": "cpu4",
+   "ms": {
+    "med": 80,
+    "p95": 86,
+    "min": 74,
+    "n": 5
+   },
+   "runs": [
+    74,
+    86,
+    74,
+    80,
+    80
+   ]
+  },
+  {
+   "id": "home_to_round",
+   "profile": "cpu4",
+   "ms": {
+    "med": 145,
+    "p95": 164,
+    "min": 136,
+    "n": 5
+   },
+   "runs": [
+    148,
+    164,
+    141,
+    145,
+    136
+   ]
+  }
+ ]
+}

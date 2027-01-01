@@ -1,0 +1,1115 @@
+{
+ "about": "Pre-STORE GolfRound storage layout captured from commit aff8c17 (monolithic `state` + `appliedOps`, `cmv:<n>` revision shards, `sconf`). Used by worker/store_round_test.mjs to prove a round written by the old build is read, migrated and continued by the new layer.",
+ "code": "EWBM",
+ "ops": [
+  {
+   "op": {
+    "opId": "old_1",
+    "scorer": "devA",
+    "seq": 1,
+    "basis": 0,
+    "kind": "score",
+    "player": "p1",
+    "hole": 1,
+    "value": 5
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_1",
+    "applied": true,
+    "cellKey": "score:p1:1",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_2",
+    "scorer": "devA",
+    "seq": 2,
+    "basis": 0,
+    "kind": "score",
+    "player": "p1",
+    "hole": 2,
+    "value": 3
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_2",
+    "applied": true,
+    "cellKey": "score:p1:2",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_3",
+    "scorer": "devA",
+    "seq": 3,
+    "basis": 0,
+    "kind": "score",
+    "player": "p1",
+    "hole": 3,
+    "value": 4
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_3",
+    "applied": true,
+    "cellKey": "score:p1:3",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_4",
+    "scorer": "devA",
+    "seq": 4,
+    "basis": 0,
+    "kind": "score",
+    "player": "p1",
+    "hole": 4,
+    "value": 5
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_4",
+    "applied": true,
+    "cellKey": "score:p1:4",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_5",
+    "scorer": "devA",
+    "seq": 5,
+    "basis": 0,
+    "kind": "score",
+    "player": "p1",
+    "hole": 5,
+    "value": 3
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_5",
+    "applied": true,
+    "cellKey": "score:p1:5",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_6",
+    "scorer": "devA",
+    "seq": 6,
+    "basis": 0,
+    "kind": "score",
+    "player": "p1",
+    "hole": 6,
+    "value": 4
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_6",
+    "applied": true,
+    "cellKey": "score:p1:6",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_7",
+    "scorer": "devA",
+    "seq": 7,
+    "basis": 0,
+    "kind": "score",
+    "player": "p1",
+    "hole": 7,
+    "value": 5
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_7",
+    "applied": true,
+    "cellKey": "score:p1:7",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_8",
+    "scorer": "devA",
+    "seq": 8,
+    "basis": 0,
+    "kind": "score",
+    "player": "p1",
+    "hole": 8,
+    "value": 3
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_8",
+    "applied": true,
+    "cellKey": "score:p1:8",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_9",
+    "scorer": "devA",
+    "seq": 9,
+    "basis": 0,
+    "kind": "score",
+    "player": "p1",
+    "hole": 9,
+    "value": 4
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_9",
+    "applied": true,
+    "cellKey": "score:p1:9",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_10",
+    "scorer": "devA",
+    "seq": 10,
+    "basis": 0,
+    "kind": "score",
+    "player": "p2",
+    "hole": 1,
+    "value": 3
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_10",
+    "applied": true,
+    "cellKey": "score:p2:1",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_11",
+    "scorer": "devA",
+    "seq": 11,
+    "basis": 0,
+    "kind": "score",
+    "player": "p2",
+    "hole": 2,
+    "value": 4
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_11",
+    "applied": true,
+    "cellKey": "score:p2:2",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_12",
+    "scorer": "devA",
+    "seq": 12,
+    "basis": 0,
+    "kind": "score",
+    "player": "p2",
+    "hole": 3,
+    "value": 5
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_12",
+    "applied": true,
+    "cellKey": "score:p2:3",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_13",
+    "scorer": "devA",
+    "seq": 13,
+    "basis": 0,
+    "kind": "score",
+    "player": "p2",
+    "hole": 4,
+    "value": 3
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_13",
+    "applied": true,
+    "cellKey": "score:p2:4",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_14",
+    "scorer": "devA",
+    "seq": 14,
+    "basis": 0,
+    "kind": "score",
+    "player": "p2",
+    "hole": 5,
+    "value": 4
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_14",
+    "applied": true,
+    "cellKey": "score:p2:5",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_15",
+    "scorer": "devA",
+    "seq": 15,
+    "basis": 0,
+    "kind": "score",
+    "player": "p2",
+    "hole": 6,
+    "value": 5
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_15",
+    "applied": true,
+    "cellKey": "score:p2:6",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_16",
+    "scorer": "devA",
+    "seq": 16,
+    "basis": 0,
+    "kind": "score",
+    "player": "p2",
+    "hole": 7,
+    "value": 3
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_16",
+    "applied": true,
+    "cellKey": "score:p2:7",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_17",
+    "scorer": "devA",
+    "seq": 17,
+    "basis": 0,
+    "kind": "score",
+    "player": "p2",
+    "hole": 8,
+    "value": 4
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_17",
+    "applied": true,
+    "cellKey": "score:p2:8",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_18",
+    "scorer": "devA",
+    "seq": 18,
+    "basis": 0,
+    "kind": "score",
+    "player": "p2",
+    "hole": 9,
+    "value": 5
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_18",
+    "applied": true,
+    "cellKey": "score:p2:9",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_19",
+    "scorer": "devA",
+    "seq": 19,
+    "basis": 0,
+    "kind": "score",
+    "player": "p3",
+    "hole": 1,
+    "value": 4
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_19",
+    "applied": true,
+    "cellKey": "score:p3:1",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_20",
+    "scorer": "devA",
+    "seq": 20,
+    "basis": 0,
+    "kind": "score",
+    "player": "p3",
+    "hole": 2,
+    "value": 5
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_20",
+    "applied": true,
+    "cellKey": "score:p3:2",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_21",
+    "scorer": "devA",
+    "seq": 21,
+    "basis": 0,
+    "kind": "score",
+    "player": "p3",
+    "hole": 3,
+    "value": 3
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_21",
+    "applied": true,
+    "cellKey": "score:p3:3",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_22",
+    "scorer": "devA",
+    "seq": 22,
+    "basis": 0,
+    "kind": "score",
+    "player": "p3",
+    "hole": 4,
+    "value": 4
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_22",
+    "applied": true,
+    "cellKey": "score:p3:4",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_23",
+    "scorer": "devA",
+    "seq": 23,
+    "basis": 0,
+    "kind": "score",
+    "player": "p3",
+    "hole": 5,
+    "value": 5
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_23",
+    "applied": true,
+    "cellKey": "score:p3:5",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_24",
+    "scorer": "devA",
+    "seq": 24,
+    "basis": 0,
+    "kind": "score",
+    "player": "p3",
+    "hole": 6,
+    "value": 3
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_24",
+    "applied": true,
+    "cellKey": "score:p3:6",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_25",
+    "scorer": "devA",
+    "seq": 25,
+    "basis": 0,
+    "kind": "score",
+    "player": "p3",
+    "hole": 7,
+    "value": 4
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_25",
+    "applied": true,
+    "cellKey": "score:p3:7",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_26",
+    "scorer": "devA",
+    "seq": 26,
+    "basis": 0,
+    "kind": "score",
+    "player": "p3",
+    "hole": 8,
+    "value": 5
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_26",
+    "applied": true,
+    "cellKey": "score:p3:8",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_27",
+    "scorer": "devA",
+    "seq": 27,
+    "basis": 0,
+    "kind": "score",
+    "player": "p3",
+    "hole": 9,
+    "value": 3
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_27",
+    "applied": true,
+    "cellKey": "score:p3:9",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_28",
+    "scorer": "devA",
+    "seq": 28,
+    "basis": 0,
+    "kind": "stat",
+    "player": "p1",
+    "hole": 1,
+    "key": "putts",
+    "value": 2
+   },
+   "ack": {
+    "type": "opAck",
+    "opId": "old_28",
+    "applied": true,
+    "cellKey": "stat:putts:p1:1",
+    "rev": 1
+   }
+  },
+  {
+   "op": {
+    "opId": "old_29",
+    "scorer": "devB",
+    "seq": 1,
+    "basis": 0,
+    "kind": "score",
+    "player": "p2",
+    "hole": 1,
+    "value": 7
+   },
+   "ack": {
+    "type": "opConflict",
+    "opId": "old_29",
+    "cellKey": "score:p2:1",
+    "server": {
+     "value": 3,
+     "rev": 1
+    }
+   }
+  }
+ ],
+ "store": {
+  "state": {
+   "name": "Old Layout Round",
+   "players": [
+    {
+     "id": "p1",
+     "name": "Pat",
+     "hcp": 4
+    },
+    {
+     "id": "p2",
+     "name": "Sam",
+     "hcp": 12
+    },
+    {
+     "id": "p3",
+     "name": "Lee",
+     "hcp": 20
+    }
+   ],
+   "orgId": null,
+   "env": "prod",
+   "code": "EWBM",
+   "formats": {
+    "net": true,
+    "gross": true
+   },
+   "collectHcp": false,
+   "teamMode": null,
+   "scores": {
+    "p1": {
+     "1": 5,
+     "2": 3,
+     "3": 4,
+     "4": 5,
+     "5": 3,
+     "6": 4,
+     "7": 5,
+     "8": 3,
+     "9": 4
+    },
+    "p2": {
+     "1": 3,
+     "2": 4,
+     "3": 5,
+     "4": 3,
+     "5": 4,
+     "6": 5,
+     "7": 3,
+     "8": 4,
+     "9": 5
+    },
+    "p3": {
+     "1": 4,
+     "2": 5,
+     "3": 3,
+     "4": 4,
+     "5": 5,
+     "6": 3,
+     "7": 4,
+     "8": 5,
+     "9": 3,
+     "10": 6
+    }
+   },
+   "stats": {
+    "p1": {
+     "1": {
+      "putts": 2
+     }
+    }
+   },
+   "statBy": {
+    "p1": {
+     "1": {
+      "putts": "g:-"
+     }
+    }
+   },
+   "wolf": {},
+   "createdAt": 1797502513759,
+   "cellMeta": {
+    "score:p1:1": {
+     "rev": 1
+    },
+    "score:p1:2": {
+     "rev": 1
+    },
+    "score:p1:3": {
+     "rev": 1
+    },
+    "score:p1:4": {
+     "rev": 1
+    },
+    "score:p1:5": {
+     "rev": 1
+    },
+    "score:p1:6": {
+     "rev": 1
+    },
+    "score:p1:7": {
+     "rev": 1
+    },
+    "score:p1:8": {
+     "rev": 1
+    },
+    "score:p1:9": {
+     "rev": 1
+    },
+    "score:p2:1": {
+     "rev": 1
+    },
+    "score:p2:2": {
+     "rev": 1
+    },
+    "score:p2:3": {
+     "rev": 1
+    },
+    "score:p2:4": {
+     "rev": 1
+    },
+    "score:p2:5": {
+     "rev": 1
+    },
+    "score:p2:6": {
+     "rev": 1
+    },
+    "score:p2:7": {
+     "rev": 1
+    },
+    "score:p2:8": {
+     "rev": 1
+    },
+    "score:p2:9": {
+     "rev": 1
+    },
+    "score:p3:1": {
+     "rev": 1
+    },
+    "score:p3:2": {
+     "rev": 1
+    },
+    "score:p3:3": {
+     "rev": 1
+    },
+    "score:p3:4": {
+     "rev": 1
+    },
+    "score:p3:5": {
+     "rev": 1
+    },
+    "score:p3:6": {
+     "rev": 1
+    },
+    "score:p3:7": {
+     "rev": 1
+    },
+    "score:p3:8": {
+     "rev": 1
+    },
+    "score:p3:9": {
+     "rev": 1
+    },
+    "stat:putts:p1:1": {
+     "rev": 1
+    },
+    "score:p3:10": {
+     "rev": 1
+    }
+   }
+  },
+  "appliedOps": {
+   "old_1": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p1:1",
+    "author": "c:devA",
+    "ts": 1797502513826
+   },
+   "old_2": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p1:2",
+    "author": "c:devA",
+    "ts": 1797502513833
+   },
+   "old_3": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p1:3",
+    "author": "c:devA",
+    "ts": 1797502513844
+   },
+   "old_4": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p1:4",
+    "author": "c:devA",
+    "ts": 1797502513854
+   },
+   "old_5": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p1:5",
+    "author": "c:devA",
+    "ts": 1797502513864
+   },
+   "old_6": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p1:6",
+    "author": "c:devA",
+    "ts": 1797502513874
+   },
+   "old_7": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p1:7",
+    "author": "c:devA",
+    "ts": 1797502513885
+   },
+   "old_8": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p1:8",
+    "author": "c:devA",
+    "ts": 1797502513894
+   },
+   "old_9": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p1:9",
+    "author": "c:devA",
+    "ts": 1797502513904
+   },
+   "old_10": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p2:1",
+    "author": "c:devA",
+    "ts": 1797502513915
+   },
+   "old_11": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p2:2",
+    "author": "c:devA",
+    "ts": 1797502513925
+   },
+   "old_12": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p2:3",
+    "author": "c:devA",
+    "ts": 1797502513935
+   },
+   "old_13": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p2:4",
+    "author": "c:devA",
+    "ts": 1797502513946
+   },
+   "old_14": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p2:5",
+    "author": "c:devA",
+    "ts": 1797502513956
+   },
+   "old_15": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p2:6",
+    "author": "c:devA",
+    "ts": 1797502513966
+   },
+   "old_16": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p2:7",
+    "author": "c:devA",
+    "ts": 1797502513977
+   },
+   "old_17": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p2:8",
+    "author": "c:devA",
+    "ts": 1797502513987
+   },
+   "old_18": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p2:9",
+    "author": "c:devA",
+    "ts": 1797502513997
+   },
+   "old_19": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p3:1",
+    "author": "c:devA",
+    "ts": 1797502514008
+   },
+   "old_20": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p3:2",
+    "author": "c:devA",
+    "ts": 1797502514018
+   },
+   "old_21": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p3:3",
+    "author": "c:devA",
+    "ts": 1797502514029
+   },
+   "old_22": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p3:4",
+    "author": "c:devA",
+    "ts": 1797502514039
+   },
+   "old_23": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p3:5",
+    "author": "c:devA",
+    "ts": 1797502514048
+   },
+   "old_24": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p3:6",
+    "author": "c:devA",
+    "ts": 1797502514059
+   },
+   "old_25": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p3:7",
+    "author": "c:devA",
+    "ts": 1797502514069
+   },
+   "old_26": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p3:8",
+    "author": "c:devA",
+    "ts": 1797502514079
+   },
+   "old_27": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "score:p3:9",
+    "author": "c:devA",
+    "ts": 1797502514090
+   },
+   "old_28": {
+    "outcome": "applied",
+    "rev": 1,
+    "cellKey": "stat:putts:p1:1",
+    "author": "c:devA",
+    "ts": 1797502514100
+   },
+   "old_29": {
+    "outcome": "conflict",
+    "rev": 1,
+    "cellKey": "score:p2:1",
+    "author": "c:devB",
+    "value": 3,
+    "ts": 1797502514110
+   }
+  },
+  "sconf": {
+   "score:p2:1": {
+    "rev": 1,
+    "pid": "p2",
+    "hole": 1,
+    "at": 1797502514110
+   }
+  },
+  "cmv:1": {
+   "stat:putts:p1:1": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 28
+   }
+  },
+  "cmv:15": {
+   "score:p3:9": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 27
+   }
+  },
+  "cmv:16": {
+   "score:p2:9": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 18
+   },
+   "score:p3:8": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 26
+   }
+  },
+  "cmv:17": {
+   "score:p1:9": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 9
+   },
+   "score:p2:8": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 17
+   },
+   "score:p3:7": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 25
+   }
+  },
+  "cmv:18": {
+   "score:p1:8": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 8
+   },
+   "score:p2:7": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 16
+   },
+   "score:p3:6": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 24
+   }
+  },
+  "cmv:19": {
+   "score:p1:7": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 7
+   },
+   "score:p2:6": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 15
+   },
+   "score:p3:5": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 23
+   }
+  },
+  "cmv:20": {
+   "score:p1:6": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 6
+   },
+   "score:p2:5": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 14
+   },
+   "score:p3:4": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 22
+   }
+  },
+  "cmv:21": {
+   "score:p1:5": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 5
+   },
+   "score:p2:4": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 13
+   },
+   "score:p3:3": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 21
+   }
+  },
+  "cmv:22": {
+   "score:p1:4": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 4
+   },
+   "score:p2:3": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 12
+   },
+   "score:p3:2": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 20
+   }
+  },
+  "cmv:23": {
+   "score:p1:3": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 3
+   },
+   "score:p2:2": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 11
+   },
+   "score:p3:1": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 19
+   }
+  },
+  "cmv:24": {
+   "score:p1:2": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 2
+   },
+   "score:p2:1": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 10
+   }
+  },
+  "cmv:25": {
+   "score:p1:1": {
+    "rev": 1,
+    "scorer": "c:devA",
+    "seq": 1
+   },
+   "score:p3:10": {
+    "rev": 1,
+    "scorer": "legacy",
+    "seq": 0
+   }
+  }
+ }
+}

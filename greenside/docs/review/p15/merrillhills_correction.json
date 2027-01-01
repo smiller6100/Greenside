@@ -1,0 +1,946 @@
+{
+ "_howto": "NOT applied. docs/review/p15/PROD_CORRECTIONS.md. Fill baseVersion, preview first. Generated from worker/fixtures/corpus/legend_merrillhills_2026.json; proven by worker/p12f_mapaudit_test.mjs section L.",
+ "body": {
+  "id": "c_d33c5b93",
+  "baseVersion": "<version shown on the course's scorecard screen>",
+  "opId": "merrillhills-2026-official-card",
+  "preview": true,
+  "reason": "Match the club's official 2026 scorecard (hole 17 is a par 5)",
+  "evidence": "https://www.thelegendclubs.com/_filelib/FileCabinet/Scorecard/2026/MerrillHills_2026.pdf (official 2026 scorecard)",
+  "verify": true,
+  "replace": {
+   "holes": [
+    {
+     "num": 1,
+     "par": 4,
+     "si": 7,
+     "yards": 389
+    },
+    {
+     "num": 2,
+     "par": 5,
+     "si": 3,
+     "yards": 522
+    },
+    {
+     "num": 3,
+     "par": 4,
+     "si": 5,
+     "yards": 373
+    },
+    {
+     "num": 4,
+     "par": 5,
+     "si": 9,
+     "yards": 489
+    },
+    {
+     "num": 5,
+     "par": 3,
+     "si": 17,
+     "yards": 198
+    },
+    {
+     "num": 6,
+     "par": 4,
+     "si": 13,
+     "yards": 370
+    },
+    {
+     "num": 7,
+     "par": 4,
+     "si": 1,
+     "yards": 427
+    },
+    {
+     "num": 8,
+     "par": 4,
+     "si": 11,
+     "yards": 356
+    },
+    {
+     "num": 9,
+     "par": 3,
+     "si": 15,
+     "yards": 180
+    },
+    {
+     "num": 10,
+     "par": 4,
+     "si": 6,
+     "yards": 417
+    },
+    {
+     "num": 11,
+     "par": 4,
+     "si": 12,
+     "yards": 370
+    },
+    {
+     "num": 12,
+     "par": 3,
+     "si": 16,
+     "yards": 152
+    },
+    {
+     "num": 13,
+     "par": 5,
+     "si": 4,
+     "yards": 495
+    },
+    {
+     "num": 14,
+     "par": 4,
+     "si": 10,
+     "yards": 385
+    },
+    {
+     "num": 15,
+     "par": 4,
+     "si": 14,
+     "yards": 385
+    },
+    {
+     "num": 16,
+     "par": 3,
+     "si": 18,
+     "yards": 127
+    },
+    {
+     "num": 17,
+     "par": 5,
+     "si": 2,
+     "yards": 509
+    },
+    {
+     "num": 18,
+     "par": 4,
+     "si": 8,
+     "yards": 404
+    }
+   ],
+   "tees": [
+    {
+     "name": "Black",
+     "gender": "M",
+     "rating": 73.9,
+     "slope": 136,
+     "total": 6981,
+     "holes": [
+      {
+       "num": 1,
+       "par": 4,
+       "si": 7,
+       "yards": 448
+      },
+      {
+       "num": 2,
+       "par": 5,
+       "si": 3,
+       "yards": 546
+      },
+      {
+       "num": 3,
+       "par": 4,
+       "si": 5,
+       "yards": 383
+      },
+      {
+       "num": 4,
+       "par": 5,
+       "si": 9,
+       "yards": 506
+      },
+      {
+       "num": 5,
+       "par": 3,
+       "si": 17,
+       "yards": 208
+      },
+      {
+       "num": 6,
+       "par": 4,
+       "si": 13,
+       "yards": 395
+      },
+      {
+       "num": 7,
+       "par": 4,
+       "si": 1,
+       "yards": 440
+      },
+      {
+       "num": 8,
+       "par": 4,
+       "si": 11,
+       "yards": 407
+      },
+      {
+       "num": 9,
+       "par": 3,
+       "si": 15,
+       "yards": 205
+      },
+      {
+       "num": 10,
+       "par": 4,
+       "si": 6,
+       "yards": 428
+      },
+      {
+       "num": 11,
+       "par": 4,
+       "si": 12,
+       "yards": 411
+      },
+      {
+       "num": 12,
+       "par": 3,
+       "si": 16,
+       "yards": 166
+      },
+      {
+       "num": 13,
+       "par": 5,
+       "si": 4,
+       "yards": 532
+      },
+      {
+       "num": 14,
+       "par": 4,
+       "si": 10,
+       "yards": 417
+      },
+      {
+       "num": 15,
+       "par": 4,
+       "si": 14,
+       "yards": 385
+      },
+      {
+       "num": 16,
+       "par": 3,
+       "si": 18,
+       "yards": 148
+      },
+      {
+       "num": 17,
+       "par": 5,
+       "si": 2,
+       "yards": 537
+      },
+      {
+       "num": 18,
+       "par": 4,
+       "si": 8,
+       "yards": 419
+      }
+     ]
+    },
+    {
+     "name": "Blue",
+     "gender": "M",
+     "rating": 72,
+     "slope": 131,
+     "total": 6548,
+     "holes": [
+      {
+       "num": 1,
+       "par": 4,
+       "si": 7,
+       "yards": 389
+      },
+      {
+       "num": 2,
+       "par": 5,
+       "si": 3,
+       "yards": 522
+      },
+      {
+       "num": 3,
+       "par": 4,
+       "si": 5,
+       "yards": 373
+      },
+      {
+       "num": 4,
+       "par": 5,
+       "si": 9,
+       "yards": 489
+      },
+      {
+       "num": 5,
+       "par": 3,
+       "si": 17,
+       "yards": 198
+      },
+      {
+       "num": 6,
+       "par": 4,
+       "si": 13,
+       "yards": 370
+      },
+      {
+       "num": 7,
+       "par": 4,
+       "si": 1,
+       "yards": 427
+      },
+      {
+       "num": 8,
+       "par": 4,
+       "si": 11,
+       "yards": 356
+      },
+      {
+       "num": 9,
+       "par": 3,
+       "si": 15,
+       "yards": 180
+      },
+      {
+       "num": 10,
+       "par": 4,
+       "si": 6,
+       "yards": 417
+      },
+      {
+       "num": 11,
+       "par": 4,
+       "si": 12,
+       "yards": 370
+      },
+      {
+       "num": 12,
+       "par": 3,
+       "si": 16,
+       "yards": 152
+      },
+      {
+       "num": 13,
+       "par": 5,
+       "si": 4,
+       "yards": 495
+      },
+      {
+       "num": 14,
+       "par": 4,
+       "si": 10,
+       "yards": 385
+      },
+      {
+       "num": 15,
+       "par": 4,
+       "si": 14,
+       "yards": 385
+      },
+      {
+       "num": 16,
+       "par": 3,
+       "si": 18,
+       "yards": 127
+      },
+      {
+       "num": 17,
+       "par": 5,
+       "si": 2,
+       "yards": 509
+      },
+      {
+       "num": 18,
+       "par": 4,
+       "si": 8,
+       "yards": 404
+      }
+     ]
+    },
+    {
+     "name": "White",
+     "gender": "M",
+     "rating": 70.2,
+     "slope": 127,
+     "total": 6177,
+     "holes": [
+      {
+       "num": 1,
+       "par": 4,
+       "si": 7,
+       "yards": 382
+      },
+      {
+       "num": 2,
+       "par": 5,
+       "si": 3,
+       "yards": 502
+      },
+      {
+       "num": 3,
+       "par": 4,
+       "si": 5,
+       "yards": 363
+      },
+      {
+       "num": 4,
+       "par": 5,
+       "si": 9,
+       "yards": 476
+      },
+      {
+       "num": 5,
+       "par": 3,
+       "si": 17,
+       "yards": 177
+      },
+      {
+       "num": 6,
+       "par": 4,
+       "si": 13,
+       "yards": 344
+      },
+      {
+       "num": 7,
+       "par": 4,
+       "si": 1,
+       "yards": 377
+      },
+      {
+       "num": 8,
+       "par": 4,
+       "si": 11,
+       "yards": 343
+      },
+      {
+       "num": 9,
+       "par": 3,
+       "si": 15,
+       "yards": 170
+      },
+      {
+       "num": 10,
+       "par": 4,
+       "si": 6,
+       "yards": 407
+      },
+      {
+       "num": 11,
+       "par": 4,
+       "si": 12,
+       "yards": 358
+      },
+      {
+       "num": 12,
+       "par": 3,
+       "si": 16,
+       "yards": 141
+      },
+      {
+       "num": 13,
+       "par": 5,
+       "si": 4,
+       "yards": 472
+      },
+      {
+       "num": 14,
+       "par": 4,
+       "si": 10,
+       "yards": 373
+      },
+      {
+       "num": 15,
+       "par": 4,
+       "si": 14,
+       "yards": 362
+      },
+      {
+       "num": 16,
+       "par": 3,
+       "si": 18,
+       "yards": 119
+      },
+      {
+       "num": 17,
+       "par": 5,
+       "si": 2,
+       "yards": 463
+      },
+      {
+       "num": 18,
+       "par": 4,
+       "si": 8,
+       "yards": 348
+      }
+     ]
+    },
+    {
+     "name": "Gold",
+     "gender": "M",
+     "rating": 67.2,
+     "slope": 121,
+     "total": 5537,
+     "holes": [
+      {
+       "num": 1,
+       "par": 4,
+       "si": 7,
+       "yards": 294
+      },
+      {
+       "num": 2,
+       "par": 5,
+       "si": 3,
+       "yards": 408
+      },
+      {
+       "num": 3,
+       "par": 4,
+       "si": 5,
+       "yards": 363
+      },
+      {
+       "num": 4,
+       "par": 5,
+       "si": 9,
+       "yards": 424
+      },
+      {
+       "num": 5,
+       "par": 3,
+       "si": 17,
+       "yards": 160
+      },
+      {
+       "num": 6,
+       "par": 4,
+       "si": 13,
+       "yards": 293
+      },
+      {
+       "num": 7,
+       "par": 4,
+       "si": 1,
+       "yards": 333
+      },
+      {
+       "num": 8,
+       "par": 4,
+       "si": 11,
+       "yards": 343
+      },
+      {
+       "num": 9,
+       "par": 3,
+       "si": 15,
+       "yards": 146
+      },
+      {
+       "num": 10,
+       "par": 4,
+       "si": 6,
+       "yards": 318
+      },
+      {
+       "num": 11,
+       "par": 4,
+       "si": 12,
+       "yards": 348
+      },
+      {
+       "num": 12,
+       "par": 3,
+       "si": 16,
+       "yards": 122
+      },
+      {
+       "num": 13,
+       "par": 5,
+       "si": 4,
+       "yards": 396
+      },
+      {
+       "num": 14,
+       "par": 4,
+       "si": 10,
+       "yards": 363
+      },
+      {
+       "num": 15,
+       "par": 4,
+       "si": 14,
+       "yards": 340
+      },
+      {
+       "num": 16,
+       "par": 3,
+       "si": 18,
+       "yards": 98
+      },
+      {
+       "num": 17,
+       "par": 5,
+       "si": 2,
+       "yards": 440
+      },
+      {
+       "num": 18,
+       "par": 4,
+       "si": 8,
+       "yards": 348
+      }
+     ]
+    },
+    {
+     "name": "Red",
+     "gender": "F",
+     "rating": 71,
+     "slope": 125,
+     "total": 5237,
+     "holes": [
+      {
+       "num": 1,
+       "par": 4,
+       "si": 7,
+       "yards": 294
+      },
+      {
+       "num": 2,
+       "par": 5,
+       "si": 3,
+       "yards": 408
+      },
+      {
+       "num": 3,
+       "par": 4,
+       "si": 13,
+       "yards": 255
+      },
+      {
+       "num": 4,
+       "par": 5,
+       "si": 5,
+       "yards": 418
+      },
+      {
+       "num": 5,
+       "par": 3,
+       "si": 17,
+       "yards": 124
+      },
+      {
+       "num": 6,
+       "par": 4,
+       "si": 11,
+       "yards": 293
+      },
+      {
+       "num": 7,
+       "par": 4,
+       "si": 1,
+       "yards": 333
+      },
+      {
+       "num": 8,
+       "par": 4,
+       "si": 9,
+       "yards": 274
+      },
+      {
+       "num": 9,
+       "par": 3,
+       "si": 15,
+       "yards": 146
+      },
+      {
+       "num": 10,
+       "par": 4,
+       "si": 4,
+       "yards": 318
+      },
+      {
+       "num": 11,
+       "par": 4,
+       "si": 10,
+       "yards": 310
+      },
+      {
+       "num": 12,
+       "par": 3,
+       "si": 18,
+       "yards": 122
+      },
+      {
+       "num": 13,
+       "par": 5,
+       "si": 6,
+       "yards": 396
+      },
+      {
+       "num": 14,
+       "par": 4,
+       "si": 12,
+       "yards": 320
+      },
+      {
+       "num": 15,
+       "par": 4,
+       "si": 14,
+       "yards": 340
+      },
+      {
+       "num": 16,
+       "par": 3,
+       "si": 16,
+       "yards": 98
+      },
+      {
+       "num": 17,
+       "par": 5,
+       "si": 2,
+       "yards": 440
+      },
+      {
+       "num": 18,
+       "par": 4,
+       "si": 8,
+       "yards": 348
+      }
+     ]
+    },
+    {
+     "name": "Orange",
+     "gender": "F",
+     "rating": 67.8,
+     "slope": 118,
+     "total": 4691,
+     "holes": [
+      {
+       "num": 1,
+       "par": 4,
+       "si": 7,
+       "yards": 240
+      },
+      {
+       "num": 2,
+       "par": 5,
+       "si": 3,
+       "yards": 350
+      },
+      {
+       "num": 3,
+       "par": 4,
+       "si": 13,
+       "yards": 255
+      },
+      {
+       "num": 4,
+       "par": 5,
+       "si": 5,
+       "yards": 330
+      },
+      {
+       "num": 5,
+       "par": 3,
+       "si": 17,
+       "yards": 124
+      },
+      {
+       "num": 6,
+       "par": 4,
+       "si": 11,
+       "yards": 293
+      },
+      {
+       "num": 7,
+       "par": 4,
+       "si": 1,
+       "yards": 270
+      },
+      {
+       "num": 8,
+       "par": 4,
+       "si": 9,
+       "yards": 274
+      },
+      {
+       "num": 9,
+       "par": 3,
+       "si": 15,
+       "yards": 146
+      },
+      {
+       "num": 10,
+       "par": 4,
+       "si": 4,
+       "yards": 318
+      },
+      {
+       "num": 11,
+       "par": 4,
+       "si": 10,
+       "yards": 310
+      },
+      {
+       "num": 12,
+       "par": 3,
+       "si": 18,
+       "yards": 85
+      },
+      {
+       "num": 13,
+       "par": 5,
+       "si": 6,
+       "yards": 327
+      },
+      {
+       "num": 14,
+       "par": 4,
+       "si": 12,
+       "yards": 320
+      },
+      {
+       "num": 15,
+       "par": 4,
+       "si": 14,
+       "yards": 303
+      },
+      {
+       "num": 16,
+       "par": 3,
+       "si": 16,
+       "yards": 98
+      },
+      {
+       "num": 17,
+       "par": 5,
+       "si": 2,
+       "yards": 348
+      },
+      {
+       "num": 18,
+       "par": 4,
+       "si": 8,
+       "yards": 300
+      }
+     ]
+    },
+    {
+     "name": "Teal",
+     "gender": "F",
+     "rating": null,
+     "slope": null,
+     "total": 2433,
+     "holes": [
+      {
+       "num": 1,
+       "par": 4,
+       "si": 7,
+       "yards": 145
+      },
+      {
+       "num": 2,
+       "par": 5,
+       "si": 3,
+       "yards": 195
+      },
+      {
+       "num": 3,
+       "par": 4,
+       "si": 13,
+       "yards": 130
+      },
+      {
+       "num": 4,
+       "par": 5,
+       "si": 5,
+       "yards": 180
+      },
+      {
+       "num": 5,
+       "par": 3,
+       "si": 17,
+       "yards": 90
+      },
+      {
+       "num": 6,
+       "par": 4,
+       "si": 11,
+       "yards": 115
+      },
+      {
+       "num": 7,
+       "par": 4,
+       "si": 1,
+       "yards": 160
+      },
+      {
+       "num": 8,
+       "par": 4,
+       "si": 9,
+       "yards": 140
+      },
+      {
+       "num": 9,
+       "par": 3,
+       "si": 15,
+       "yards": 95
+      },
+      {
+       "num": 10,
+       "par": 4,
+       "si": 4,
+       "yards": 140
+      },
+      {
+       "num": 11,
+       "par": 4,
+       "si": 10,
+       "yards": 115
+      },
+      {
+       "num": 12,
+       "par": 3,
+       "si": 18,
+       "yards": 85
+      },
+      {
+       "num": 13,
+       "par": 5,
+       "si": 6,
+       "yards": 195
+      },
+      {
+       "num": 14,
+       "par": 4,
+       "si": 12,
+       "yards": 120
+      },
+      {
+       "num": 15,
+       "par": 4,
+       "si": 14,
+       "yards": 110
+      },
+      {
+       "num": 16,
+       "par": 3,
+       "si": 16,
+       "yards": 98
+      },
+      {
+       "num": 17,
+       "par": 5,
+       "si": 2,
+       "yards": 190
+      },
+      {
+       "num": 18,
+       "par": 4,
+       "si": 8,
+       "yards": 130
+      }
+     ]
+    }
+   ],
+   "defaultTee": "Blue"
+  }
+ }
+}

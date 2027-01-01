@@ -1,0 +1,364 @@
+{
+ "_source": "Official 2025 scorecard PDF, https://www.thelegendclubs.com/_filelib/FileCabinet/Scorecard/2026/Bergamont_Scorecards_2025.pdf (sha256 88072c2d1e0a06c41beca586d3339c9abaa5ee42e177401c84e5bdf1c3593abd). Values from its text layer (src/Bergamont_Scorecards_2025.txt) via officialText.mjs; every printed OUT/IN/TOT is kept and checked by the corpus test.",
+ "facility": "The Legend Clubs",
+ "course": "The Legend at Bergamont",
+ "where": "Oregon, WI",
+ "holesCount": 18,
+ "rows": {
+  "parMen": {
+   "label": "parMen (text line 12)",
+   "holes": [
+    4,
+    4,
+    4,
+    3,
+    5,
+    4,
+    3,
+    4,
+    5,
+    4,
+    5,
+    4,
+    4,
+    3,
+    5,
+    4,
+    3,
+    4
+   ],
+   "printed": {
+    "out": 36,
+    "in": 36,
+    "tot": 72
+   }
+  },
+  "hcpMen": {
+   "label": "hcpMen (text line 13)",
+   "holes": [
+    11,
+    9,
+    3,
+    15,
+    13,
+    1,
+    7,
+    17,
+    5,
+    6,
+    14,
+    18,
+    2,
+    16,
+    12,
+    10,
+    8,
+    4
+   ]
+  },
+  "parLadies": {
+   "label": "parLadies (text line 30)",
+   "holes": [
+    4,
+    4,
+    4,
+    3,
+    5,
+    4,
+    3,
+    4,
+    5,
+    4,
+    5,
+    4,
+    4,
+    3,
+    5,
+    4,
+    3,
+    4
+   ],
+   "printed": {
+    "out": 36,
+    "in": 36,
+    "tot": 72
+   }
+  },
+  "hcpLadies": {
+   "label": "hcpLadies (text line 29)",
+   "holes": [
+    11,
+    7,
+    5,
+    13,
+    9,
+    1,
+    15,
+    17,
+    3,
+    8,
+    12,
+    18,
+    2,
+    14,
+    10,
+    4,
+    16,
+    6
+   ]
+  }
+ },
+ "tees": [
+  {
+   "name": "Black",
+   "category": "men",
+   "par": "parMen",
+   "si": "hcpMen",
+   "yards": [
+    393,
+    424,
+    403,
+    221,
+    567,
+    430,
+    241,
+    364,
+    602,
+    435,
+    516,
+    380,
+    428,
+    234,
+    601,
+    421,
+    229,
+    417
+   ],
+   "printed": {
+    "out": 3645,
+    "in": 3661,
+    "tot": 7306
+   },
+   "rating": {
+    "men": [
+     75.3,
+     139
+    ]
+   }
+  },
+  {
+   "name": "Blue",
+   "category": "men",
+   "par": "parMen",
+   "si": "hcpMen",
+   "yards": [
+    360,
+    375,
+    370,
+    203,
+    541,
+    409,
+    194,
+    332,
+    578,
+    420,
+    500,
+    360,
+    390,
+    201,
+    542,
+    385,
+    184,
+    405
+   ],
+   "printed": {
+    "out": 3362,
+    "in": 3387,
+    "tot": 6749
+   },
+   "rating": {
+    "men": [
+     72.8,
+     134
+    ]
+   }
+  },
+  {
+   "name": "White",
+   "category": "men",
+   "par": "parMen",
+   "si": "hcpMen",
+   "yards": [
+    321,
+    375,
+    356,
+    165,
+    501,
+    384,
+    171,
+    285,
+    538,
+    371,
+    459,
+    317,
+    376,
+    156,
+    508,
+    373,
+    143,
+    377
+   ],
+   "printed": {
+    "out": 3096,
+    "in": 3080,
+    "tot": 6176
+   },
+   "rating": {
+    "men": [
+     70.2,
+     128
+    ],
+    "ladies": [
+     76,
+     134
+    ]
+   }
+  },
+  {
+   "name": "Gold",
+   "category": "ladies",
+   "par": "parLadies",
+   "si": "hcpLadies",
+   "yards": [
+    321,
+    337,
+    281,
+    155,
+    478,
+    349,
+    156,
+    270,
+    481,
+    371,
+    459,
+    317,
+    333,
+    130,
+    410,
+    322,
+    143,
+    320
+   ],
+   "printed": {
+    "out": 2828,
+    "in": 2805,
+    "tot": 5633
+   },
+   "rating": {
+    "men": [
+     67.7,
+     124
+    ],
+    "ladies": [
+     73,
+     127
+    ]
+   }
+  },
+  {
+   "name": "Red",
+   "category": "ladies",
+   "par": "parLadies",
+   "si": "hcpLadies",
+   "yards": [
+    269,
+    337,
+    281,
+    132,
+    392,
+    326,
+    130,
+    237,
+    481,
+    327,
+    389,
+    268,
+    333,
+    130,
+    410,
+    322,
+    114,
+    311
+   ],
+   "printed": {
+    "out": 2585,
+    "in": 2604,
+    "tot": 5189
+   },
+   "rating": {
+    "men": [
+     65.7,
+     120
+    ],
+    "ladies": [
+     70.5,
+     122
+    ]
+   }
+  },
+  {
+   "name": "Green",
+   "category": "ladies",
+   "par": "parLadies",
+   "si": "hcpLadies",
+   "yards": [
+    190,
+    180,
+    200,
+    132,
+    245,
+    160,
+    85,
+    145,
+    175,
+    200,
+    210,
+    170,
+    210,
+    130,
+    200,
+    230,
+    114,
+    160
+   ],
+   "printed": {
+    "out": 1215,
+    "in": 1624,
+    "tot": 2839
+   },
+   "rating": {}
+  }
+ ],
+ "ambiguities": [
+  "Green: no rating/slope printed for this tee name — unknown.",
+  "The most recent card published for Bergamont is the 2025 card (the 2026 folder holds Bergamont_Scorecards_2025.pdf).",
+  "Gold is printed in the LOWER block (below the HOLE header) with Red and Green, so it uses the lower Par/Handicap rows, although the rating box also prints a men's rating for Gold.",
+  "Black and Blue have a men's rating only; their ladies' rating is unknown.",
+  "PRINTED-TOTAL ERROR on the official card (confirmed on the rendered PDF, not a text-extraction slip): Green's front-nine hole yardages add to 1512, but OUT is printed 1215 and TOT 2839 (= 1215 + 1624). The hole values are kept as printed; Green's course total is UNKNOWN until the course confirms which is right.",
+  "The card does not print which par/SI row a player of the other category uses on a tee (e.g. a woman on a men's-block tee); GS2 does not guess."
+ ],
+ "printedDiscrepancies": [
+  {
+   "tee": "Green",
+   "field": "out",
+   "printed": 1215,
+   "holeSum": 1512
+  },
+  {
+   "tee": "Green",
+   "field": "tot",
+   "printed": 2839,
+   "holeSum": 3136
+  }
+ ]
+}

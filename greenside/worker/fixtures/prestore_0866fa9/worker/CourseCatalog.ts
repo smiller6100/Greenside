@@ -1,0 +1,634 @@
+/// <reference types="@cloudflare/workers-types" />
+import { mergeHole } from "./holeMerge";
+import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
+import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
+
+// Great-circle distance in meters between two lat/lng points.
+function haversineM(la1: number, ln1: number, la2: number, ln2: number): number {
+  const R = 6371000, d = Math.PI / 180;
+  const dLa = (la2 - la1) * d, dLn = (ln2 - ln1) * d;
+  const x = Math.sin(dLa / 2) ** 2 + Math.cos(la1 * d) * Math.cos(la2 * d) * Math.sin(dLn / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+
+// A single global instance holds every course anyone has confirmed.
+// Each saved card makes the next person's search better.
+export class CourseCatalog implements DurableObject {
+  ctx: DurableObjectState;
+  env: any;
+
+  constructor(ctx: DurableObjectState, env: any) {
+    this.ctx = ctx;
+    this.env = env;
+    this.ctx.blockConcurrencyWhile(async () => {
+      this.ctx.storage.sql.exec(
+        `CREATE TABLE IF NOT EXISTS courses (
+          id TEXT PRIMARY KEY,
+          key TEXT UNIQUE,
+          name TEXT,
+          where_txt TEXT,
+          lat REAL,
+          lng REAL,
+          holes TEXT,
+          plays INTEGER DEFAULT 0,
+          created INTEGER
+        )`
+      );
+      // migrations for older tables — ignore if the column already exists
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN tees TEXT"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN default_tee TEXT"); } catch {}
+      // P3 — course-data provenance (in-DO addColumnIfMissing DDL; no Wrangler migration). `provenance` is
+      // where the card came from (round / provider / scan-user / admin), `verified` is a separate VALIDATION
+      // state that makes the row write-protected, `version` bumps on every content change, and `candidates`
+      // holds bounded, provenance-tagged contributions that disagreed with the stored card (never applied
+      // automatically — reviewed in course QA).
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN provenance TEXT"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN verified INTEGER DEFAULT 0"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN version INTEGER DEFAULT 1"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN candidates TEXT"); } catch {}
+      // Lightweight usage counters: one row per (UTC day, event type).
+      this.ctx.storage.sql.exec(
+        `CREATE TABLE IF NOT EXISTS metrics (day TEXT, type TEXT, n INTEGER DEFAULT 0, PRIMARY KEY (day, type))`
+      );
+      // Saved hole maps, keyed by rounded "lat,lng". Holds hand-mapped greens (and persisted
+      // OSM successes) so a course is served its map instantly, without depending on Overpass.
+      this.ctx.storage.sql.exec(
+        `CREATE TABLE IF NOT EXISTS holemaps (coordkey TEXT PRIMARY KEY, name TEXT, map TEXT, updated INTEGER)`
+      );
+      // Phase 0 — map metadata: where the geometry came from (provenance), how trustworthy it is
+      // (confidence 0-1), a monotonic version, and whether a human has verified it. Verified is a
+      // VALIDATION state, kept separate from provenance (the original source). Ignored if present.
+      try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN provenance TEXT"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN confidence REAL"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN version INTEGER DEFAULT 1"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN verified INTEGER DEFAULT 0"); } catch {}
+      // WS-G — collision-safe keys. A course-scoped row ("lat,lng|scope") records the legacy coordinate key it
+      // was migrated from, so one legacy map is adopted by at most one course at a shared-coordinate facility.
+      try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN legacy_of TEXT"); } catch {}
+      // Live field registry: every round that's created at a course registers here, keyed by the
+      // course's rounded "lat,lng". The clubhouse board reads it to see the whole course at once.
+      this.ctx.storage.sql.exec(
+        `CREATE TABLE IF NOT EXISTS active_rounds (code TEXT PRIMARY KEY, coordkey TEXT, name TEXT, outing INTEGER DEFAULT 0, created INTEGER)`
+      );
+      // Short-lived device-link codes: redeemed once to carry an account to another device.
+      this.ctx.storage.sql.exec(
+        `CREATE TABLE IF NOT EXISTS linkcodes (code TEXT PRIMARY KEY, account TEXT, secret TEXT, expires INTEGER)`
+      );
+    });
+  }
+
+  // Append a provenance-tagged contribution to a course's bounded candidate list (newest last, max 10).
+  addCandidate(id: string, cand: any) {
+    const sql = this.ctx.storage.sql;
+    const r: any = sql.exec("SELECT candidates FROM courses WHERE id = ?", id).toArray()[0];
+    if (!r) return;
+    let list: any[] = []; try { list = r.candidates ? JSON.parse(r.candidates) : []; } catch { list = []; }
+    list.push(cand);
+    sql.exec("UPDATE courses SET candidates=? WHERE id=?", JSON.stringify(list.slice(-10)), id);
+  }
+
+  // WS-G — read a saved hole map by its course-scoped key, falling back to the legacy coordinate-only key.
+  // A legacy map is COPIED into the scoped key (migration: read old, write new; the old row is never changed)
+  // only when it is plausibly this course's (see legacyAdoptable). adopt=false reads without migrating.
+  resolveMap(key: string, legacy: string | null, opts: { scope?: string | null; courseName?: string | null; wantHoles?: number; adopt?: boolean; nameKey?: string | null } = {}): { row: any; migrated: boolean; via: "id" | "scoped" | "legacy" | "none"; reason?: string } {
+    const sql = this.ctx.storage.sql;
+    const sel = "SELECT coordkey,map,name,provenance,confidence,version,verified,legacy_of FROM holemaps WHERE coordkey = ?";
+    // WS-CID — an id key ("cid:<catalogId>[/n:...]") resolves through resolveIdMap (name-scoped, then coordinate rows).
+    if (isIdKey(key)) return this.resolveIdMap(key, opts.nameKey || null, legacy, opts);
+    const row = sql.exec(sel, key).toArray()[0] as any;
+    if (row) return { row, migrated: false, via: String(row.coordkey).includes("|") ? "scoped" : "legacy" };
+    if (!legacy || legacy === key || !opts.scope) return { row: null, migrated: false, via: "none" };
+    const lrow = sql.exec(sel, legacy).toArray()[0] as any;
+    if (!lrow) return { row: null, migrated: false, via: "none" };
+    let lmap: any = null; try { lmap = JSON.parse(lrow.map); } catch { /* */ }
+    const claimedBy = (sql.exec("SELECT coordkey FROM holemaps WHERE legacy_of = ?", legacy).toArray() as any[]).map((r) => String(r.coordkey).split("|")[1] || "");
+    const ok = legacyAdoptable({ scope: opts.scope, courseName: opts.courseName || null, legacyOsmName: lmap?.osmName || null, legacyName: lrow.name, legacyMapScope: lmap?.scope || null, legacyHoles: Array.isArray(lmap?.holes) ? lmap.holes.length : 0, wantHoles: opts.wantHoles, claimedBy });
+    if (!ok.ok) return { row: null, migrated: false, via: "none" };
+    if (opts.adopt === false) return { row: lrow, migrated: false, via: "legacy" };
+    const m = lmap && typeof lmap === "object" ? { ...lmap, scope: opts.scope } : lmap;
+    sql.exec("INSERT OR IGNORE INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified,legacy_of) VALUES (?,?,?,?,?,?,?,?,?)",
+      key, lrow.name, JSON.stringify(m), Date.now(), lrow.provenance, lrow.confidence, Number(lrow.version) || 1, Number(lrow.verified) ? 1 : 0, legacy);
+    return { row: sql.exec(sel, key).toArray()[0], migrated: true, via: "legacy" };
+  }
+
+  // WS-CID — parse an id key back into its identity (the DO never trusts free text: id + layout are re-validated).
+  static identOf(key: string): MapIdent | null {
+    const m = /^cid:(c_[A-Za-z0-9-]{4,40})(?:\/(.+))?$/.exec(key);
+    if (!m) return null;
+    if (m[2] && !validLayout(m[2])) return null;
+    return { cid: m[1], layout: m[2] || null };
+  }
+
+  // WS-CID — read a saved map by its immutable course/layout key. If none exists yet, copy ONE earlier map into it
+  // (read old, write new): the WS-G name-scoped row first, then the coordinate-only row, each only when
+  // idAdoptable says it belongs to this course and could not belong to another catalog course at the facility.
+  // Source rows are never modified or deleted; a verified map stays verified (and so write-protected) when copied.
+  resolveIdMap(key: string, nameKey: string | null, legacy: string | null, opts: { courseName?: string | null; wantHoles?: number; adopt?: boolean } = {}): { row: any; migrated: boolean; via: "id" | "scoped" | "legacy" | "none"; reason?: string } {
+    const sql = this.ctx.storage.sql;
+    const sel = "SELECT coordkey,map,name,provenance,confidence,version,verified,legacy_of FROM holemaps WHERE coordkey = ?";
+    const row = sql.exec(sel, key).toArray()[0] as any;
+    if (row) return { row, migrated: false, via: "id" };
+    const ident = CourseCatalog.identOf(key);
+    if (!ident) return { row: null, migrated: false, via: "none", reason: "bad id key" };
+    const course: any = sql.exec("SELECT id,name,lat,lng FROM courses WHERE id = ?", ident.cid).toArray()[0];
+    const selfName = course ? String(course.name || "") : (opts.courseName || null);
+    // Other catalog courses at this facility (within 1.5 km of the map coordinate or of the course itself).
+    const ll = (legacy || "").split(",").map(Number);
+    const cLat = Number.isFinite(ll[0]) && ll.length === 2 ? ll[0] : Number(course?.lat), cLng = Number.isFinite(ll[1]) && ll.length === 2 ? ll[1] : Number(course?.lng);
+    let siblings: string[] = [];
+    if (Number.isFinite(cLat) && Number.isFinite(cLng)) {
+      const d = 0.02;
+      siblings = (sql.exec("SELECT id,name,lat,lng FROM courses WHERE id <> ? AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?", ident.cid, cLat - d, cLat + d, cLng - d * 1.5, cLng + d * 1.5).toArray() as any[])
+        .filter((r) => haversineM(cLat, cLng, Number(r.lat), Number(r.lng)) <= 1500).map((r) => String(r.name || ""));
+    }
+    let lastReason = "no earlier map";
+    const sources: { k: string; kind: "scoped" | "coord" }[] = [];
+    if (nameKey && nameKey.includes("|")) sources.push({ k: nameKey, kind: "scoped" });
+    if (legacy && !legacy.includes("|")) sources.push({ k: legacy, kind: "coord" });
+    for (const src of sources) {
+      const lrow = sql.exec(sel, src.k).toArray()[0] as any;
+      if (!lrow) continue;
+      let lmap: any = null; try { lmap = JSON.parse(lrow.map); } catch { /* */ }
+      const claimedBy = (sql.exec("SELECT coordkey FROM holemaps WHERE legacy_of = ?", src.k).toArray() as any[]).map((r) => String(r.coordkey));
+      const dec = idAdoptable({ ident, key, selfName, source: src.kind, srcScope: src.kind === "scoped" ? src.k.split("|")[1] || null : null, siblings, claimedBy,
+        legacyName: lrow.name, legacyMapScope: lmap?.scope || null, legacyOsmName: lmap?.osmName || null, legacyCid: lmap?.cid || null, legacyLayout: lmap?.layout || null,
+        legacyHoles: Array.isArray(lmap?.holes) ? lmap.holes.length : 0, wantHoles: opts.wantHoles });
+      if (!dec.ok) { lastReason = dec.reason; continue; }
+      if (opts.adopt === false) return { row: lrow, migrated: false, via: src.kind === "scoped" ? "scoped" : "legacy", reason: dec.reason };
+      const m = lmap && typeof lmap === "object" ? { ...lmap, cid: ident.cid, layout: ident.layout } : lmap;
+      sql.exec("INSERT OR IGNORE INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified,legacy_of) VALUES (?,?,?,?,?,?,?,?,?)",
+        key, lrow.name, JSON.stringify(m), Date.now(), lrow.provenance, lrow.confidence, Number(lrow.version) || 1, Number(lrow.verified) ? 1 : 0, src.k);
+      return { row: sql.exec(sel, key).toArray()[0], migrated: true, via: src.kind === "scoped" ? "scoped" : "legacy", reason: dec.reason };
+    }
+    return { row: null, migrated: false, via: "none", reason: lastReason };
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const sql = this.ctx.storage.sql;
+
+    // Save a hole map for a course (by rounded coord key). Replaces any existing map there.
+    if (url.pathname.endsWith("/savemap") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.coordkey || !b.map) return Response.json({ ok: false });
+      const coordkey = String(b.coordkey);
+      const name = String(b.name || "");
+      // WS-G — make sure a scoped key has adopted its legacy map before deciding precedence (a verified legacy
+      // map must keep protecting the course after the key change).
+      if (b.legacy && (b.scope || isIdKey(coordkey))) this.resolveMap(coordkey, String(b.legacy), { scope: b.scope ? String(b.scope) : null, nameKey: b.nameKey ? String(b.nameKey) : null, courseName: b.courseName ? String(b.courseName) : null, wantHoles: Number(b.wantHoles) || 0 });
+      // Phase 0 metadata. Legacy callers send none → inferred from name, so their behavior is unchanged.
+      const provenance = String(b.provenance || (name && name !== "osm" ? "crowd" : "osm"));
+      const verified = b.verified ? 1 : 0;
+      const confidence = Number.isFinite(Number(b.confidence)) ? Number(b.confidence)
+        : verified ? 0.95 : provenance === "crowd" ? 0.8 : 0.6;
+      // Never overwrite a verified or higher-confidence map with lower-confidence, unverified data.
+      // (b.force bypasses, e.g. an explicit admin re-map.)
+      const prev = sql.exec("SELECT confidence, verified FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any;
+      // Additive-only mode (bulk import): never touch a course that already has a saved map.
+      if (prev && b.ifAbsent) return Response.json({ ok: false, skipped: "exists" });
+      if (prev && !b.force) {
+        const prevConf = Number.isFinite(Number(prev.confidence)) ? Number(prev.confidence) : 0.6;
+        const prevVerified = Number(prev.verified) ? 1 : 0;
+        if (!verified && (prevVerified || prevConf > confidence)) {
+          return Response.json({ ok: false, skipped: "lower-confidence", prevConfidence: prevConf, prevVerified: !!prevVerified });
+        }
+      }
+      // WS-G — admin-verified tee associations (hole.teeSets) survive a map refresh: carried over by hole ref.
+      const incoming: any = b.map;
+      if (prev && incoming && Array.isArray(incoming.holes)) {
+        const old: any = sql.exec("SELECT map FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0];
+        let om: any = null; try { om = old ? JSON.parse(old.map) : null; } catch { /* */ }
+        for (const oh of (om && Array.isArray(om.holes) ? om.holes : [])) {
+          if (!oh || !oh.teeSets || !Number.isFinite(Number(oh.ref))) continue;
+          const nh = incoming.holes.find((h: any) => Number(h?.ref) === Number(oh.ref));
+          if (nh && !nh.teeSets) nh.teeSets = oh.teeSets;
+        }
+      }
+      if (b.scope && incoming && typeof incoming === "object") incoming.scope = String(b.scope);
+      // WS-CID — an id-keyed map records the course id + layout it was written for (adoption / offline checks).
+      const idn = isIdKey(coordkey) ? CourseCatalog.identOf(coordkey) : null;
+      if (idn && incoming && typeof incoming === "object") { incoming.cid = idn.cid; incoming.layout = idn.layout; }
+      sql.exec(
+        "INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,?) ON CONFLICT(coordkey) DO UPDATE SET name=excluded.name, map=excluded.map, updated=excluded.updated, provenance=excluded.provenance, confidence=excluded.confidence, version=holemaps.version+1, verified=excluded.verified",
+        coordkey, name, JSON.stringify(incoming), Date.now(), provenance, confidence, verified
+      );
+      return Response.json({ ok: true, provenance, confidence, verified: !!verified });
+    }
+    // Register a round at its course for the live field board.
+    if (url.pathname.endsWith("/field/add") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.code || !b.coordkey) return Response.json({ ok: false });
+      sql.exec(
+        "INSERT INTO active_rounds (code,coordkey,name,outing,created) VALUES (?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET coordkey=excluded.coordkey, name=excluded.name, outing=excluded.outing, created=excluded.created",
+        String(b.code), String(b.coordkey), String(b.name || ""), b.outing ? 1 : 0, Date.now()
+      );
+      return Response.json({ ok: true });
+    }
+    // List the recent rounds at a course (by coord key) for the clubhouse board.
+    if (url.pathname.endsWith("/field/list")) {
+      const key = url.searchParams.get("key") || "";
+      const since = Date.now() - 8 * 3600 * 1000; // rounds started in the last 8 hours
+      const rows = sql.exec("SELECT code,name,outing,created FROM active_rounds WHERE coordkey = ? AND created >= ? ORDER BY created DESC LIMIT 60", key, since).toArray();
+      return Response.json({ rounds: rows });
+    }
+    // Fetch a saved hole map by coord key, if one exists.
+    // Merge ONE hole's crowd contribution into the stored map (progressive assisted mapping).
+    // Per-hole confidence + corroboration; never downgrades a verified hole or verified map.
+    if (url.pathname.endsWith("/savehole") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.coordkey || !b.hole || !Number.isFinite(Number(b.holeNum))) return Response.json({ ok: false });
+      const coordkey = String(b.coordkey);
+      const holeNum = Number(b.holeNum);
+      // Endpoint-aware merge: a contribution may confirm the tee, the green, or both. Applying one
+      // endpoint must never erase the other already stored. Verified endpoints are never downgraded;
+      // nearby placements corroborate; a stronger non-agreeing placement replaces; a weaker is ignored.
+      const hasTee = !!b.hasTee, hasGreen = !!b.hasGreen;
+      const teeConf = Number.isFinite(Number(b.teeConf)) ? Number(b.teeConf) : 0.7;
+      const greenConf = Number.isFinite(Number(b.greenConf)) ? Number(b.greenConf) : 0.7;
+      const incoming = b.hole; incoming.ref = holeNum;
+      if (b.legacy && (b.scope || isIdKey(coordkey))) this.resolveMap(coordkey, String(b.legacy), { scope: b.scope ? String(b.scope) : null, nameKey: b.nameKey ? String(b.nameKey) : null, courseName: b.mapCourse ? String(b.mapCourse) : (b.courseName ? String(b.courseName) : null), wantHoles: Number(b.wantHoles) || 0 });
+      const row = sql.exec("SELECT map,name,provenance,confidence,verified FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any;
+      let map: any = null; let mapName = String(b.courseName || "crowd");
+      if (row) { try { map = JSON.parse(row.map); } catch { map = null; } mapName = row.name || mapName; }
+      if (!map || typeof map !== "object") map = { available: true, holes: [], counts: { found: 0, greens: 0, bunkers: 0, water: 0 }, source: "crowd" };
+      if (!Array.isArray(map.holes)) map.holes = [];
+      { const idn = isIdKey(coordkey) ? CourseCatalog.identOf(coordkey) : null; if (idn) { map.cid = idn.cid; map.layout = idn.layout; } } // WS-CID stamp
+      const idx = map.holes.findIndex((h: any) => Number(h.ref) === holeNum);
+      const { hole: merged } = mergeHole(idx < 0 ? null : map.holes[idx], incoming, { hasTee, hasGreen, teeConf, greenConf, now: Date.now() });
+      if (idx < 0) map.holes.push(merged); else map.holes[idx] = merged;
+      map.available = map.holes.length > 0;
+      map.counts = { found: map.holes.length, greens: map.holes.filter((h: any) => Array.isArray(h.greenC)).length, bunkers: (map.counts && map.counts.bunkers) || 0, water: (map.counts && map.counts.water) || 0 };
+      const mapConf = Math.max(Number(row && row.confidence) || 0, teeConf, greenConf);
+      const mapProv = row && row.provenance && row.provenance !== "osm" ? row.provenance : "crowd";
+      sql.exec(
+        "INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,0) ON CONFLICT(coordkey) DO UPDATE SET name=excluded.name, map=excluded.map, updated=excluded.updated, provenance=excluded.provenance, confidence=excluded.confidence, version=holemaps.version+1",
+        coordkey, mapName, JSON.stringify(map), Date.now(), mapProv, mapConf
+      );
+      return Response.json({ ok: true, hole: map.holes.find((h: any) => Number(h.ref) === holeNum), holes: map.holes.length });
+    }
+
+    // WS-G — course QA: confirm / assign / clear the mapped tee box for one card tee on one hole. Stored on
+    // the hole as teeSets[tee] = { c:[lat,lng], box, verified:true, src:"admin", at }. Geometry is untouched;
+    // the coordinate is always a mapped box centroid or the hole line start chosen by the admin route.
+    if (url.pathname.endsWith("/setteeassoc") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.coordkey || !b.tee || !Number.isFinite(Number(b.holeNum))) return Response.json({ ok: false, error: "bad-input" });
+      const res = this.resolveMap(String(b.coordkey), b.legacy ? String(b.legacy) : null, { scope: b.scope ? String(b.scope) : null, nameKey: b.nameKey ? String(b.nameKey) : null, courseName: b.courseName ? String(b.courseName) : null, wantHoles: Number(b.wantHoles) || 0 });
+      if (!res.row) return Response.json({ ok: false, error: "no-saved-map" });
+      let map: any = null; try { map = JSON.parse(res.row.map); } catch { /* */ }
+      const h = map && Array.isArray(map.holes) ? map.holes.find((x: any) => Number(x?.ref) === Number(b.holeNum)) : null;
+      if (!h) return Response.json({ ok: false, error: "hole-not-mapped" });
+      const tee = String(b.tee).slice(0, 30);
+      h.teeSets = h.teeSets && typeof h.teeSets === "object" ? h.teeSets : {};
+      if (b.clear) delete h.teeSets[tee];
+      else {
+        const c = Array.isArray(b.c) && b.c.length >= 2 && Number.isFinite(Number(b.c[0])) && Number.isFinite(Number(b.c[1])) ? [Number(b.c[0]), Number(b.c[1])] : null;
+        if (!c) return Response.json({ ok: false, error: "bad-coord" });
+        h.teeSets[tee] = { c, box: Number.isInteger(b.box) ? b.box : null, verified: true, src: "admin", at: Date.now() };
+      }
+      sql.exec("UPDATE holemaps SET map=?, updated=?, version=COALESCE(version,1)+1 WHERE coordkey=?", JSON.stringify(map), Date.now(), res.row.coordkey);
+      return Response.json({ ok: true, key: res.row.coordkey, teeSets: h.teeSets });
+    }
+
+    // WS-CID — validate a client-claimed map identity before it is used as a key: the catalog course must exist,
+    // lie within 5 km of the map coordinate (when both are known), and a composed-nines layout must name nines
+    // that this course actually has. Anything else -> ok:false and the caller keeps the WS-G name-scoped key.
+    if (url.pathname.endsWith("/courseident")) {
+      const cid = url.searchParams.get("cid") || "", layout = url.searchParams.get("layout") || "";
+      // A round / Cup with no catalog id (created before WS-CID, or typed by name): resolve its identity ONLY when
+      // exactly one catalog course at this facility carries that normalized name and it has no named nines
+      // (composed nines need the played combination, which a name-only round does not record).
+      const byName = url.searchParams.get("name");
+      if (!cid && byName) {
+        const sc = mapScope(byName);
+        const lat = Number(url.searchParams.get("lat")), lng = Number(url.searchParams.get("lng"));
+        if (!sc || !Number.isFinite(lat) || !Number.isFinite(lng)) return Response.json({ ok: false, reason: "no-name" });
+        const d = 0.02;
+        const near = (sql.exec("SELECT id,name,lat,lng,holes FROM courses WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?", lat - d, lat + d, lng - d * 1.5, lng + d * 1.5).toArray() as any[])
+          .filter((r) => haversineM(lat, lng, Number(r.lat), Number(r.lng)) <= 1500 && mapScope(String(r.name || "")) === sc);
+        if (near.length !== 1) return Response.json({ ok: false, reason: near.length ? "ambiguous-name" : "no-match" });
+        let holes: any[] = []; try { holes = JSON.parse(near[0].holes || "[]"); } catch { /* */ }
+        if (holes.some((h: any) => h && h.nine)) return Response.json({ ok: false, reason: "nines-unknown" });
+        return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true });
+      }
+      const r: any = sql.exec("SELECT id,name,lat,lng,holes FROM courses WHERE id = ?", cid).toArray()[0];
+      if (!r) return Response.json({ ok: false, reason: "unknown-course" });
+      const lat = Number(url.searchParams.get("lat")), lng = Number(url.searchParams.get("lng"));
+      if (r.lat != null && r.lng != null && Number.isFinite(lat) && Number.isFinite(lng) && haversineM(lat, lng, Number(r.lat), Number(r.lng)) > 5000) return Response.json({ ok: false, reason: "far" });
+      if (layout) {
+        if (!validLayout(layout)) return Response.json({ ok: false, reason: "bad-layout" });
+        let holes: any[] = []; try { holes = JSON.parse(r.holes || "[]"); } catch { /* */ }
+        const have = new Set(holes.map((h: any) => String(h?.nine ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16)).filter(Boolean));
+        if (!layout.slice(2).split("+").every((n) => have.has(n))) return Response.json({ ok: false, reason: "unknown-nines" });
+      }
+      return Response.json({ ok: true, name: r.name });
+    }
+    // WS-CID — admin: explicitly assign an earlier (name-scoped or coordinate-only) map to a course id when the
+    // automatic copy refused it as ambiguous. Copy only (the source row is untouched); never over an existing id map.
+    if (url.pathname.endsWith("/claimmap") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const key = String(b?.key || ""), src = String(b?.source || "");
+      const idn = CourseCatalog.identOf(key);
+      if (!idn || !src || isIdKey(src)) return Response.json({ ok: false, error: "bad-input" });
+      if (sql.exec("SELECT 1 FROM holemaps WHERE coordkey = ?", key).toArray().length) return Response.json({ ok: false, error: "exists" });
+      const lrow: any = sql.exec("SELECT coordkey,map,name,provenance,confidence,version,verified FROM holemaps WHERE coordkey = ?", src).toArray()[0];
+      if (!lrow) return Response.json({ ok: false, error: "no-source" });
+      let lmap: any = null; try { lmap = JSON.parse(lrow.map); } catch { /* */ }
+      if (lmap?.cid && lmap.cid !== idn.cid) return Response.json({ ok: false, error: "stamped-other-course" });
+      const other = (sql.exec("SELECT coordkey FROM holemaps WHERE legacy_of = ?", src).toArray() as any[]).map((r) => String(r.coordkey)).filter((k) => isIdKey(k) && k !== key);
+      if (other.length) return Response.json({ ok: false, error: "assigned", to: other[0] });
+      const m = lmap && typeof lmap === "object" ? { ...lmap, cid: idn.cid, layout: idn.layout } : lmap;
+      sql.exec("INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified,legacy_of) VALUES (?,?,?,?,?,?,?,?,?)",
+        key, lrow.name, JSON.stringify(m), Date.now(), lrow.provenance, lrow.confidence, Number(lrow.version) || 1, Number(lrow.verified) ? 1 : 0, src);
+      return Response.json({ ok: true, key, from: src, verified: !!Number(lrow.verified) });
+    }
+
+    if (url.pathname.endsWith("/getmap")) {
+      const key = url.searchParams.get("key") || "";
+      // WS-G — optional legacy fallback (?legacy=&scope=&holes=&adopt=0). Without them: the old exact-key read.
+      const legacy = url.searchParams.get("legacy");
+      const res = this.resolveMap(key, legacy, { scope: url.searchParams.get("scope"), nameKey: url.searchParams.get("namekey"), courseName: url.searchParams.get("course"), wantHoles: Number(url.searchParams.get("holes")) || 0, adopt: url.searchParams.get("adopt") !== "0" });
+      if (!res.row) return Response.json({ found: false, reason: res.reason || null });
+      const r = res.row as any;
+      try {
+        return Response.json({
+          found: true, name: r.name || "", map: JSON.parse(r.map), key: r.coordkey, via: res.via, migrated: res.migrated,
+          provenance: r.provenance || null,
+          confidence: Number.isFinite(Number(r.confidence)) ? Number(r.confidence) : null,
+          version: Number(r.version) || 1,
+          verified: !!Number(r.verified),
+        });
+      } catch { return Response.json({ found: false }); }
+    }
+
+    if (url.pathname.endsWith("/bump") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const type = String(b?.type || "").slice(0, 20);
+      const amt = Math.max(1, Math.min(200, Number(b?.n) || 1));
+      if (type) {
+        const day = new Date().toISOString().slice(0, 10);
+        sql.exec("INSERT INTO metrics (day,type,n) VALUES (?,?,?) ON CONFLICT(day,type) DO UPDATE SET n = n + excluded.n", day, type, amt);
+      }
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname.endsWith("/stats")) {
+      const dayStr = (back: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate() - back); return d.toISOString().slice(0, 10); };
+      const totalsRows = sql.exec("SELECT type, SUM(n) AS s FROM metrics GROUP BY type").toArray();
+      const totals: any = {}; for (const r of totalsRows as any[]) totals[r.type] = r.s;
+      const courses = (sql.exec("SELECT COUNT(*) AS c FROM courses").toArray()[0] as any).c;
+      const sumSince = (from: string, type: string) => ((sql.exec("SELECT SUM(n) AS s FROM metrics WHERE type=? AND day>=?", type, from).toArray()[0] as any).s) || 0;
+      const dailyRows = sql.exec("SELECT day, type, n FROM metrics WHERE day>=? ORDER BY day", dayStr(29)).toArray() as any[];
+      const dmap: any = {}; for (const r of dailyRows) { (dmap[r.day] ||= {})[r.type] = r.n; }
+      const daily: any[] = [];
+      for (let i = 29; i >= 0; i--) { const d = dayStr(i); daily.push({ day: d, round: (dmap[d]?.round) || 0, scan: (dmap[d]?.scan) || 0 }); }
+      const today = dayStr(0);
+      return Response.json({
+        courses, totals,
+        today: { round: sumSince(today, "round"), scan: sumSince(today, "scan") },
+        d7: { round: sumSince(dayStr(6), "round"), scan: sumSince(dayStr(6), "scan") },
+        d30: { round: sumSince(dayStr(29), "round"), scan: sumSince(dayStr(29), "scan") },
+        daily,
+      });
+    }
+
+    if (url.pathname.endsWith("/resetstats") && request.method === "POST") {
+      sql.exec("DELETE FROM metrics");
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname.endsWith("/search")) {
+      const q = (url.searchParams.get("q") || "").trim().toLowerCase();
+      if (q.length < 2) return Response.json({ courses: [] });
+      const like = `%${q}%`;
+      const rows = sql.exec(
+        "SELECT id,name,where_txt,lat,lng FROM courses WHERE lower(name) LIKE ?1 OR lower(where_txt) LIKE ?1 ORDER BY plays DESC LIMIT 8",
+        like
+      ).toArray();
+      return Response.json({
+        courses: rows.map((r: any) => ({ id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, saved: true })),
+      });
+    }
+
+    // Mint / redeem a device-link code (account cross-device). Codes last 10 minutes, one use.
+    if (url.pathname.endsWith("/linkmint") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.code || !b.account) return Response.json({ ok: false });
+      sql.exec("DELETE FROM linkcodes WHERE expires < ?", Date.now());
+      sql.exec("INSERT OR REPLACE INTO linkcodes (code,account,secret,expires) VALUES (?,?,?,?)", String(b.code), String(b.account), String(b.secret || ""), Date.now() + 600000);
+      return Response.json({ ok: true });
+    }
+    if (url.pathname.endsWith("/linkclaim")) {
+      const code = url.searchParams.get("code") || "";
+      const rows = sql.exec("SELECT account,secret,expires FROM linkcodes WHERE code = ?", code).toArray() as any[];
+      const row = rows[0];
+      if (!row || row.expires < Date.now()) return Response.json({ ok: false });
+      sql.exec("DELETE FROM linkcodes WHERE code = ?", code);
+      return Response.json({ ok: true, account: row.account, secret: row.secret });
+    }
+    // Invalidate every outstanding device-link code for an account (used on account recovery, so a
+    // link code minted by an attacker before recovery can't be redeemed afterward).
+    if (url.pathname.endsWith("/linkpurge") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (b && b.account) sql.exec("DELETE FROM linkcodes WHERE account = ?", String(b.account));
+      return Response.json({ ok: true });
+    }
+
+    // Nearest saved course to a lat/lng (for Quick round — "the course you're standing on").
+    // Returns the closest course within ~2.5 miles, with its holes and tees ready to start.
+    if (url.pathname.endsWith("/near")) {
+      const lat = parseFloat(url.searchParams.get("lat") || "");
+      const lng = parseFloat(url.searchParams.get("lng") || "");
+      if (!isFinite(lat) || !isFinite(lng)) return Response.json({ found: false });
+      const rows = sql.exec("SELECT id,name,where_txt,lat,lng,holes,tees,default_tee FROM courses WHERE lat IS NOT NULL AND lng IS NOT NULL").toArray() as any[];
+      let best: any = null, bestD = Infinity;
+      for (const r of rows) {
+        const d = haversineM(lat, lng, r.lat, r.lng);
+        if (d < bestD) { bestD = d; best = r; }
+      }
+      if (!best || bestD > 4000) return Response.json({ found: false });
+      let tees: any = []; try { tees = best.tees ? JSON.parse(best.tees) : []; } catch {}
+      let holes: any = []; try { holes = JSON.parse(best.holes); } catch {}
+      return Response.json({ found: true, distance: Math.round(bestD), course: { id: best.id, name: best.name, where: best.where_txt, lat: best.lat, lng: best.lng, holes, tees, defaultTee: best.default_tee || null } });
+    }
+
+    // Nearest saved courses to a lat/lng, sorted by distance (for the Start tab's "near you" list).
+    if (url.pathname.endsWith("/nearby")) {
+      const lat = parseFloat(url.searchParams.get("lat") || "");
+      const lng = parseFloat(url.searchParams.get("lng") || "");
+      const n = Math.min(Math.max(parseInt(url.searchParams.get("n") || "6") || 6, 1), 12);
+      if (!isFinite(lat) || !isFinite(lng)) return Response.json({ courses: [] });
+      const rows = sql.exec("SELECT id,name,where_txt,lat,lng FROM courses WHERE lat IS NOT NULL AND lng IS NOT NULL").toArray() as any[];
+      const withD = rows.map((r) => ({ r, d: haversineM(lat, lng, r.lat, r.lng) })).filter((x) => x.d <= 64000).sort((a, b) => a.d - b.d).slice(0, n);
+      return Response.json({ courses: withD.map(({ r, d }) => ({ id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, distance: Math.round(d) })) });
+    }
+
+    // Bulk-import job state (single object; admin-only, low concurrency).
+    if (url.pathname.endsWith("/import-get")) {
+      const j = await this.ctx.storage.get("osmimport");
+      return Response.json(j || { status: "idle" });
+    }
+    if (url.pathname.endsWith("/import-put") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (b) await this.ctx.storage.put("osmimport", b);
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname.endsWith("/get")) {
+      const id = url.searchParams.get("id") || "";
+      const rows = sql.exec("SELECT * FROM courses WHERE id = ?", id).toArray();
+      if (!rows.length) return new Response("Not found", { status: 404 });
+      const r: any = rows[0];
+      sql.exec("UPDATE courses SET plays = plays + 1 WHERE id = ?", id);
+      let tees = null; try { tees = r.tees ? JSON.parse(r.tees) : null; } catch {}
+      return Response.json({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: JSON.parse(r.holes), tees, defaultTee: r.default_tee || null, provenance: r.provenance || null, verified: !!Number(r.verified), version: Number(r.version) || 1 });
+    }
+
+    // P3 — the full stored record for course QA (no play-count bump), incl. provenance + candidates.
+    if (url.pathname.endsWith("/getraw")) {
+      const id = url.searchParams.get("id") || "";
+      const r: any = sql.exec("SELECT * FROM courses WHERE id = ?", id).toArray()[0];
+      if (!r) return Response.json({ found: false }, { status: 404 });
+      const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
+      return Response.json({ found: true, id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: pj(r.holes, []), tees: pj(r.tees, null), defaultTee: r.default_tee || null,
+        provenance: r.provenance || null, verified: !!Number(r.verified), version: Number(r.version) || 1, candidates: pj(r.candidates, []), plays: r.plays });
+    }
+
+    // P3 — candidate retrieval for scorecard course identification: distinctive name/town tokens (LIKE),
+    // bounded. Scoring happens in the worker (src/lib/courseIdentify.ts), not here.
+    if (url.pathname.endsWith("/candidates") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const toks: string[] = (Array.isArray(b?.tokens) ? b.tokens : []).map((t: any) => String(t).toLowerCase().replace(/[^a-z0-9]/g, "")).filter((t: string) => t.length >= 3).slice(0, 6);
+      if (!toks.length) return Response.json({ courses: [] });
+      const where = toks.map((_, i) => `lower(name) LIKE ?${i + 1} OR lower(where_txt) LIKE ?${i + 1}`).join(" OR ");
+      const rows = sql.exec(`SELECT id,name,where_txt,holes,tees,verified FROM courses WHERE ${where} ORDER BY plays DESC LIMIT 60`, ...toks.map((t) => `%${t}%`)).toArray() as any[];
+      const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
+      return Response.json({ courses: rows.map((r) => ({ id: r.id, name: r.name, where: r.where_txt, holes: pj(r.holes, []), tees: pj(r.tees, null), verified: !!Number(r.verified) })) });
+    }
+
+    // P3 — safe catalog contribution (user-confirmed, provenance-tagged). A NEW course is inserted as an
+    // unverified "scan-user" card; an EXISTING course is never overwritten — the contribution is appended to
+    // its bounded candidate list for course-QA review.
+    if (url.pathname.endsWith("/contribute") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const c = b?.course;
+      if (!c?.name || !Array.isArray(c.holes) || !c.holes.length) return Response.json({ ok: false, error: "bad-course" });
+      const prov = { source: String(b.provenance?.source || "scan-user").slice(0, 20), acct: b.provenance?.acct ? String(b.provenance.acct).slice(0, 60) : null, at: Date.now() };
+      const key = (c.name + "|" + (c.where || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
+      const ex: any = sql.exec("SELECT id, candidates FROM courses WHERE key = ?", key).toArray()[0];
+      const card = { holes: c.holes, tees: Array.isArray(c.tees) && c.tees.length ? c.tees : null, defaultTee: c.defaultTee || null };
+      if (ex) {
+        this.addCandidate(ex.id, { ...card, provenance: prov });
+        return Response.json({ ok: true, id: ex.id, status: "candidate" });
+      }
+      const id = "c_" + crypto.randomUUID().slice(0, 8);
+      sql.exec("INSERT INTO courses (id,key,name,where_txt,lat,lng,holes,tees,default_tee,plays,created,provenance,verified,version) VALUES (?,?,?,?,?,?,?,?,?,0,?,?,0,1)",
+        id, key, String(c.name).slice(0, 120), String(c.where || "").slice(0, 80), c.lat ?? null, c.lng ?? null, JSON.stringify(c.holes), card.tees ? JSON.stringify(card.tees) : null, card.defaultTee, Date.now(), prov.source);
+      return Response.json({ ok: true, id, status: "created" });
+    }
+
+    // P3 — admin verification toggle (course QA). Verified rows are write-protected from every automatic path.
+    if (url.pathname.endsWith("/setverified") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (!b?.id) return Response.json({ ok: false });
+      sql.exec("UPDATE courses SET verified=? WHERE id=?", b.verified ? 1 : 0, String(b.id));
+      return Response.json({ ok: true, verified: !!b.verified });
+    }
+
+    if (url.pathname.endsWith("/upsert") && request.method === "POST") {
+      const c = await request.json<any>();
+      if (!c?.name || !Array.isArray(c.holes) || !c.holes.length) return Response.json({ ok: false });
+      const key = (c.name + "|" + (c.where || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
+      const holes = JSON.stringify(c.holes);
+      const teesJson = c.tees && Array.isArray(c.tees) && c.tees.length ? JSON.stringify(c.tees) : null;
+      const defTee = c.defaultTee || null;
+      const existing = sql.exec("SELECT id, holes, tees, default_tee, verified FROM courses WHERE key = ?", key).toArray();
+      const source = String(c.source || "").slice(0, 20) || null;
+      if (existing.length) {
+        const ex: any = existing[0];
+        const sameCard = (a: any, b: any) => {
+          const sig = (hs: any[]) => (hs || []).map((h: any) => `${h.nine || ""}${h.num}:${h.par}:${h.si}:${Number(h.yards) || 0}`).join("|");
+          const tsig = (ts: any[]) => (ts || []).map((t: any) => `${t.name}=${sig(t.holes)}`).sort().join("/");
+          return tsig(a) === tsig(b);
+        };
+        let exTees: any = null; try { exTees = ex.tees ? JSON.parse(ex.tees) : null; } catch { /* */ }
+        // P3 — a VERIFIED card is never overwritten automatically: a differing incoming card becomes a
+        // reviewable candidate instead.
+        if (Number(ex.verified)) {
+          if (!sameCard(exTees, c.tees || [])) this.addCandidate(ex.id, { holes: c.holes, tees: c.tees || null, defaultTee: defTee, provenance: { source: source || "unknown", at: Date.now() } });
+          if (c.lat != null && c.lng != null) sql.exec("UPDATE courses SET lat=COALESCE(lat,?), lng=COALESCE(lng,?) WHERE id=?", c.lat, c.lng, ex.id);
+          return Response.json({ id: ex.id, kept: true, verified: true });
+        }
+        const yardSum = (hsJson: string, tsJson: string) => {
+          let s = 0;
+          try { for (const h of JSON.parse(hsJson || "[]")) s += Number(h.yards) || 0; } catch {}
+          try { for (const t of (JSON.parse(tsJson || "null") || [])) for (const h of (t.holes || [])) s += Number(h.yards) || 0; } catch {}
+          return s;
+        };
+        const inYards = yardSum(holes, teesJson || "null");
+        const exYards = yardSum(ex.holes, ex.tees);
+        // A blank/par-only re-scan shouldn't wipe out a richer saved card. Keep the existing
+        // holes/tees (which have yardages) and just refresh name/location.
+        if (inYards === 0 && exYards > 0) {
+          sql.exec("UPDATE courses SET name=?,where_txt=?,lat=?,lng=? WHERE id=?", c.name, c.where || "", c.lat ?? null, c.lng ?? null, ex.id);
+          return Response.json({ id: ex.id, kept: true });
+        }
+        // P3 / Hole 8 root cause — a ROUND re-saving its course must not rewrite the shared card. Before this,
+        // every new everyday round replaced the catalog's top-level `holes` AND `default_tee` with that golfer's
+        // selected tee, so the next reader (e.g. the Cup picker) inherited a forward tee. A round now only
+        // fills a course that has no yardage yet; a differing card from a round becomes a reviewable candidate.
+        if (source === "round" && exYards > 0) {
+          if (!sameCard(exTees, c.tees || [])) this.addCandidate(ex.id, { holes: c.holes, tees: c.tees || null, defaultTee: defTee, provenance: { source: "round", at: Date.now() } });
+          if (c.lat != null && c.lng != null) sql.exec("UPDATE courses SET lat=COALESCE(lat,?), lng=COALESCE(lng,?) WHERE id=?", c.lat, c.lng, ex.id);
+          return Response.json({ id: ex.id, kept: true });
+        }
+        sql.exec("UPDATE courses SET name=?,where_txt=?,lat=?,lng=?,holes=?,tees=?,default_tee=?,version=COALESCE(version,1)+1,provenance=COALESCE(?,provenance) WHERE id=?", c.name, c.where || "", c.lat ?? null, c.lng ?? null, holes, teesJson, defTee, source, ex.id);
+        return Response.json({ id: ex.id });
+      }
+      const id = "c_" + crypto.randomUUID().slice(0, 8);
+      sql.exec("INSERT INTO courses (id,key,name,where_txt,lat,lng,holes,tees,default_tee,plays,created,provenance,verified,version) VALUES (?,?,?,?,?,?,?,?,?,0,?,?,0,1)",
+        id, key, c.name, c.where || "", c.lat ?? null, c.lng ?? null, holes, teesJson, defTee, Date.now(), source);
+      return Response.json({ id });
+    }
+
+    if (url.pathname.endsWith("/list")) {
+      const rows = sql.exec("SELECT id,name,where_txt,plays FROM courses ORDER BY lower(name)").toArray();
+      return Response.json({ courses: rows.map((r: any) => ({ id: r.id, name: r.name, where: r.where_txt, plays: r.plays })) });
+    }
+
+    if (url.pathname.endsWith("/listfull")) {
+      const rows = sql.exec("SELECT id,name,where_txt,lat,lng,holes FROM courses ORDER BY lower(name)").toArray();
+      return Response.json({ courses: rows.map((r: any) => {
+        let holesN = 0; try { holesN = JSON.parse(r.holes).length; } catch {}
+        return { id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holesN };
+      }) });
+    }
+
+    if (url.pathname.endsWith("/setcoords") && request.method === "POST") {
+      const { id, lat, lng } = await request.json<any>();
+      if (!id) return Response.json({ ok: false });
+      sql.exec("UPDATE courses SET lat=?,lng=? WHERE id=?", lat ?? null, lng ?? null, id);
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname.endsWith("/rename") && request.method === "POST") {
+      const { id, name, where } = await request.json<any>();
+      if (!id || !name) return Response.json({ ok: false });
+      const key = (name + "|" + (where || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
+      const clash = sql.exec("SELECT id FROM courses WHERE key=? AND id<>?", key, id).toArray();
+      // Renaming corrects a bad scan, so wipe coords to force a fresh geocode under the new name.
+      if (clash.length) sql.exec("UPDATE courses SET name=?,where_txt=?,lat=NULL,lng=NULL WHERE id=?", name, where || "", id);
+      else sql.exec("UPDATE courses SET name=?,where_txt=?,key=?,lat=NULL,lng=NULL WHERE id=?", name, where || "", key, id);
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname.endsWith("/delete") && request.method === "POST") {
+      const { id } = await request.json<any>();
+      if (!id) return Response.json({ ok: false });
+      sql.exec("DELETE FROM courses WHERE id = ?", id);
+      return Response.json({ ok: true });
+    }
+
+    return new Response("Bad request", { status: 400 });
+  }
+}

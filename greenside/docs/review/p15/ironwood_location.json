@@ -1,0 +1,16 @@
+{
+ "_howto": "NOT applied. docs/review/p15/PROD_CORRECTIONS.md. Preview first.",
+ "body": {
+  "id": "c_d9ffb1d8",
+  "reason": "The saved position is in Ohio; the club is in Sussex, Wisconsin",
+  "evidence": "OpenStreetMap way 292388754 \"Ironwood Golf Course\", Moraine Drive, Sussex, Wisconsin (read 2026-12-27); the scorecard gives Sussex, WI",
+  "expect": {
+   "lat": 41.543045,
+   "lng": -84.16407
+  },
+  "lat": 43.1317009,
+  "lng": -88.2792081,
+  "opId": "ironwood-2026-location",
+  "preview": true
+ }
+}

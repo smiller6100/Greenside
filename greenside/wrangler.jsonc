@@ -3,6 +3,13 @@
   "name": "greenside",
   "main": "worker/index.ts",
   "compatibility_date": "2026-05-21",
+  // A.2f-F5 — preserve dashboard-managed environment variables/secrets across `wrangler deploy`. Without
+  // this, the Wrangler config is treated as the source of truth and a deploy DELETES plaintext dashboard
+  // vars not declared here (encrypted secrets are unaffected). COURSE_MGMT=pilot, PLATFORM_OWNERS, ADMIN_KEY,
+  // GOLF_API_KEY, GOLFCORE_KEY and any other provider credentials are managed in the dashboard and must
+  // survive deploys; keep_vars:true guarantees that. TEST_MODE is intentionally NOT declared and must remain
+  // absent from production. (Verified behavior: Wrangler 4.95.0.)
+  "keep_vars": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -16,7 +23,9 @@
       { "name": "USER_PROFILE", "class_name": "UserProfile" },
       { "name": "LEAGUE", "class_name": "League" },
       { "name": "CUP_EVENT", "class_name": "CupEvent" },
-      { "name": "ACCOUNT_CRED", "class_name": "AccountCred" }
+      { "name": "ACCOUNT_CRED", "class_name": "AccountCred" },
+      { "name": "RATE_LIMIT", "class_name": "RateLimit" },
+      { "name": "ORG", "class_name": "Organization" }
     ]
   },
   "migrations": [
@@ -25,7 +34,9 @@
     { "tag": "v3", "new_sqlite_classes": ["UserProfile"] },
     { "tag": "v4", "new_sqlite_classes": ["League"] },
     { "tag": "v5", "new_sqlite_classes": ["CupEvent"] },
-    { "tag": "v6", "new_sqlite_classes": ["AccountCred"] }
+    { "tag": "v6", "new_sqlite_classes": ["AccountCred"] },
+    { "tag": "v7", "new_sqlite_classes": ["RateLimit"] },
+    { "tag": "v8", "new_sqlite_classes": ["Organization"] }
   ],
   "ai": { "binding": "AI" },
   "observability": { "enabled": true }

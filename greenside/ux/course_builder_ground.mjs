@@ -1,0 +1,22 @@
+// Three courses for the Course Workspace journeys, all made from one recorded piece of OpenStreetMap ground (Glen Erin, Wisconsin):
+//   whole: as recorded, every hole drawn     outline: moved north, the greens, tees, sand and water but no hole drawn     part: moved further, holes 1 to 16
+// The moved ones have names and ids of their own, so nothing about them is a real course.
+import { readFileSync } from "node:fs"; import { gunzipSync } from "node:zlib"; import { join } from "node:path";
+const GE = JSON.parse(gunzipSync(readFileSync(join(process.cwd(), "worker/fixtures/shapes/glen_erin.json.gz"))));
+const isCourse = (e) => e.tags?.leisure === "golf_course";
+function moved(dLat, idBy, name, hole) {
+  const pt = (p) => ({ ...p, lat: +(p.lat + dLat).toFixed(7) }), els = GE.elements.filter((e) => e.tags?.golf !== "hole" || hole(Number(e.tags.ref))).map((e) => ({ ...e, id: e.id + idBy, tags: isCourse(e) ? { leisure: "golf_course", name } : e.tags, ...(e.geometry ? { geometry: e.geometry.map(pt) } : {}), ...(e.members ? { members: e.members.map((m) => ({ ...m, ref: m.ref + idBy, ...(m.geometry ? { geometry: m.geometry.map(pt) } : {}) })) } : {}) }));
+  return { name, lat: GE.lat + dLat, lng: GE.lng, elements: els };
+}
+export const GROUND = { whole: { name: "Glen Erin Golf Club", lat: GE.lat, lng: GE.lng, elements: GE.elements }, outline: moved(1, 1e9, "Quarry Ridge Golf Course", () => false), part: moved(2, 2e9, "Half Moon Golf Club", (r) => r <= 16) };
+/** Where hole n really is on that ground: what a person drawing on the satellite picture would see. */
+export const truth = (key, n) => { const w = GE.elements.find((e) => e.tags?.golf === "hole" && Number(e.tags.ref) === n), d = GROUND[key].lat - GE.lat; return w.geometry.map((p) => [p.lat + d, p.lon]); };
+export const yards = (line) => Math.round(line.slice(1).reduce((s, q, i) => s + Math.hypot((q[0] - line[i][0]) * 110540, (q[1] - line[i][1]) * 111320 * Math.cos((q[0] * Math.PI) / 180)), 0) * 1.0936133);
+export const CARD = GE.elements.filter((e) => e.tags?.golf === "hole").map((e) => ({ num: Number(e.tags.ref), par: Number(e.tags.par), si: Number(e.tags.handicap) })).sort((a, b) => a.num - b.num);
+// (the recorded course has no water on any hole: the made-up one gets a pond short of its 15th green)
+{ const l = truth("outline", 15), a = l.at(-2), b = l.at(-1), c = [a[0] + (b[0] - a[0]) * 0.6, a[1] + (b[1] - a[1]) * 0.6], ring = Array.from({ length: 13 }, (_, i) => ({ lat: +(c[0] + 0.00016 * Math.sin((i * Math.PI) / 6)).toFixed(7), lon: +(c[1] + 0.00022 * Math.cos((i * Math.PI) / 6)).toFixed(7) })); ring[12] = ring[0]; GROUND.outline.elements.push({ type: "way", id: 3e9, tags: { natural: "water", water: "pond" }, geometry: ring }); }
+const near = (q) => { const n = (q.match(/-?\d+\.\d+/g) || []).map(Number); return Object.values(GROUND).find((g) => n.some((v) => Math.abs(v - g.lat) < 0.06)); };
+export const net = { asked: 0, up: true };
+export const overpass = (q) => { net.asked++; if (!net.up) return null; const id = /(?:way|relation)\((\d+)\)/.exec(q); const g = near(q) || (id && Object.values(GROUND).find((x) => x.elements.some((e) => e.id === Number(id[1])))); return g ? g.elements : /golf_course/.test(q) && /admin_level|ISO3166/.test(q) ? Object.values(GROUND).map((x) => { const me = x.elements.find(isCourse), la = me.geometry.map((p) => p.lat), ln = me.geometry.map((p) => p.lon); return { type: me.type, id: me.id, tags: me.tags, bounds: { minlat: Math.min(...la), maxlat: Math.max(...la), minlon: Math.min(...ln), maxlon: Math.max(...ln) } }; }) : []; };
+const place = (g) => { const me = g.elements.find(isCourse); return { osm_type: me.type, osm_id: me.id, type: "golf_course", category: "leisure", class: "leisure", name: g.name, display_name: g.name, lat: String(g.lat), lon: String(g.lng), address: { city: "Janesville", "ISO3166-2-lvl4": "US-WI" }, extratags: me.tags, geojson: { type: "Polygon", coordinates: [me.geometry.map((p) => [p.lon, p.lat])] } }; };
+export const nominatim = (q, u) => { const all = Object.values(GROUND).map(place); if (u && /lookup/.test(u.pathname)) return all.filter((p) => new RegExp(`[WR]${p.osm_id}(?!\\d)`).test(u.search)); const w = q.toLowerCase().split(/[^a-z0-9]+/).filter((x) => x.length > 2 && !/^(golf|course|club)$/.test(x)); return w.length ? all.filter((p) => w.every((x) => `${p.name} janesville wi wisconsin`.toLowerCase().includes(x))) : []; };

@@ -1,0 +1,86 @@
+/* P14-I: choosing golfers. One list; the card itself says it is chosen. */
+.ag-list { display: flex; flex-direction: column; gap: 8px; }
+.ag-list .ag-row { margin: 0; min-height: 56px; background: var(--card-grad, var(--card)); transition: border-color .15s, background .15s, box-shadow .15s; }
+.ag-list .ag-row.on { border-color: var(--success); background: color-mix(in srgb, var(--success) 9%, var(--card)); box-shadow: 0 0 0 1px var(--success); }
+.ag-list .ag-nm { min-width: 0; color: var(--ink); gap: 1px; text-align: left; }
+.ag-nmt { overflow-wrap: anywhere; line-height: 1.25; }
+.ag-tick { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--mut) 55%, transparent); display: grid; place-items: center; }
+.ag-row.on .ag-tick { background: var(--success); border-color: var(--success); color: var(--card); }
+.ag-list:empty { display: none; }
+.ag-list + .ag-find, .ag-list + .ag-guest { margin-top: 10px; }
+
+.m9-agbody > :first-child { margin-top: 12px; }
+.ag-search input::placeholder { color: var(--mut); opacity: 1; }
+/* Home's sticky header stays under an open sheet: on a short phone it covered the sheet's title and its X */
+.gs2home:has(.m9-backdrop) > .gs-topbar { z-index: 0; }
+
+/* These menus kept the browser's black text on the dark theme */
+.cup-sel, .sa-wrap select { color: var(--ink); }
+
+/* A handicap nobody has set */
+.hcp-none { font-style: normal; font-weight: 600; color: var(--warn); }
+.selp-nm .hcp-none, .rhcp-nm .hcp-none { display: block; font-size: 12px; }
+.cup-hcps { flex-direction: column; gap: 0 !important; line-height: 1.25; }
+.cup-hcps .hcp-none { font-size: 12.5px; white-space: nowrap; }
+.phcp:placeholder-shown + em { display: none; }
+.wsb-teamacts { margin-bottom: 12px; }
+.crt-p .hcp-none, .cu-p .hcp-none { white-space: nowrap; }
+.phcp::placeholder { color: var(--mut); opacity: 1; font-weight: 600; }
+.prov-note .linkbtn, .hcp-warn .linkbtn, .rhcp-open { min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+.rhcp { display: flex; flex-direction: column; }
+.rhcp-row { display: flex; align-items: center; gap: 12px; min-height: 58px; border-top: 1px solid var(--line); }
+.rhcp-row:first-child { border-top: 0; }
+.rhcp-nm { flex: 1; min-width: 0; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; line-height: 1.25; }
+.rhcp .phcp { width: 72px; min-height: 44px; flex: none; text-align: center; border: 1px solid var(--line); border-radius: 11px; background: var(--ivory); color: var(--ivory-ink); font: inherit; font-size: 16px; font-weight: 700; }
+button.rm-count { font: inherit; cursor: pointer; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+
+.p14s .gs-sheet-title { font-family: var(--font-display); font-size: 21px; font-weight: 700; }
+
+/* Contact details, the step after choosing golfers for a registration */
+.cst-row { border: 0; margin: 0; padding: 12px 0 4px; min-width: 0; }
+.cst-row + .cst-row { border-top: 1px solid var(--line); }
+.cst-row legend { float: left; width: 100%; padding: 0 0 8px; font-weight: 700; font-size: 15.5px; color: var(--ink); overflow-wrap: anywhere; }
+.cst-row .rm-in { clear: both; display: block; width: 100%; min-height: 46px; font-size: 16px; margin: 0 0 8px; background: var(--ivory); color: var(--ivory-ink); }
+.cst-row .rm-in::placeholder { color: var(--mut); opacity: 1; }
+.cst-row .rm-in.bad { border-color: var(--error); }
+
+/* P14-J: the group card of every event dashboard */
+.eg { border: 1px solid var(--line); border-radius: 14px; background: var(--card-grad, var(--card)); box-shadow: var(--elev-1); overflow: hidden; }
+.eg + .eg, .rm-reg + .eg, .eg + .rm-reg { margin-top: 10px; }
+.dash-groups > .eg, .tn-groups > .eg, .t5-pair-grid > .eg, .rm-list > .eg, .rm-list > .rm-reg { margin-top: 0; }
+.tn-groups, .t5-pair-grid { align-items: start; }
+.eg-head { display: flex; align-items: center; gap: 6px; }
+.eg-tog { flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 10px; padding: 9px 12px 9px 14px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.eg-tog:focus-visible { outline: 2px solid var(--select); outline-offset: -3px; border-radius: 13px; }
+.eg-tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.eg-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.eg-nm { min-width: 0; font-size: 15.5px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.eg-top > :not(.eg-nm) { flex: none; }
+.eg-note { font-size: 13px; font-weight: 600; color: var(--mut); white-space: nowrap; }
+.eg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 8px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--mut); }
+.eg-meta > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.eg-hole { color: var(--ink); font-weight: 700; }
+.eg-ci.all { color: var(--success); }
+.eg-chev { flex: none; color: var(--mut); transition: transform .18s; }
+.eg.open .eg-chev { transform: rotate(180deg); }
+.eg.open .eg-head { border-bottom: 1px solid var(--line); }
+.eg-body { padding: 10px 14px 12px; }
+.eg-head > :not(.eg-tog) { flex: none; margin-right: 10px; }
+.eg-head > .sa-gname-edit { flex: 1; min-height: 56px; margin: 0; padding: 6px 12px; }
+.eg-head .sa-gname-in { flex: 1; min-width: 0; max-width: none; min-height: 44px; font-size: 16px; }
+.rm-golfer .rm-check, .rm-golfer .rm-ic { display: grid; place-items: center; padding: 0; }
+.eg-body .rm-golfers { margin-top: 0; }
+.eg-body .rm-regactions { margin-top: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.eg-body .grpmem { margin-top: 0; }
+.eg.rm-reg-cancelled { opacity: .62; }
+.tn-grp .eg-body, .t5-pg .eg-body { padding: 4px 0; }
+.sa-group .eg-body { padding: 0 0 6px; }
+.sa-group .sa-tab { white-space: nowrap; } .sa-group .sa-tab svg { flex: none; }
+.tn-rgroups { display: flex; flex-direction: column; gap: 10px; }
+.tn-rgroups > .eg { margin: 0; }
+.tn-rgroups .eg-body { padding: 0 12px; }
+@media (prefers-reduced-motion: reduce) { .eg-chev, .ag-list .ag-row { transition: none; } }
+.rhcp-zero { flex: none; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; }
+.rhcp-zero.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 700; }
+.hcp-wait { display: flex; align-items: center; gap: 12px; margin: 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); font-size: 14px; line-height: 1.35; }
+.hcp-wait span { flex: 1; min-width: 0; } .hcp-wait .linkbtn { flex: none; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }

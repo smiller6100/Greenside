@@ -1,0 +1,159 @@
+{
+  "config": {
+    "spectators_delta": 40,
+    "spectators_legacy": 0,
+    "scorers_delta": true,
+    "sustained_ops": 432,
+    "pace_ms": 1500,
+    "burst_ops": 2160
+  },
+  "sustained": {
+    "ms": 19469,
+    "ops_per_s": 22,
+    "ack": {
+      "n": 432,
+      "p50": 12,
+      "p95": 78,
+      "p99": 199,
+      "max": 222
+    },
+    "board": {
+      "n": 156,
+      "p50": 22,
+      "p95": 51,
+      "p99": 61,
+      "max": 65
+    }
+  },
+  "burst": {
+    "ms": 22660,
+    "ops_per_s": 95,
+    "ack": {
+      "n": 2160,
+      "p50": 1272,
+      "p95": 2158,
+      "p99": 2428,
+      "max": 2624
+    },
+    "board": {
+      "n": 14,
+      "p50": 2043,
+      "p95": 2417,
+      "p99": 2417,
+      "max": 2417
+    }
+  },
+  "storm": {
+    "sockets": 76,
+    "snapshot": {
+      "n": 76,
+      "p50": 165,
+      "p95": 266,
+      "p99": 278,
+      "max": 278
+    },
+    "ack": {
+      "n": 36,
+      "p50": 760,
+      "p95": 1139,
+      "p99": 1167,
+      "max": 1167
+    },
+    "board": {
+      "n": 9,
+      "p50": 50,
+      "p95": 708,
+      "p99": 708,
+      "max": 708
+    },
+    "bytes_delta_viewers": 3722960,
+    "bytes_legacy_viewers": 0
+  },
+  "spectator_update": {
+    "sustained": {
+      "all": {
+        "n": 17280,
+        "p50": 15,
+        "p95": 60,
+        "p99": 176,
+        "max": 207
+      },
+      "delta": {
+        "n": 17280,
+        "p50": 15,
+        "p95": 60,
+        "p99": 176,
+        "max": 207
+      },
+      "legacy": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    "burst": {
+      "all": {
+        "n": 86400,
+        "p50": 1624,
+        "p95": 2530,
+        "p99": 2616,
+        "max": 2835
+      },
+      "delta": {
+        "n": 86400,
+        "p50": 1624,
+        "p95": 2530,
+        "p99": 2616,
+        "max": 2835
+      },
+      "legacy": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    "storm": {
+      "all": {
+        "n": 1440,
+        "p50": 722,
+        "p95": 1105,
+        "p99": 1162,
+        "max": 1167
+      },
+      "delta": {
+        "n": 1440,
+        "p50": 722,
+        "p95": 1105,
+        "p99": 1162,
+        "max": 1167
+      },
+      "legacy": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    }
+  },
+  "bytes": {
+    "total_to_all_sockets": 34545644,
+    "per_op_all_sockets": 13135,
+    "per_delta_viewer": 452005,
+    "per_legacy_viewer": 0,
+    "per_scorer": 457374,
+    "per_op_per_delta_viewer": 172,
+    "per_op_per_legacy_viewer": 0,
+    "frames_per_delta_viewer": 563,
+    "frames_per_legacy_viewer": 0
+  },
+  "storage": {
+    "round_state_kb": 84.7,
+    "applied_ops_kb": 136
+  },
+  "resyncs": 1
+}

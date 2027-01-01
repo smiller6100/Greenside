@@ -1,0 +1,8 @@
+MUTATION [ignore exit code]: runner self-test: 175 passed, 6 failed
+MUTATION [bundle failure not fatal]: runner self-test: 175 passed, 6 failed
+MUTATION [no stale delete]: runner self-test: 181 passed, 0 failed
+MUTATION [final exit 0]: runner self-test: 172 passed, 9 failed
+MUTATION [accept missing summary]: runner self-test: 178 passed, 3 failed
+MUTATION [accept zero assertions]: runner self-test: 177 passed, 4 failed
+MUTATION [guard not fatal]: runner self-test: 180 passed, 1 failed
+MUTATION [no stale delete at all]: runner self-test: 179 passed, 2 failed

@@ -1,0 +1,388 @@
+{
+ "_source": "Official 2026 scorecard PDF, https://www.thelegendclubs.com/_filelib/FileCabinet/Scorecard/2026/MerrillHills_2026.pdf (sha256 06f271b854980d3b536cf0e083699230a9320bb4b1da2c18efdcec1767bdbe93). Values from its text layer (src/MerrillHills_2026.txt) via officialText.mjs; every printed OUT/IN/TOT is kept and checked by the corpus test.",
+ "facility": "The Legend Clubs",
+ "course": "The Legend at Merrill Hills",
+ "where": "Waukesha, WI",
+ "holesCount": 18,
+ "rows": {
+  "parMen": {
+   "label": "parMen (text line 43)",
+   "holes": [
+    4,
+    5,
+    4,
+    5,
+    3,
+    4,
+    4,
+    4,
+    3,
+    4,
+    4,
+    3,
+    5,
+    4,
+    4,
+    3,
+    5,
+    4
+   ],
+   "printed": {
+    "out": 36,
+    "in": 36,
+    "tot": 72
+   }
+  },
+  "hcpMen": {
+   "label": "hcpMen (text line 44)",
+   "holes": [
+    7,
+    3,
+    5,
+    9,
+    17,
+    13,
+    1,
+    11,
+    15,
+    6,
+    12,
+    16,
+    4,
+    10,
+    14,
+    18,
+    2,
+    8
+   ]
+  },
+  "parLadies": {
+   "label": "parLadies (text line 62)",
+   "holes": [
+    4,
+    5,
+    4,
+    5,
+    3,
+    4,
+    4,
+    4,
+    3,
+    4,
+    4,
+    3,
+    5,
+    4,
+    4,
+    3,
+    5,
+    4
+   ],
+   "printed": {
+    "out": 36,
+    "in": 36,
+    "tot": 72
+   }
+  },
+  "hcpLadies": {
+   "label": "hcpLadies (text line 61)",
+   "holes": [
+    7,
+    3,
+    13,
+    5,
+    17,
+    11,
+    1,
+    9,
+    15,
+    4,
+    10,
+    18,
+    6,
+    12,
+    14,
+    16,
+    2,
+    8
+   ]
+  }
+ },
+ "tees": [
+  {
+   "name": "Black",
+   "category": "men",
+   "par": "parMen",
+   "si": "hcpMen",
+   "yards": [
+    448,
+    546,
+    383,
+    506,
+    208,
+    395,
+    440,
+    407,
+    205,
+    428,
+    411,
+    166,
+    532,
+    417,
+    385,
+    148,
+    537,
+    419
+   ],
+   "printed": {
+    "out": 3538,
+    "in": 3443,
+    "tot": 6981
+   },
+   "rating": {
+    "men": [
+     73.9,
+     136
+    ],
+    "ladies": [
+     80.9,
+     145
+    ]
+   }
+  },
+  {
+   "name": "Blue",
+   "category": "men",
+   "par": "parMen",
+   "si": "hcpMen",
+   "yards": [
+    389,
+    522,
+    373,
+    489,
+    198,
+    370,
+    427,
+    356,
+    180,
+    417,
+    370,
+    152,
+    495,
+    385,
+    385,
+    127,
+    509,
+    404
+   ],
+   "printed": {
+    "out": 3304,
+    "in": 3244,
+    "tot": 6548
+   },
+   "rating": {
+    "men": [
+     72,
+     131
+    ],
+    "ladies": [
+     78.5,
+     140
+    ]
+   }
+  },
+  {
+   "name": "White",
+   "category": "men",
+   "par": "parMen",
+   "si": "hcpMen",
+   "yards": [
+    382,
+    502,
+    363,
+    476,
+    177,
+    344,
+    377,
+    343,
+    170,
+    407,
+    358,
+    141,
+    472,
+    373,
+    362,
+    119,
+    463,
+    348
+   ],
+   "printed": {
+    "out": 3134,
+    "in": 3043,
+    "tot": 6177
+   },
+   "rating": {
+    "men": [
+     70.2,
+     127
+    ],
+    "ladies": [
+     76.2,
+     136
+    ]
+   }
+  },
+  {
+   "name": "Gold",
+   "category": "men",
+   "par": "parMen",
+   "si": "hcpMen",
+   "yards": [
+    294,
+    408,
+    363,
+    424,
+    160,
+    293,
+    333,
+    343,
+    146,
+    318,
+    348,
+    122,
+    396,
+    363,
+    340,
+    98,
+    440,
+    348
+   ],
+   "printed": {
+    "out": 2764,
+    "in": 2773,
+    "tot": 5537
+   },
+   "rating": {
+    "men": [
+     67.2,
+     121
+    ],
+    "ladies": [
+     72.5,
+     129
+    ]
+   }
+  },
+  {
+   "name": "Red",
+   "category": "ladies",
+   "par": "parLadies",
+   "si": "hcpLadies",
+   "yards": [
+    294,
+    408,
+    255,
+    418,
+    124,
+    293,
+    333,
+    274,
+    146,
+    318,
+    310,
+    122,
+    396,
+    320,
+    340,
+    98,
+    440,
+    348
+   ],
+   "printed": {
+    "out": 2545,
+    "in": 2692,
+    "tot": 5237
+   },
+   "rating": {
+    "ladies": [
+     71,
+     125
+    ]
+   }
+  },
+  {
+   "name": "Orange",
+   "category": "ladies",
+   "par": "parLadies",
+   "si": "hcpLadies",
+   "yards": [
+    240,
+    350,
+    255,
+    330,
+    124,
+    293,
+    270,
+    274,
+    146,
+    318,
+    310,
+    85,
+    327,
+    320,
+    303,
+    98,
+    348,
+    300
+   ],
+   "printed": {
+    "out": 2282,
+    "in": 2409,
+    "tot": 4691
+   },
+   "rating": {
+    "ladies": [
+     67.8,
+     118
+    ]
+   }
+  },
+  {
+   "name": "Teal",
+   "category": "ladies",
+   "par": "parLadies",
+   "si": "hcpLadies",
+   "yards": [
+    145,
+    195,
+    130,
+    180,
+    90,
+    115,
+    160,
+    140,
+    95,
+    140,
+    115,
+    85,
+    195,
+    120,
+    110,
+    98,
+    190,
+    130
+   ],
+   "printed": {
+    "out": 1250,
+    "in": 1183,
+    "tot": 2433
+   },
+   "rating": {}
+  }
+ ],
+ "ambiguities": [
+  "Rating line \"Junior\" 63.4/113 67.8/118 matches no tee row; not assigned.",
+  "Teal: no rating/slope printed for this tee name — unknown.",
+  "The card does not print which par/SI row a player of the other category uses on a tee (e.g. a woman on a men's-block tee); GS2 does not guess."
+ ]
+}

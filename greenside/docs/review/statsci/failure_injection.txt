@@ -1,0 +1,35 @@
+INJECTION: fairway result on an unscored hole counted as a result
+      FAIL: A: only valid results count — hit 1 L 1 R 1 ?1 / 4 (unrec 1, invalid 2, par3 2)
+      FAIL: A: one denominator: opps = hit + left + right + side-unknown (3)
+      FAIL: A: invalid entries (unscored hole, unknown value, putts > strokes) are counted as invalid, never as results (got 2)
+    STATS-CI fairway stats: 45 passed, 3 failed
+INJECTION: unrecognised fairway value treated as not recorded
+      FAIL: A: invalid entries (unscored hole, unknown value, putts > strokes) are counted as invalid, never as results (got 2)
+      FAIL: A: a scored par 4/5 with nothing recorded is NOT RECORDED (1), never a miss
+    STATS-CI fairway stats: 46 passed, 2 failed
+INJECTION: most-common-miss threshold lowered to 3
+      FAIL: B: thresholds: most common miss from 5 misses with a recorded side; small sample under 20
+      FAIL: B: 4 misses with a side (6 side-unknown don't count toward it) → not enough data yet
+    STATS-CI fairway stats: 46 passed, 2 failed
+INJECTION: a tie names a side
+      FAIL: B: 4 left / 4 right (8 with a side, >= threshold) → 'no single miss side'
+    STATS-CI fairway stats: 47 passed, 1 failed
+INJECTION: Cup tally loses miss direction
+      FAIL: D: Cup tally splits misses by side — hit 2 L 0 R 0 ?5 of 7 (par-3 'L' excluded)
+      FAIL: D: Cup miss line reads "Missed left 0 · right 0 · side unknown 5"
+      FAIL: D: personal Stats from the Cup export equal the Cup's own tally (hit 2 L 2 R 2 ?1 / 7 (unrec 21, invalid 0, par3 8))
+    STATS-CI fairway stats: 45 passed, 3 failed
+INJECTION: Cup export drops miss direction
+      FAIL: D: the singles record carries fairway miss direction (L / R / side unknown) by hole number
+      FAIL: D: personal Stats from the Cup export equal the Cup's own tally (hit 2 L 0 R 0 ?5 / 7 (unrec 21, invalid 0, par3 8))
+      FAIL: D: Format=Ryder Cup shows the Cup's own-ball fairways only (hit 2 L 0 R 0 ?5 / 7 (unrec 21, invalid 0, par3 8))
+    STATS-CI fairway stats: 45 passed, 3 failed
+INJECTION: Cup tally counts fairways on unscored holes
+      FAIL: D: Cup tally counts a fairway only on a hole with a recorded gross (same rule as personal Stats)
+    STATS-CI fairway stats: 48 passed, 1 failed
+INJECTION: no de-duplication (seat + account export, league copy, correction)
+      FAIL: D: History shows each match once
+      FAIL: D: Format=Ryder Cup shows the Cup's own-ball fairways only (hit 4 L 4 R 4 ?2 / 14 (unrec 42, invalid 0, par3 16))
+      FAIL: D: 3 personal + 2 own-ball Cup records = 5 Stats rounds (foursomes excluded; got 9)
+    STATS-CI fairway stats: 34 passed, 15 failed
+RESTORED: STATS-CI fairway stats: 49 passed, 0 failed

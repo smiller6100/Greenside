@@ -1,0 +1,637 @@
+/// <reference types="@cloudflare/workers-types" />
+
+import {
+  can, canChangeRole, wouldRemoveLastOwner, canApplyOwnershipTransfer, normEnv,
+  type OrgRole, type OrgMembership, type EnvClass,
+} from "./org";
+import { normPaceSettings, assignTracking, type TvRegistry } from "../src/lib/pace";
+import { pruneTombs, consentedKeys, withdrawnSince, type WdMap } from "../src/lib/paceConsent"; // WS-CID consent
+
+// One Durable Object per organization (addressed by idFromName(orgId)). It is the AUTHORITATIVE
+// source for membership and permissions (ChatGPT §5): every mutating call names the acting account in
+// the "x-actor" header — set by the Worker only after it has proven that account's id+secret — and the
+// DO looks the actor's role up here and enforces the action. There is no cached role anywhere, so a
+// revoked staffer loses access on the very next request. UserProfile keeps only a convenience copy of
+// "which orgs am I in" and never authorizes.
+//
+// Carries an immutable env classification (test|prod) for the permanent sandbox, and a `plan`
+// entitlement field as a payment-ready seam — no payment logic, money movement, or financial data.
+
+type OrgMeta = {
+  orgId: string;
+  name: string;
+  createdAt: number;
+  env: EnvClass;            // immutable after creation; sandbox data never mixes with real data
+  plan: string;             // entitlement seam (default "free"); NOT billing — no payments wired
+  branding: { displayName?: string; logoRef?: string; colors?: string[] };
+};
+// startsAt/tz are OPTIONAL additive scheduling fields (A.1). Absent ⇒ the event is "Not scheduled";
+// createdAt is never substituted for a schedule. tz is an IANA zone name for display.
+type EventRef = { type: "outing" | "league" | "cup" | "tournament"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string; pub?: string; regNonce?: number };
+type Transfer = { toAccountId: string; accepted: boolean; initiatedAt: number };
+// P5 — ranger contact marks. Latest mark per outing group ("<code>:<group>") + a bounded audit trail of
+// every mark/clear (who + when). Kept in this org's own storage (no new DO class, no migration).
+type RangerMark = { at: number; by: string };
+type RangerAudit = { code: string; group: string; action: "contacted" | "clear" | "seen"; at: number; by: string; hole?: number };
+// WS-F — a ranger's physical sighting of a group on a hole (latest per "<code>:<group>"), the "observed"
+// provenance on the live board. Same retention as contact marks.
+type RangerSeenRec = { hole: number; at: number; by: string };
+// WS-F — consent withdrawal (a shared round's host / commissioner stops sharing, or staff remove it): every
+// club-side record keyed by that round's code is purged or de-identified in this org's own storage:
+//   ranger marks + sightings          deleted;
+//   ranger audit entries              de-identified (code -> "WITHDRAWN", group/hole dropped; the staff
+//                                     action, time and actor stay for staff accountability and contact counts);
+//   tracking-number registry entries  re-keyed to an anonymous tombstone that keeps the number reserved until
+//                                     its normal 36 h expiry, so the number is never handed to another group
+//                                     while a screen may still show it, and nothing links it to the round.
+// The round's own progression stamps are deleted at the round's / Cup's object (see pace-attach / detach).
+const WITHDRAWN = "WITHDRAWN";
+const RANGER_KEEP_MS = 24 * 3600 * 1000;
+const RANGER_AUDIT_CAP = 500;
+// F2 — rounds shared with this club for pace by their host (everyday / league rounds) or a Cup's commissioner.
+// Kept apart from `events` (which is the org's OWNED event index used by reset/retire flows): a shared round is
+// never owned by the club. Each read re-verifies the round's own consent record. Bounded; oldest drop first.
+type PaceLink = { type: "round" | "cup"; code: string; at: number };
+const PACE_LINK_CAP = 300;
+// Constant-time string compare (display-key hash check): no early exit on the first differing character.
+function sameHash(a: string, b: string): boolean {
+  if (typeof a !== "string" || typeof b !== "string" || !a || a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+const PACE_TYPES = new Set(["outing", "tournament"]);
+// WS-CID consent — every step is idempotent (a re-run finds nothing left to delete / de-identify / re-key), so a
+// purge interrupted part-way is completed by simply running it again. `crashAfter` is a TEST_MODE-only seam that
+// throws after that many committed steps (failure injection for the interrupted-purge tests).
+async function purgeCode(storage: DurableObjectStorage, codeIn: string, crashAfter: number | null = null): Promise<{ marks: number; seen: number; audit: number; tv: number }> {
+  const code = String(codeIn || "").toUpperCase();
+  const pre = code + ":";
+  const out = { marks: 0, seen: 0, audit: 0, tv: 0 };
+  if (!code) return out;
+  let step = 0;
+  const tick = () => { step++; if (crashAfter != null && step >= crashAfter) throw new Error("test-crash-mid-purge"); };
+  const ranger = (await storage.get<Record<string, RangerMark>>("ranger")) || {};
+  for (const k of Object.keys(ranger)) if (k.startsWith(pre)) { delete ranger[k]; out.marks++; }
+  if (out.marks) await storage.put("ranger", ranger);
+  tick();
+  const seen = (await storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
+  for (const k of Object.keys(seen)) if (k.startsWith(pre)) { delete seen[k]; out.seen++; }
+  if (out.seen) await storage.put("rangerSeen", seen);
+  tick();
+  const audit = (await storage.get<RangerAudit[]>("rangerAudit")) || [];
+  const audit2 = audit.map((a) => { if (a && a.code === code) { out.audit++; return { code: WITHDRAWN, group: "-", action: a.action, at: a.at, by: a.by }; } return a; });
+  if (out.audit) await storage.put("rangerAudit", audit2);
+  tick();
+  const reg = (await storage.get<TvRegistry>("tvreg")) || {};
+  const reg2: TvRegistry = {};
+  for (const [k, e] of Object.entries(reg)) {
+    if (k.startsWith(pre)) { out.tv++; reg2["~wd:" + crypto.randomUUID().slice(0, 12)] = e; } else reg2[k] = e;
+  }
+  if (out.tv) await storage.put("tvreg", reg2);
+  tick();
+  return out;
+}
+
+// WS-CID consent — withdraw a round / Cup code: tombstone + link removal in ONE atomic write (so from this
+// instant every write path refuses the code), then the purge, then the tombstone is marked complete. `force`
+// tombstones a code even when it was not linked (the host withdrew); without it an unknown code is a no-op.
+async function withdrawCode(storage: DurableObjectStorage, codeIn: string, o: { force?: boolean; crashAfter?: number | null } = {}) {
+  const code = String(codeIn || "").toUpperCase();
+  const now = Date.now();
+  const tombs = pruneTombs(await storage.get<WdMap>("paceWd"), now);
+  const links = (await storage.get<PaceLink[]>("paceLinks")) || [];
+  const gone = links.find((l) => l.code === code) || null;
+  const prev = tombs[code] || null;
+  if (!gone && !prev && !o.force) return { removed: null as PaceLink | null, purged: null as any, tomb: null as any };
+  if (gone || !prev) {
+    const epoch = ((await storage.get<number>("paceWdEpoch")) || 0) + 1;
+    tombs[code] = { epoch, at: now, pending: true, type: gone?.type || prev?.type };
+    // One put of several keys = one atomic batch: the link and the tombstone change together.
+    await storage.put({ paceWd: tombs, paceWdEpoch: epoch, paceLinks: links.filter((l) => l.code !== code) } as any);
+  }
+  const purged = await purgeCode(storage, code, o.crashAfter ?? null);
+  const t2 = (await storage.get<WdMap>("paceWd")) || {};
+  if (t2[code]) { t2[code] = { ...t2[code], pending: false }; await storage.put("paceWd", t2); }
+  return { removed: gone || (prev ? { type: prev.type || "round", code, at: prev.at } as PaceLink : null), purged, tomb: t2[code] || null };
+}
+// WS-CID consent — complete any purge left pending by an interruption (called on board / TV reads).
+async function finishPending(storage: DurableObjectStorage): Promise<number> {
+  const tombs = (await storage.get<WdMap>("paceWd")) || {};
+  let n = 0;
+  for (const [code, t] of Object.entries(tombs)) if (t && t.pending) { await withdrawCode(storage, code, { force: true }); n++; }
+  return n;
+}
+
+export class Organization implements DurableObject {
+  ctx: DurableObjectState;
+  env: any;
+  constructor(ctx: DurableObjectState, env: any) { this.ctx = ctx; this.env = env; }
+
+  private async meta() { return this.ctx.storage.get<OrgMeta>("meta"); }
+  private async members(): Promise<Record<string, OrgRole>> { return (await this.ctx.storage.get<Record<string, OrgRole>>("members")) || {}; }
+  private asList(m: Record<string, OrgRole>): OrgMembership[] { return Object.entries(m).map(([accountId, role]) => ({ accountId, role })); }
+  private actor(request: Request): string { return request.headers.get("x-actor") || ""; }
+  private bad(msg = "bad") { return Response.json({ ok: false, error: msg }); }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const meta = await this.meta();
+
+    // Create once. The creating account becomes the sole owner. env + plan fixed here.
+    if (path.endsWith("/init") && request.method === "POST") {
+      if (meta) return Response.json({ ok: true, already: true });
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.orgId || !b.ownerAccountId) return this.bad("missing fields");
+      const next: OrgMeta = {
+        orgId: String(b.orgId), name: String(b.name || "Organization").slice(0, 80),
+        createdAt: Date.now(), env: normEnv(b.env), plan: String(b.plan || "free"),
+        branding: {},
+      };
+      await this.ctx.storage.put("meta", next);
+      await this.ctx.storage.put("members", { [String(b.ownerAccountId)]: "owner" as OrgRole });
+      return Response.json({ ok: true, orgId: next.orgId });
+    }
+
+    if (!meta) return Response.json({ ok: false, error: "no-org" }, { status: 404 });
+    const members = await this.members();
+
+    // Worker-internal role lookup (no secret needed; DO is worker-only). Never a cache — read live.
+    if (path.endsWith("/member")) {
+      const id = url.searchParams.get("accountId") || "";
+      return Response.json({ ok: true, role: members[id] || null });
+    }
+
+    // WS-C T4 — Worker-internal: the org's tournament codes (an order-of-merit series reads each event's official
+    // result). Codes only; no members, no names of other event types. Worker-only like /member and /meta.
+    if (path.endsWith("/tour-index")) {
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      return Response.json({ ok: true, env: meta.env, events: events.filter((e) => e.type === "tournament").slice(0, 200).map((e) => ({ code: e.code, createdAt: e.createdAt })) });
+    }
+
+    // Worker-internal meta + the actor's live role, so a route can both authorize an action and read
+    // the org's env (to stamp child resources) in one call. Authoritative; no cache.
+    if (path.endsWith("/meta")) {
+      const id = url.searchParams.get("accountId") || "";
+      return Response.json({ ok: true, env: meta.env, name: meta.name, plan: meta.plan, role: members[id] || null });
+    }
+
+    // Read the dashboard view — any member may view.
+    if (path.endsWith("/get")) {
+      const role = members[this.actor(request)];
+      if (!can(role, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      await finishPending(this.ctx.storage); // WS-CID consent — an interrupted purge completes before any read
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      // P5 — pace settings (defaults when never set) + current ranger marks travel with the view so the
+      // board/clubhouse can compute pace without a second round trip.
+      const pace = normPaceSettings(await this.ctx.storage.get("pace"));
+      const ranger = (await this.ctx.storage.get<Record<string, RangerMark>>("ranger")) || {};
+      const rangerSeen = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
+      // F-D — whether a public clubhouse display link is enabled (never the key itself; only its hash is stored).
+      const tvk = await this.ctx.storage.get<{ hash: string; at: number }>("tvkey");
+      // F2 — shared rounds (codes only) + whether the club accepts them.
+      const paceLinks = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
+      const paceOpen = !!(await this.ctx.storage.get<boolean>("paceOpen"));
+      const paceWdEpoch = (await this.ctx.storage.get<number>("paceWdEpoch")) || 0; // WS-CID — in-flight re-check baseline
+      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch });
+    }
+
+    // F2 — public share info for the golfer "share pace with this club" screen (worker-internal; the Worker
+    // rate-limits the public route). Reveals only the display name, and only when the club accepts shares.
+    if (path.endsWith("/pace-share-info") && request.method === "GET") {
+      const open = !!(await this.ctx.storage.get<boolean>("paceOpen"));
+      return Response.json({ ok: true, open, env: meta.env, club: open ? (meta.branding?.displayName || meta.name) : null });
+    }
+    // F2 — record / drop a shared round (worker-internal; called only AFTER the round's own host / commissioner
+    // credential was verified at that round's Durable Object). Adding needs the club to accept shares.
+    if (path.endsWith("/pace-link-add") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const type = b?.type === "cup" ? "cup" : b?.type === "round" ? "round" : "";
+      const code = String(b?.code || "").toUpperCase();
+      if (!type || !/^[A-Z0-9]{3,12}$/.test(code)) return this.bad("missing");
+      if (!(await this.ctx.storage.get<boolean>("paceOpen"))) return Response.json({ ok: false, error: "not-accepting" }, { status: 403 });
+      // WS-CID consent — a new explicit share: finish any interrupted purge of the previous share first, then lift
+      // the tombstone together with adding the link (one atomic write).
+      const tombs = (await this.ctx.storage.get<WdMap>("paceWd")) || {};
+      if (tombs[code]?.pending) await withdrawCode(this.ctx.storage, code, { force: true });
+      const t2 = (await this.ctx.storage.get<WdMap>("paceWd")) || {}; delete t2[code];
+      const links = ((await this.ctx.storage.get<PaceLink[]>("paceLinks")) || []).filter((l) => l.code !== code);
+      links.push({ type, code, at: Date.now() });
+      await this.ctx.storage.put({ paceLinks: links.slice(-PACE_LINK_CAP), paceWd: t2 } as any);
+      return Response.json({ ok: true });
+    }
+    if (path.endsWith("/pace-link-remove") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "").toUpperCase();
+      if (!/^[A-Z0-9]{3,12}$/.test(code)) return this.bad("missing");
+      // WS-F — withdrawal also purges / de-identifies every club-side record of that round (see purgeCode).
+      // WS-CID consent — durable tombstone first (atomic with the link removal), idempotent purge, then complete.
+      const crashAfter = this.env?.TEST_MODE === "1" && request.headers.get("x-test-crash-after") ? Number(request.headers.get("x-test-crash-after")) : null;
+      const w = await withdrawCode(this.ctx.storage, code, { force: true, crashAfter });
+      return Response.json({ ok: true, removed: w.removed ? 1 : 0, purged: w.purged, epoch: w.tomb?.epoch ?? null });
+    }
+
+    /* WS-T5 — tournament spectator-link pointers (Worker-internal; the Worker only calls these after it has
+       authorized the organizer or is resolving a presented key). Maps SHA-256(key) -> event code, one link per
+       event: setting a new hash for a code drops the old one (rotation), {hash:null} drops it (revocation). */
+    if (path.endsWith("/tour-spec-set") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "").toUpperCase(); if (!/^[A-Z0-9]{3,12}$/.test(code)) return this.bad("missing");
+      const map = (await this.ctx.storage.get<Record<string, string>>("tourSpec")) || {};
+      for (const [h, c] of Object.entries(map)) if (c === code) delete map[h];
+      if (b?.hash && /^[0-9a-f]{64}$/.test(String(b.hash))) map[String(b.hash)] = code;
+      await this.ctx.storage.put("tourSpec", map);
+      return Response.json({ ok: true });
+    }
+    if (path.endsWith("/tour-spec-get") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const map = (await this.ctx.storage.get<Record<string, string>>("tourSpec")) || {};
+      const h = String(b?.hash || "");
+      const code = Object.keys(map).find((k) => sameHash(k, h));
+      return code ? Response.json({ ok: true, code: map[code], env: meta.env }) : Response.json({ ok: false }, { status: 403 });
+    }
+    /* WS-T5 end */
+
+    // F-D — server-side clubhouse tracking numbers. Worker-internal (called only after the Worker has
+    // authorized the staff board or a valid display key). Assigns each "<code>:<group>" key a stable
+    // anonymous number on first appearance; never reused while live (see assignTracking).
+    if (path.endsWith("/tv-assign") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      // F2 — each key may carry the group's latest activity ({k, act}); a bare string means "active now".
+      const KEY_RE = /^[A-Z0-9]{1,12}:[A-Za-z0-9\u2014 _-]{1,24}$/;
+      const keys = (Array.isArray(b?.keys) ? b.keys : []).map((k: any) => typeof k === "string" ? k : (k && typeof k === "object" ? { k: String(k.k || ""), act: Number(k.act) || 0 } : null))
+        .filter((k: any) => k && KEY_RE.test(typeof k === "string" ? k : k.k)).slice(0, 2000);
+      // WS-CID consent — a stale board / TV refresh that read a round before its withdrawal must not recreate its
+      // tracking numbers: keys of tombstoned codes are dropped.
+      const consented = consentedKeys(keys, await this.ctx.storage.get<WdMap>("paceWd"));
+      const reg = (await this.ctx.storage.get<TvRegistry>("tvreg")) || {};
+      const r = assignTracking(reg, consented, Date.now());
+      if (r.changed) await this.ctx.storage.put("tvreg", r.reg);
+      return Response.json({ ok: true, map: r.map });
+    }
+
+    // F-D — public display key check (worker-internal). The Worker sends the SHA-256 of the presented key;
+    // returns only what the public TV route needs to build its minimal payload.
+    if (path.endsWith("/tv-key-check") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const tvk = await this.ctx.storage.get<{ hash: string; at: number }>("tvkey");
+      if (!tvk || !b?.hash || !sameHash(String(b.hash), tvk.hash)) return Response.json({ ok: false }, { status: 403 });
+      await finishPending(this.ctx.storage); // WS-CID consent
+      const events = ((await this.ctx.storage.get<EventRef[]>("events")) || []).filter((e) => PACE_TYPES.has(e.type)).map((e) => ({ type: e.type, code: e.code, name: e.name, env: e.env, startsAt: e.startsAt, createdAt: e.createdAt }));
+      const paceLinks = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
+      // WS-F — sightings travel as hole + time only (never the staff actor) to the Worker's TV builder.
+      const rs = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
+      const seen: Record<string, { hole: number; at: number }> = {};
+      for (const [k, v] of Object.entries(rs)) if (v) seen[k] = { hole: v.hole, at: v.at };
+      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events, paceLinks, seen, paceWdEpoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0 });
+    }
+
+    // WS-CID consent — in-flight re-check (worker-internal): codes withdrawn after `epoch`. A board / TV / report
+    // read that started at `epoch` drops these before it responds.
+    if (path.endsWith("/pace-wd-since") && request.method === "GET") {
+      const ep = Number(url.searchParams.get("epoch")) || 0;
+      return Response.json({ ok: true, epoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0, codes: withdrawnSince(await this.ctx.storage.get<WdMap>("paceWd"), ep) });
+    }
+
+    // A.2b — signup-link ROUTING resolver (no actor; called only by the Worker's rate-limited public
+    // endpoints). Given the hash of a presented signup secret, return the event code IF this org
+    // currently has a live signup link with that hash AND the code is a real outing in this org's
+    // index. O(1) map lookup — never a global scan. Ownership (code ∈ this org), env and link
+    // generation (only CURRENT hashes are in the map; rotation/clear remove old ones) are all
+    // validated here; the AUTHORITATIVE secret + enabled + deadline check still runs inside the
+    // GolfRound create transaction (F3). orgId base64url in the link is routing, not authorization.
+    if (path.endsWith("/reg-resolve") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const h = String(b?.secretHash || "");
+      if (!h) return Response.json({ ok: false });
+      const links = (await this.ctx.storage.get<Record<string, { code: string; nonce: number }>>("reglinks")) || {};
+      const hit = links[h];
+      if (!hit) return Response.json({ ok: false });
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      const ev = events.find((e) => e.code === hit.code && e.type === "outing");
+      if (!ev) return Response.json({ ok: false }); // link points at a code no longer owned here
+      // The code is returned for SERVER-SIDE routing only; the Worker exposes the opaque `pub` to the
+      // client, never the scoring join code (F2). Schedule travels with the public event info.
+      return Response.json({ ok: true, code: ev.code, pub: ev.pub || null, env: meta.env, orgId: meta.orgId, name: ev.name, startsAt: ev.startsAt ?? null, tz: ev.tz ?? null });
+    }
+
+    // A.2b/F2 — resolve the OPAQUE public locator (pub) to the scoring code, for the management and
+    // recovery routes (which work independently of the signup link). Returns the code for server-side
+    // routing + env; GolfRound still requires the registrant's management secret, so this alone reveals
+    // nothing actionable. No actor required. `pub` never equals the scoring code.
+    if (path.endsWith("/reg-pub-resolve") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const pub = String(b?.pub || "");
+      if (!pub) return Response.json({ ok: false });
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      const ev = events.find((e) => e.pub === pub && e.type === "outing");
+      return ev ? Response.json({ ok: true, code: ev.code, env: meta.env, name: ev.name, startsAt: ev.startsAt ?? null, tz: ev.tz ?? null }) : Response.json({ ok: false });
+    }
+
+    // D-entry — resolve a typed outing CODE to its opaque public locator (pub), so the unified Join flow
+    // (a golfer who enters the code at greensidestrokes.com) reaches the SAME account-aware identify step as
+    // the group QR. `pub` is already public (it rides every signup/check-in link), so this reveals nothing
+    // the QR doesn't; the scoring code still grants nothing without a secure claim. No actor required.
+    if (path.endsWith("/reg-code-resolve") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "").toUpperCase();
+      if (!code) return Response.json({ ok: false });
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      const ev = events.find((e) => e.code === code && e.type === "outing");
+      return ev && ev.pub ? Response.json({ ok: true, pub: ev.pub, env: meta.env, name: ev.name }) : Response.json({ ok: false });
+    }
+
+    // Accept an invitation: the code carries the role; validity is enforced here atomically.
+    if (path.endsWith("/accept") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.code || !b.accountId) return this.bad("missing");
+      const invites = (await this.ctx.storage.get<Record<string, { role: OrgRole; expiresAt: number; used: boolean }>>("invites")) || {};
+      const inv = invites[String(b.code)];
+      if (!inv || inv.used || inv.expiresAt < Date.now()) return this.bad("invalid-or-expired");
+      members[String(b.accountId)] = inv.role;
+      inv.used = true;
+      await this.ctx.storage.put("members", members);
+      await this.ctx.storage.put("invites", invites);
+      return Response.json({ ok: true, role: inv.role, orgId: meta.orgId, name: meta.name });
+    }
+
+    // Accept a pending ownership transfer (the target accepts). Two-step; never leaves zero owners.
+    if (path.endsWith("/transfer-accept") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const t = await this.ctx.storage.get<Transfer>("transfer");
+      if (!t || !b || String(b.accountId) !== t.toAccountId) return this.bad("no-transfer");
+      t.accepted = true;
+      await this.ctx.storage.put("transfer", t);
+      return Response.json({ ok: true });
+    }
+
+    // ---- Everything below is an actor-gated management action ----
+    const actor = this.actor(request);
+    const actorRole = members[actor];
+    if (!actorRole) return Response.json({ ok: false, error: "not-a-member" }, { status: 403 });
+
+    // P5 — org pace targets (expected round time etc.). Event managers set them; validated + clamped by the
+    // same pure normalizer the client uses.
+    if (path.endsWith("/pace-settings") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const pace = normPaceSettings(b);
+      await this.ctx.storage.put("pace", pace);
+      // F2 — whether golfers / Cup commissioners may share rounds with this club (off by default).
+      if (typeof b?.acceptShared === "boolean") await this.ctx.storage.put("paceOpen", b.acceptShared);
+      return Response.json({ ok: true, pace, paceOpen: !!(await this.ctx.storage.get<boolean>("paceOpen")) });
+    }
+
+    // P5 — ranger action: mark an on-course group as contacted (or clear the mark). WS-F: or record a sighting
+    // ("seen" + hole number): staff physically saw the group on that hole. Anyone who can run the
+    // live board (owner/admin/manager/proshop) may; viewers may not. The outing must be indexed to THIS org
+    // (so its env matches the org by construction). Server timestamp + acting account are recorded.
+    if (path.endsWith("/ranger") && request.method === "POST") {
+      if (!can(actorRole, "runBoard")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "").toUpperCase(), group = String(b?.group ?? "");
+      const action = b?.action === "clear" ? "clear" : b?.action === "contacted" ? "contacted" : b?.action === "seen" ? "seen" : "";
+      if (!code || !action || !/^[A-Za-z0-9\u2014 _-]{1,12}$/.test(group)) return this.bad("missing");
+      const hole = Number(b?.hole);
+      if (action === "seen" && !(Number.isInteger(hole) && hole >= 1 && hole <= 36)) return this.bad("bad-hole");
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      const links = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
+      // F2 — any round on this club's pace board: owned outings / tournaments, or rounds shared with the club.
+      if (!events.some((e) => e.code === code && PACE_TYPES.has(e.type)) && !links.some((l) => l.code === code)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      // WS-CID consent — a withdrawn round (tombstoned) can never receive a new contact mark or sighting.
+      if (((await this.ctx.storage.get<WdMap>("paceWd")) || {})[code]) return Response.json({ ok: false, error: "withdrawn" }, { status: 410 });
+      const now = Date.now();
+      const ranger = (await this.ctx.storage.get<Record<string, RangerMark>>("ranger")) || {};
+      for (const k of Object.keys(ranger)) if (now - (ranger[k]?.at || 0) > RANGER_KEEP_MS) delete ranger[k];
+      const key = `${code}:${group}`;
+      const audit = (await this.ctx.storage.get<RangerAudit[]>("rangerAudit")) || [];
+      if (action === "seen") {
+        // WS-F — physical observation: latest sighting per group (server time + actor), plus the audit row.
+        const seen = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
+        for (const k of Object.keys(seen)) if (now - (seen[k]?.at || 0) > RANGER_KEEP_MS) delete seen[k];
+        seen[key] = { hole, at: now, by: actor };
+        audit.push({ code, group, action, at: now, by: actor, hole });
+        await this.ctx.storage.put("rangerSeen", seen);
+        await this.ctx.storage.put("rangerAudit", audit.slice(-RANGER_AUDIT_CAP));
+        return Response.json({ ok: true, key, seen: seen[key] });
+      }
+      if (action === "contacted") ranger[key] = { at: now, by: actor }; else delete ranger[key];
+      audit.push({ code, group, action, at: now, by: actor });
+      await this.ctx.storage.put("ranger", ranger);
+      await this.ctx.storage.put("rangerAudit", audit.slice(-RANGER_AUDIT_CAP));
+      return Response.json({ ok: true, key, mark: ranger[key] || null });
+    }
+
+    // F-D — create / rotate / disable the public clubhouse display link (runBoard: the staff who run the TV).
+    // The raw key is returned ONCE; only its hash is stored. Rotating invalidates every old display link.
+    if (path.endsWith("/tv-key") && request.method === "POST") {
+      if (!can(actorRole, "runBoard")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      if (b?.action === "disable") { await this.ctx.storage.delete("tvkey"); return Response.json({ ok: true, enabled: false }); }
+      const hash = String(b?.hash || "");
+      if (!/^[0-9a-f]{64}$/.test(hash)) return this.bad("missing");
+      await this.ctx.storage.put("tvkey", { hash, at: Date.now(), by: actor });
+      return Response.json({ ok: true, enabled: true });
+    }
+
+    // F2 — staff remove a shared round from the club's board (runBoard). The round keeps its own consent
+    // record; without the club-side link it is simply no longer read.
+    if (path.endsWith("/pace-links") && request.method === "POST") {
+      if (!can(actorRole, "runBoard")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "").toUpperCase();
+      // WS-F — staff removal ends the club's side of the consent: purge / de-identify club-side records. The
+      // Worker then asks the round / Cup to drop its attachment and stamps for THIS club (`removed`).
+      // WS-CID consent — tombstoned + idempotent: a retry after an interruption (link already gone, tombstone
+      // pending or complete) completes the purge and still reports `removed`, so the Worker re-sends the detach.
+      const crashAfter = this.env?.TEST_MODE === "1" && request.headers.get("x-test-crash-after") ? Number(request.headers.get("x-test-crash-after")) : null;
+      const w = /^[A-Z0-9]{3,12}$/.test(code) ? await withdrawCode(this.ctx.storage, code, { crashAfter }) : { removed: null, purged: null };
+      const next = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
+      return Response.json({ ok: true, paceLinks: next, removed: w.removed ? { type: w.removed.type, code: w.removed.code } : null, purged: w.purged });
+    }
+
+    // F-E — ranger audit trail for historical reports (any member who may view).
+    if (path.endsWith("/ranger-audit") && request.method === "GET") {
+      if (!can(actorRole, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      return Response.json({ ok: true, audit: (await this.ctx.storage.get<RangerAudit[]>("rangerAudit")) || [] });
+    }
+
+    if (path.endsWith("/branding") && request.method === "POST") {
+      if (!can(actorRole, "editBranding")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      meta.branding = { displayName: b.displayName ? String(b.displayName).slice(0, 80) : undefined, logoRef: b.logoRef ? String(b.logoRef).slice(0, 200) : undefined, colors: Array.isArray(b.colors) ? b.colors.slice(0, 6).map((c: any) => String(c).slice(0, 16)) : undefined };
+      await this.ctx.storage.put("meta", meta);
+      return Response.json({ ok: true });
+    }
+
+    if (path.endsWith("/invite") && request.method === "POST") {
+      if (!can(actorRole, "manageStaff")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const role = b.role as OrgRole;
+      if (!["admin", "manager", "proshop", "viewer"].includes(role)) return this.bad("bad-role"); // never invite straight to owner
+      const invites = (await this.ctx.storage.get<Record<string, any>>("invites")) || {};
+      const code = String(b.code || "");
+      if (!code) return this.bad("no-code");
+      invites[code] = { role, expiresAt: Number(b.expiresAt) || (Date.now() + 7 * 86400000), used: false };
+      await this.ctx.storage.put("invites", invites);
+      return Response.json({ ok: true, code });
+    }
+
+    if (path.endsWith("/revoke") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const target = String(b.accountId || "");
+      const targetRole = members[target];
+      if (!targetRole) return this.bad("not-member");
+      // Only an owner may remove an owner; the last owner can never be removed.
+      if (!canChangeRole(actorRole, targetRole, "viewer") && targetRole !== "owner") return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (targetRole === "owner" && actorRole !== "owner") return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (wouldRemoveLastOwner(this.asList(members), target)) return this.bad("last-owner");
+      delete members[target];
+      await this.ctx.storage.put("members", members);
+      return Response.json({ ok: true });
+    }
+
+    if (path.endsWith("/setrole") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const target = String(b.accountId || "");
+      const newRole = b.newRole as OrgRole;
+      const currentRole = members[target];
+      if (!currentRole || !["owner", "admin", "manager", "proshop", "viewer"].includes(newRole)) return this.bad("bad");
+      if (!canChangeRole(actorRole, currentRole, newRole)) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      // Demoting an owner must not drop the last one.
+      if (currentRole === "owner" && newRole !== "owner" && wouldRemoveLastOwner(this.asList(members), target)) return this.bad("last-owner");
+      members[target] = newRole;
+      await this.ctx.storage.put("members", members);
+      return Response.json({ ok: true });
+    }
+
+    if (path.endsWith("/transfer-initiate") && request.method === "POST") {
+      if (!can(actorRole, "transferOwnership")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const to = String(b.toAccountId || "");
+      if (!members[to]) return this.bad("target-not-member");
+      await this.ctx.storage.put("transfer", { toAccountId: to, accepted: false, initiatedAt: Date.now() } as Transfer);
+      return Response.json({ ok: true });
+    }
+
+    if (path.endsWith("/transfer-apply") && request.method === "POST") {
+      const t = await this.ctx.storage.get<Transfer>("transfer");
+      if (!t) return this.bad("no-transfer");
+      if (!canApplyOwnershipTransfer(actorRole, t.accepted)) return Response.json({ ok: false, error: "forbidden-or-unaccepted" }, { status: 403 });
+      // The current owner becomes admin; the target becomes owner. Never leaves zero owners.
+      members[t.toAccountId] = "owner";
+      members[actor] = "admin";
+      await this.ctx.storage.put("members", members);
+      await this.ctx.storage.delete("transfer");
+      return Response.json({ ok: true });
+    }
+
+    if (path.endsWith("/event-add") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      // A.2f-F1 — while a sandbox reset is in progress, refuse new event creation so a concurrent create
+      // cannot escape the reset (be left as an orphaned active outing after the index is cleared).
+      if (await this.ctx.storage.get<boolean>("resetting")) return Response.json({ ok: false, error: "reset-in-progress" }, { status: 409 });
+      const b = await request.json<any>().catch(() => ({}));
+      if (!b || !b.code || !b.type) return this.bad("missing");
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      if (!events.some((e) => e.code === String(b.code))) {
+        // Child events inherit the org's env classification — a test org can only own test events.
+        events.unshift({ type: b.type, code: String(b.code), name: String(b.name || "").slice(0, 80), env: meta.env, createdAt: Date.now() });
+        await this.ctx.storage.put("events", events.slice(0, 2000));
+      }
+      return Response.json({ ok: true, env: meta.env });
+    }
+
+    // Set / edit an event's optional schedule (A.1). Authorized editing: requires manageEvents. Clears
+    // when startsAt is null/empty. Never touches the GolfRound round object or any GPS/scoring data.
+    if (path.endsWith("/event-schedule") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "");
+      if (!code) return this.bad("missing");
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      const ev = events.find((e) => e.code === code);
+      if (!ev) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const sa = b?.startsAt;
+      if (sa === null || sa === undefined || sa === "") ev.startsAt = undefined;
+      else if (Number.isFinite(Number(sa))) ev.startsAt = Number(sa);
+      if (typeof b?.tz === "string") ev.tz = b.tz.slice(0, 64) || undefined;
+      await this.ctx.storage.put("events", events);
+      return Response.json({ ok: true, startsAt: ev.startsAt ?? null, tz: ev.tz ?? null });
+    }
+
+    // A.2b — set the current signup-link routing entry for an outing (manageEvents). Removes any OLD
+    // hashes for this code first, so a rotation invalidates previous signup links. Validates the code
+    // is an outing owned by this org before recording anything.
+    if (path.endsWith("/reg-link-set") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || ""), hash = String(b?.secretHash || ""), nonce = Number(b?.nonce);
+      if (!code || !hash || !Number.isFinite(nonce)) return this.bad("missing");
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      const ev = events.find((e) => e.code === code && e.type === "outing");
+      if (!ev) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      // F3 — generation-aware: a routing entry whose nonce is NOT newer than the event's current one is
+      // stale (a slower concurrent rotation). Reject it so a stale rotation can't overwrite a newer link.
+      if (ev.regNonce != null && nonce <= ev.regNonce) return Response.json({ ok: false, error: "stale", current: ev.regNonce }, { status: 409 });
+      const links = (await this.ctx.storage.get<Record<string, { code: string; nonce: number }>>("reglinks")) || {};
+      for (const k of Object.keys(links)) if (links[k].code === code) delete links[k]; // rotation: drop old
+      links[hash] = { code, nonce };
+      ev.regNonce = nonce;
+      if (!ev.pub) ev.pub = "p_" + crypto.randomUUID().replace(/-/g, ""); // stable opaque public locator
+      await this.ctx.storage.put("reglinks", links);
+      await this.ctx.storage.put("events", events);
+      return Response.json({ ok: true, pub: ev.pub, nonce });
+    }
+    // A.2b — clear all signup-link routing entries for an outing (manageEvents): disabling or purging.
+    // Generation-aware so a stale concurrent set cannot resurrect a cleared link. `pub` stays stable so
+    // existing management/recovery links keep working after a disable.
+    if (path.endsWith("/reg-link-clear") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || ""), nonce = Number(b?.nonce);
+      const links = (await this.ctx.storage.get<Record<string, { code: string; nonce: number }>>("reglinks")) || {};
+      for (const k of Object.keys(links)) if (links[k].code === code) delete links[k];
+      await this.ctx.storage.put("reglinks", links);
+      if (Number.isFinite(nonce)) {
+        const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+        const ev = events.find((e) => e.code === code && e.type === "outing");
+        if (ev && (ev.regNonce == null || nonce > ev.regNonce)) { ev.regNonce = nonce; await this.ctx.storage.put("events", events); }
+      }
+      return Response.json({ ok: true });
+    }
+
+    // Reset is restricted to a TEST org and to its OWN (test) events only — never real data.
+    // A.2f-F1 — begin a sandbox reset: raise the lock (blocking new event creation) and return the current
+    // event list for the caller to retire. Idempotent: calling again while resetting just returns the list.
+    if (path.endsWith("/reset-begin") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (meta.env !== "test") return Response.json({ ok: false, error: "reset-only-on-test-org" }, { status: 403 });
+      await this.ctx.storage.put("resetting", true);
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      return Response.json({ ok: true, events });
+    }
+
+    // A.2f-F1 — abort an in-progress reset: lower the lock WITHOUT clearing event references. Called by the
+    // Worker when containment did not fully succeed (a retire failure, or an unsupported event type), so the
+    // test org is never left wedged (new events allowed again) and no event reference is orphaned.
+    if (path.endsWith("/reset-abort") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (meta.env !== "test") return Response.json({ ok: false, error: "reset-only-on-test-org" }, { status: 403 });
+      await this.ctx.storage.delete("resetting");
+      return Response.json({ ok: true });
+    }
+
+    if (path.endsWith("/reset") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (meta.env !== "test") return Response.json({ ok: false, error: "reset-only-on-test-org" }, { status: 403 });
+      // A.2f-F1 — finalize: remove event references and lower the lock. Called by the Worker ONLY after every
+      // listed outing has been successfully retired at its Durable Object boundary (containment first).
+      await this.ctx.storage.put("events", []);
+      await this.ctx.storage.delete("resetting");
+      return Response.json({ ok: true });
+    }
+
+    return new Response("Not found", { status: 404 });
+  }
+}
