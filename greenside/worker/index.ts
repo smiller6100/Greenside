@@ -44,7 +44,7 @@ import { normEnv, can } from "./org";
 import { roundOver } from "../src/lib/liveNow";
 import { computeField, computeLiveField, groupKey, cupFieldRounds, leagueFieldRound, paceOnlyState, resolveFacilities, tvKeys } from "../src/lib/paceField";
 import { tvPayload, normPaceSettings, TV_KEEP_MS, PACE_SOURCES, layoutOf, type PaceSource } from "../src/lib/pace";
-import { buildPaceReport, buildScoringStats, playedAt, publishable } from "../src/lib/paceReport"; import { midnightIn, validTz } from "../src/lib/tz";
+import { beforeOf, buildPaceReport, buildScoringStats, playedAt, publishable } from "../src/lib/paceReport"; import { midnightIn, validTz } from "../src/lib/tz";
 import { buildCourseIntel } from "../src/lib/courseIntel";
 import { validateCard, geometryVsCard } from "../src/lib/courseQA";
 import { assessCard, yardageAlerts } from "../src/lib/scorecardTrust"; // PAR9
@@ -4610,28 +4610,32 @@ const app = {
       const now = Date.now(), pf = Number(url.searchParams.get("from")), pt = Number(url.searchParams.get("to")), named = pf > 0 && pt > pf;
       const to = named ? Math.min(pt, now) : now, from = named ? Math.max(pf, to - 186 * 86400000) : to - days * 86400000;
       if (from >= to) return Response.json({ ok: false, error: "bad-days" }, { status: 400 });
+      // P18 M6 — beside the same days of the span before (?was=&wasTo=), read in the same answer, so that it says who came back without a name leaving the server.
+      const w0 = Number(url.searchParams.get("was")), w1 = Math.min(Number(url.searchParams.get("wasTo")), from - 1), beside = named && w0 > 0 && w1 > w0 && from - w0 <= 62 * 86400000; let since = beside ? w0 : from;
       // F2 — source filter (?src=outing,league,cup,tournament,everyday); absent = every source.
       const srcQ = String(url.searchParams.get("src") || "").split(",").map((x) => x.trim()).filter((x) => (PACE_SOURCES as string[]).includes(x)) as PaceSource[];
       const srcs = new Set<PaceSource>(srcQ.length ? srcQ : PACE_SOURCES);
       const when = (e: any) => Number(e.startsAt ?? e.createdAt) || 0;
       // P18A — every event the club runs is read, leagues and Ryder Cups as well, and a round counts in the days it was played: a tournament may go on for two weeks,
       // and an event without a time is found by its scores. Made-up activity of the test club is never in a report.
-      const evs: any[] = view.events || [], near = (e: any) => (e.startsAt ? when(e) >= from - (e.type === "tournament" ? 14 * 86400000 : 0) : when(e) >= from - 186 * 86400000) && when(e) <= to, CAP = 80;
-      const owned0 = evs.filter((e: any) => ((e.type === "outing" && srcs.has("outing")) || (e.type === "tournament" && srcs.has("tournament"))) && near(e)).sort((x: any, y: any) => when(y) - when(x)), owned = owned0.slice(0, CAP), others = evs.filter((e: any) => (e.type === "league" && srcs.has("league")) || (e.type === "cup" && srcs.has("cup")));
+      const evs: any[] = view.events || [], near = (e: any) => (e.startsAt ? when(e) >= since - (e.type === "tournament" ? 14 * 86400000 : 0) : when(e) >= since - 186 * 86400000) && when(e) <= to, CAP = 80;
+      const mine = () => evs.filter((e: any) => ((e.type === "outing" && srcs.has("outing")) || (e.type === "tournament" && srcs.has("tournament"))) && near(e)).sort((x: any, y: any) => when(y) - when(x)); let owned0 = mine(); if (beside && owned0.length > CAP) { since = from; owned0 = mine(); } // (too many to read both: the report itself comes first)
+      const owned = owned0.slice(0, CAP), others = evs.filter((e: any) => (e.type === "league" && srcs.has("league")) || (e.type === "cup" && srcs.has("cup")));
       const links = (view.paceLinks || []).filter((l: any) => (l.type === "cup" ? srcs.has("cup") : (srcs.has("everyday") || srcs.has("league") || srcs.has("outing") || srcs.has("tournament"))) && (Number(l.at) || 0) <= to);
-      const roundsAll = await loadOrgRounds(orgId, String(view.org?.env || "prod"), [...owned, ...others], { positions: false, progress: true, links, since: from, until: to });
-      const rounds0: any = roundsAll.filter((r: any) => { const t = srcs.has(r.src) && !r.simulated && r.state?.retired !== true && r.state?.tourStatus !== "cancelled" ? playedAt(r) : null; return t != null && t >= from && t <= to; }); rounds0._dedup = (roundsAll as any)._dedup; // [INTEL-NAV]
+      const roundsAll = await loadOrgRounds(orgId, String(view.org?.env || "prod"), [...owned, ...others], { positions: false, progress: true, links, since, until: to });
+      const rounds0: any = roundsAll.filter((r: any) => { const t = srcs.has(r.src) && !r.simulated && r.state?.retired !== true && r.state?.tourStatus !== "cancelled" ? playedAt(r) : null; return t != null && t >= since && t <= to; }); rounds0._dedup = (roundsAll as any)._dedup; // [INTEL-NAV]
       const au: any = await (await orgStub(orgId).fetch("https://do/ranger-audit", { headers: { "x-actor": a.id } })).json().catch(() => ({}));
       const amapR = await aliasMap(orgId, view.paceLinks || [], view.events); // [INTEL-NAV]
-      const { rounds, may } = await lastCheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request, { acct: a.id }); // [WS-CID consent] last wait before the answer (P15)
+      const { rounds: both, may } = await lastCheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request, { acct: a.id }), rounds = both.filter((r: any) => playedAt(r)! >= from), earlier = both.filter((r: any) => { const t = playedAt(r)!; return t >= w0 && t <= w1; }); // [WS-CID consent] last wait before the answer (P15)
       const no = notStaff(may); if (no) return no;
-      const report = publishable(buildPaceReport(rounds, normPaceSettings(view.pace), Array.isArray(au?.audit) ? au.audit : [], { from, to }));
+      const set = normPaceSettings(view.pace), log = Array.isArray(au?.audit) ? au.audit : [], report = publishable(buildPaceReport(rounds, set, log, { from, to }));
+      const before = beside && since < from ? beforeOf(report, rounds, earlier, set, log, { from: w0, to: w1 }, Object.fromEntries(evs.filter((e: any) => e.series).map((e: any) => [e.code, e.series]))) : null;
       // Scoring statistics are aggregates over eligible individual cards only (computed here, server-side);
       // no card, name or single golfer's score is returned.
       // P16 — only the club's own events. A shared round, a club league round still in play and a Ryder Cup are here for pace
       // ("never names, scores or locations", PaceShare): their scores are not read, not even for an average.
       const scoring = buildScoringStats(rounds.filter((r: any) => !r.paceOnly && !r._club));
-      return Response.json(scrubCodes({ ok: true, days, sources: [...srcs], from, to, capped: owned0.length > owned.length ? { shown: owned.length, of: owned0.length } : null, report, scoring, dedup: (rounds0 as any)._dedup || null }, amapR), { headers: { "cache-control": "no-store" } });
+      return Response.json(scrubCodes({ ok: true, days, sources: [...srcs], from, to, capped: owned0.length > owned.length ? { shown: owned.length, of: owned0.length } : null, report, before, scoring, dedup: (rounds0 as any)._dedup ? { ...(rounds0 as any)._dedup, both: !!before } : null }, amapR), { headers: { "cache-control": "no-store" } });
     }
 
     // P16 — Course Intelligence: totals about the club's own course from its own events (rules in lib/courseIntel). Read

@@ -30,23 +30,47 @@ const bucket = (xs: number[], edges: number[], fmt: (lo: number, hi: number | nu
 
 type GroupRec = { event: string; facility: string; group: string; teeAt: number | null; tl: Timeline; geo: ReturnType<typeof geoOf>; anchorAt: number | null; holes: number; src: PaceSource; staffFinish?: boolean };
 
+/** When staff sent a group off and saw it finish: a start without a phone, and a finish without a last score. */
+function staffLog(audit: RangerAuditRow[]): Map<string, { out?: number; in?: number }> {
+  const staff = new Map<string, { out?: number; in?: number }>();
+  for (const a of [...(audit || [])].sort((x, y) => x.at - y.at)) { const k = `${a.code}:${a.group}`, r = staff.get(k) || {}; if (a.action === "out") staff.set(k, { out: a.at }); else if (a.action === "notout") staff.delete(k); else if (a.action === "in") staff.set(k, { ...r, in: a.at }); else if (a.action === "notin") staff.set(k, { out: r.out }); }
+  return staff;
+}
+const wentOut = (rnd: any, r: { groupId: string; thru: number }, staff: Map<string, { out?: number }>) => r.thru > 0 || !!rnd.progress?.[r.groupId]?.first || Object.keys(rnd.progress?.[r.groupId]?.h || {}).length > 0 || !!staff.get(`${rnd.code}:${r.groupId}`)?.out;
+/** Visits are players in groups that went out. Different golfers are told apart by the account they played with; somebody without one is one golfer in
+ *  one event. Golfers of a round its host shared are counted as visits and never compared with anybody (they agreed to pace, not to being recognized). The sets stay on the server. */
+export function seatsOf(rounds: FieldRound[], log: RangerAuditRow[] | Map<string, { out?: number }>) {
+  const staff = Array.isArray(log) ? staffLog(log) : log, known = new Set<string>(), guests = new Set<string>(); let visits = 0, shared = 0;
+  for (const rnd of rounds as any[]) { const mine = !rnd.paceOnly || rnd._club, ev = String(rnd.code).replace(/^([A-Z0-9]{3,12})R[2-8]$/, "$1");
+    for (const r of fieldGroupRows(rnd)) if (wentOut(rnd, r, staff)) for (const m of r.members) { visits++; if (!mine) { shared++; continue; } const t = rnd._ids?.[m.id]; if (t) known.add(String(t)); else guests.add(`${rnd._ev ? rnd._ref : ev}:${m.id}`); } }
+  return { visits, shared, known, guests };
+}
+
+/** Before: the same days of the span before, beside which a report's figures stand. Only totals, and a figure only on what the report itself asks for it. */
+export type Before = { from: number; to: number; events: number; played: number; visits: number; golfers: number; round: { n: number; medianMin: number | null }; wait: { n: number; medianWaitMin: number | null }; back: { of: number; n: number } | null; last: Record<string, { golfers: number; at: number | null }> };
+/** Fewer than this many golfers with an account on either side: nothing about who came back. */
+export const BACK_MIN = 5;
+export function beforeOf(now: PaceReport, nowRounds: FieldRound[], rounds: FieldRound[], settings: PaceSettings, audit: RangerAuditRow[], window: { from: number; to: number }, series: Record<string, string> = {}): Before {
+  const r = publishable(buildPaceReport(rounds, settings, audit, window)), log = audit || [], a = seatsOf(nowRounds, log).known, b = seatsOf(rounds, log).known, last: Before["last"] = {};
+  // one day of a repeated outing beside the day before it, when both were played
+  for (const e of now.events as any[]) { const s = series[e.id]; if (!s || !e.played) continue; const w = (r.events as any[]).filter((x) => x.played && x.id !== e.id && series[x.id] === s).sort((x, y) => (y.startsAt || 0) - (x.startsAt || 0))[0]; if (w) last[e.code] = { golfers: w.golfers, at: w.startsAt }; }
+  return { ...window, events: r.events.length, played: (r.events as any[]).reduce((t, e) => t + (e.played || 0), 0), visits: r.people.visits, golfers: r.people.known + r.people.guests, round: { n: r.rounds.n, medianMin: r.rounds.medianMin }, wait: { n: r.playWait.n, medianWaitMin: r.playWait.medianWaitMin },
+    back: a.size >= BACK_MIN && b.size >= BACK_MIN ? { of: a.size, n: [...a].filter((x) => b.has(x)).length } : null, last };
+}
+
 export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings, audit: RangerAuditRow[], window: { from: number; to: number }) {
   const s = normPaceSettings(settingsIn);
   const rounds = resolveFacilities(roundsIn);
   const recs: GroupRec[] = [];
-  const staff = new Map<string, { out?: number; in?: number }>(); // when staff sent a group off and saw it finish: a start without a phone, and a finish without a last score
-  for (const a of [...(audit || [])].sort((x, y) => x.at - y.at)) { const k = `${a.code}:${a.group}`, r = staff.get(k) || {}; if (a.action === "out") staff.set(k, { out: a.at }); else if (a.action === "notout") staff.delete(k); else if (a.action === "in") staff.set(k, { ...r, in: a.at }); else if (a.action === "notin") staff.set(k, { out: r.out }); }
+  const staff = staffLog(audit);
   const events: any[] = [];
-  // Visits are players in groups that went out. Different golfers are told apart by the account they played with; somebody without one is one golfer in
-  // one event. Golfers of a round its host shared are counted as visits and never compared with anybody (they agreed to pace, not to being recognized).
-  const known = new Set<string>(), guests = new Set<string>(); let seats = 0, shared = 0;
-  const people = (rnd: any, members: any[]) => { const mine = !rnd.paceOnly || rnd._club, ev = String(rnd.code).replace(/^([A-Z0-9]{3,12})R[2-8]$/, "$1"); for (const m of members) { seats++; if (!mine) { shared++; continue; } const t = rnd._ids?.[m.id]; if (t) known.add(String(t)); else guests.add(`${rnd._ev ? rnd._ref : ev}:${m.id}`); } };
+  const seen = seatsOf(rounds, staff);
   for (const rnd of rounds) {
     const src = normSource(rnd.src);
     const rows = fieldGroupRows(rnd);
     const ins = roundPaceInputs(rnd, rows.map((r) => ({ key: r.key, groupId: r.groupId, label: r.label, thru: r.thru, done: r.done, gpsHole: 0 })), s);
     const evRecs: GroupRec[] = []; let played = 0, golfers = 0;
-    for (const r of rows) if (r.thru > 0 || rnd.progress?.[r.groupId]?.first || Object.keys(rnd.progress?.[r.groupId]?.h || {}).length || staff.get(`${rnd.code}:${r.groupId}`)?.out) { played++; golfers += r.members.length; people(rnd, r.members); }
+    for (const r of rows) if (wentOut(rnd, r, staff)) { played++; golfers += r.members.length; }
     for (const g of ins) {
       const by = staff.get(`${rnd.code}:${g.groupId}`) || {}; if (!g.prog && !(by.out && by.in)) continue;
       const geo = geoOf(g, s);
@@ -182,10 +206,12 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
     roundTimes: arrivals.start ? ["score-time", "app-hole", "scheduled"] : ["score-time", "scheduled"], spacing: "score-time", waiting: "est-wait", playing: ["score-time", "est-wait"],
     bottlenecks: "est-wait", ranger: sightings ? ["score-time", "observed"] : "score-time",
   };
+  const outs: Record<string, number> = {}; for (const r of recs) { const t = r.anchorAt ?? r.tl.startAt; if (t != null) { const h = String(Math.floor(t / 1800000) * 1800000); outs[h] = (outs[h] || 0) + 1; } } // (half hours: some clubs are on a half-hour zone)
   return {
+    outs,
     window: { from: window.from, to: window.to },
     events,
-    people: { visits: seats, shared, known: known.size, guests: guests.size },
+    people: { visits: seen.visits, shared: seen.shared, known: seen.known.size, guests: seen.guests.size },
     coverage: { events: events.length, groups: totalGroups, measuredGroups: withTl, holeCompletions: holeCells, batchShare: holeCells ? r1(batchCells / holeCells) : null, gpsGroups, confidence, bySource, arrivals },
     provenance,
     facilities: [...new Set(recs.map((r) => r.facility))],

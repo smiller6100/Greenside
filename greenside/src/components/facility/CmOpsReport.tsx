@@ -6,7 +6,7 @@ import { fetchOpsReport } from "../../lib/org";
 import { fmtDuration } from "../../lib/pace";
 import { useStaffReport } from "../../lib/staffReport";
 import { deviceTz, toDatetimeLocalInTz } from "../../lib/tz";
-import { buildOps, opsCsv, spanOf, step, type Line, type Ops, type Span } from "../../lib/opsReport";
+import { besideOf, buildOps, opsCsv, spanOf, step, type Line, type Ops, type Span } from "../../lib/opsReport";
 
 const SPANS: [Span, string][] = [["day", "Day"], ["week", "Week"], ["month", "Month"]];
 let last: { span: Span; at: Date } | null = null;
@@ -17,7 +17,7 @@ function Body({ o, span, tz }: { o: Ops; span: Span; tz: string }) {
   return <>
     <Tiles l={o.facts} />
     {o.events.length > 0 && <section><h3>Pace</h3><Tiles l={o.pace} />{o.slow.length > 0 && <ul className="opr-l">{o.slow.map((h) => <li key={h.label}><b>{h.label}</b><span>{h.note}</span><em>{h.value}</em></li>)}</ul>}{o.basis && <p className="opr-miss" data-testid="opr-basis">{o.basis}</p>}</section>}
-    {o.events.length > 0 && <section><h3>Events</h3><ul className="opr-l">{o.events.map((e, i) => <li key={i}><b>{e.name}</b><span>{e.at ? when(e.at, span, tz) + " \u00b7 " : ""}{e.kind} · {e.played ? `${e.finished} of ${e.played} groups finished` : "No scores recorded"}</span><em>{e.round != null ? fmtDuration(e.round) : ""}</em></li>)}</ul></section>}
+    {o.events.length > 0 && <section><h3>Events</h3><ul className="opr-l">{o.events.map((e, i) => <li key={i}><b>{e.name}</b><span>{e.at ? when(e.at, span, tz) + " \u00b7 " : ""}{e.kind} · {e.played ? `${e.finished} of ${e.played} groups finished` : "No scores recorded"}{e.than ? ` · ${e.than}` : ""}</span><em>{e.round != null ? fmtDuration(e.round) : ""}</em></li>)}</ul></section>}
     {o.setup && o.setup.length > 0 && <section><h3>Course setup</h3><ul className="opr-l">{o.setup.map((s, i) => <li key={i}><b>{s.text}</b><span>{when(s.at, span, tz)}{s.course ? ` · ${s.course}` : ""}</span></li>)}</ul></section>}
     {o.missing.length > 0 && <p className="opr-miss" data-testid="opr-missing">{o.missing.join(" ")}</p>}
   </>;
@@ -26,8 +26,9 @@ function Body({ o, span, tz }: { o: Ops; span: Span; tz: string }) {
 export default function CmOpsReport({ orgId, club, tz: home }: { orgId: string; club: string; /** where the club is */ tz?: string | null }) {
   const [span, setSpan] = useState<Span>(last?.span || "day"), [at, setAt] = useState(last?.at || new Date()), [paper, setPaper] = useState(false);
   const tz = home || deviceTz(), s = spanOf(span, at, tz), now = new Date(), go = (sp: Span, d: Date) => { last = { span: sp, at: d }; setSpan(sp); setAt(d); };
-  const { res, stale } = useStaffReport(orgId, `${span}|${s.from.getTime()}`, () => fetchOpsReport(orgId, s.from.getTime(), s.to.getTime()));
-  const mine = res?.ok && res.report && Math.abs((res.from || 0) - s.from.getTime()) < 1000 ? res : null, o = mine ? buildOps(mine.report, mine.setup, mine.capped, { tz, unsure: mine.dedup?.uncertain }) : null, empty = !!o && !o.events.length && !o.setup?.length && o.facts.every((f) => f.value === "0");
+  const b = besideOf(span, at, now.getTime(), tz);
+  const { res, stale } = useStaffReport(orgId, `${span}|${s.from.getTime()}`, () => fetchOpsReport(orgId, s.from.getTime(), s.to.getTime(), b));
+  const mine = res?.ok && res.report && Math.abs((res.from || 0) - s.from.getTime()) < 1000 ? res : null, o = mine ? buildOps(mine.report, mine.setup, mine.capped, { tz, unsure: mine.dedup?.uncertain, both: mine.dedup?.both, span, before: mine.before, beside: b.words }) : null, empty = !!o && !o.events.length && !o.setup?.length && o.facts.every((f) => f.value === "0");
   const err = !res || res.ok ? (stale ? "Not updated: the last reading is shown." : "") : res.status === 403 ? "Your role cannot view reports for this club." : res.status === 401 ? "Sign in again to view this club\u2019s reports." : "The report could not be loaded.";
   useEffect(() => { if (!paper) return; const off = () => setPaper(false); window.addEventListener("afterprint", off); const t = setTimeout(() => window.print(), 60); return () => { clearTimeout(t); window.removeEventListener("afterprint", off); }; }, [paper]);
   const save = async () => { if (!o) return; const iso = (d: Date) => toDatetimeLocalInTz(d.getTime(), tz).slice(0, 10), name = `${club || "Club"} ${iso(s.from)}${span === "day" ? "" : ` to ${iso(s.to)}`}.csv`.replace(/[\\/:*?"<>|]+/g, " "), f = new File([opsCsv(club, s.label, o, tz)], name, { type: "text/csv" });

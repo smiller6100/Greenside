@@ -142,11 +142,11 @@ export async function fetchPaceReport(orgId: string, days: number, src?: string[
   catch { return { ok: false, error: "Couldn't reach the server." }; }
 }
 /** The same report for named days (P18: a day, a week or a month on one page). */
-export async function fetchOpsReport(orgId: string, from: number, to: number): Promise<{ ok: boolean; report?: any; from?: number; to?: number; capped?: { shown: number; of: number } | null; dedup?: { uncertain?: number } | null; setup?: { course: string; log: [number, string][] }[] | null; error?: string; status?: number }> {
+export async function fetchOpsReport(orgId: string, from: number, to: number, was?: { from: number; to: number }): Promise<{ ok: boolean; report?: any; before?: any; from?: number; to?: number; capped?: { shown: number; of: number } | null; dedup?: { uncertain?: number; both?: boolean } | null; setup?: { course: string; log: [number, string][] }[] | null; error?: string; status?: number }> {
   const base = `/api/org/${encodeURIComponent(orgId)}`, get = async (u: string) => { const r = await fetch(u, { headers: authHeaders(), cache: "no-store" }); return { status: r.status, d: (await r.json().catch(() => ({}))) as any }; };
   // what was set on the course is for those who keep it; to anybody else the server says no, and the report leaves that part out
   const setup = async () => { try { const l = await get(base + "/course-data"); if (l.status === 403 || !l.d.ok) return null; const out = []; for (const c of l.d.courses as { id: string; name: string }[]) { const x = await get(`${base}/course-data/${encodeURIComponent(c.id)}/today?from=${from}&to=${to}`); if (!x.d.ok) return null; out.push({ course: c.name, log: x.d.log || [] }); } return out; } catch { return null; } };
-  try { const [r, s] = await Promise.all([get(`${base}/reports?from=${from}&to=${to}`), setup()]); return { ...r.d, ok: r.status === 200 && !!r.d.ok, status: r.status, setup: s }; }
+  try { const [r, s] = await Promise.all([get(`${base}/reports?from=${from}&to=${to}${was ? `&was=${was.from}&wasTo=${was.to}` : ""}`), setup()]); return { ...r.d, ok: r.status === 200 && !!r.d.ok, status: r.status, setup: s }; }
   catch { return { ok: false, error: "Couldn't reach the server." }; }
 }
 // P16 — Course Intelligence: totals about the club's own course (lib/courseIntel). Dates are the phone's own days.

@@ -544,6 +544,7 @@ run "P18A: a temporary change belongs to one hole of one course, on the map it w
 run "P18A: starter and ranger record real groups, once, and a correction apart" "node" worker/p18a_field_test.mjs
 run "P18A: the club report: every event the club runs, on the days it was played, nothing on too few" "node" worker/p18a_report_test.mjs
 run "P18 M6: outings repeated day by day, the waiting list fills an opening and tells the golfer" "node" worker/p18m_events_test.mjs
+run "P18 M6: the club report beside the days before it, who came back as a number, when groups go out" "node" worker/p18m_report_test.mjs
 run "P18A: several nines on one map, holes without a number, holes that are not drawn" "node" worker/course_layouts_test.mjs
 run "Scorecard rows: a tee's own, the women's, two printed values, pairs of nines; 19 club cards" "node" worker/card_scope_test.mjs
 run "Prepared courses: preview, one record each, nothing written over, taken back" "node" worker/course_package_test.mjs
